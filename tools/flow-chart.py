@@ -13,6 +13,14 @@ measured 2026-12-24. Cross-map findings:
     humans vary motifs. Kiai density only ~1.1-1.4x non-kiai.
   * 16th streams/bursts are normal on Hard (max 11-14 notes/sec);
     occasional fast same-lane repeats occur in chordstream styles.
+  * Later examples (2026-12-24): aespa - Supernova (Miaurichesu,
+    MWC24 rice/tech-dump) is a tournament outlier — Easy 3.4 /
+    Normal 6.6 / Hard 10.5 / Armageddon 14.5 NPS, LN ~0% on Hard+,
+    triplet+32nd subdivisions; do NOT calibrate pop charts to it.
+    TWS - Oh Mymy : 7s (Sani_, 73 BPM intro -> 109 BPM main, SV
+    1.49x intro scroll compensation) fits the corpus tiers
+    (2.6/4.2/5.1/6.8 NPS, LN 17-32%). Neither revealed a material
+    generator gap; Clifton's 6 charts were left untouched.
 Original I AM findings:
 
   * Continuous flow: almost no gaps >1 beat outside breaks; density
