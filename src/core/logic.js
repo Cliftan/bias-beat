@@ -319,20 +319,50 @@
     return out;
   }
 
-  /* Offset calibration: errors are tapTime - beatTime (ms). A player
-   * whose taps consistently land +80ms after the beat (input/display
-   * latency) needs offsetMs reduced by 80 so judgement sees the tap
-   * on the beat. Returns {medianErrorMs, suggestedOffsetMs, taps}. */
-  function calibrationOffset(errorsMs, currentOffsetMs) {
+  /* Timing model (v1.2.1): the audio clock runs ahead of what the
+   * player hears by the output latency (Windows: often 50-150ms).
+   * The position the player perceives — used for rendering, miss
+   * timing AND judgement — is the audible position:
+   *   effective = rawPosition - outputLatency*rate + userOffset
+   * userOffset is a residual trim: positive makes a tap count as
+   * LATER (fixes consistently EARLY hits); negative makes it count
+   * as earlier (fixes consistently LATE hits). */
+  function effectivePositionMs(rawPositionMs, outputLatencyMs, userOffsetMs, rate) {
+    const latency = clamp(Number(outputLatencyMs) || 0, 0, 500);
+    const r = Number(rate) > 0 ? Number(rate) : 1;
+    return rawPositionMs - latency * r + (Number(userOffsetMs) || 0);
+  }
+
+  /* Chart offsetMs is the beat-grid phase; only its value modulo one
+   * beat matters. Normalize into [0, beatMs) by whole beats so large
+   * offsets (e.g. LOVE DIVE 366ms, ANTIFRAGILE -253ms at 105 BPM)
+   * keep the exact same grid without moving any notes. */
+  function normalizeChartOffset(offsetMs, bpm) {
+    const beatMs = 60000 / (Number(bpm) > 0 ? Number(bpm) : 120);
+    const off = Number(offsetMs) || 0;
+    return Math.round(((off % beatMs) + beatMs) % beatMs);
+  }
+
+  /* Offset calibration: errors are tapTime - beatTime (ms), where
+   * beatTime is when the click was scheduled. The click is heard
+   * outputLatencyMs later and that part is already auto-compensated
+   * in effectivePositionMs, so only the residual (median - latency:
+   * input/display delay) should move the user offset. A residual of
+   * +30ms (taps late beyond latency) needs offsetMs reduced by 30.
+   * Returns {medianErrorMs, residualMs, suggestedOffsetMs, taps}. */
+  function calibrationOffset(errorsMs, currentOffsetMs, outputLatencyMs) {
+    const latency = clamp(Number(outputLatencyMs) || 0, 0, 500);
     const clean = (Array.isArray(errorsMs) ? errorsMs : [])
       .filter(v => Number.isFinite(v) && Math.abs(v) <= 300)
       .slice().sort((a, b) => a - b);
-    if (!clean.length) return { medianErrorMs: 0, suggestedOffsetMs: clamp(Math.round(currentOffsetMs || 0), -300, 300), taps: 0 };
+    if (!clean.length) return { medianErrorMs: 0, residualMs: 0, suggestedOffsetMs: clamp(Math.round(currentOffsetMs || 0), -300, 300), taps: 0 };
     const mid = Math.floor(clean.length / 2);
     const median = clean.length % 2 ? clean[mid] : (clean[mid - 1] + clean[mid]) / 2;
+    const residual = median - latency;
     return {
       medianErrorMs: Math.round(median),
-      suggestedOffsetMs: clamp(Math.round((currentOffsetMs || 0) - median), -300, 300),
+      residualMs: Math.round(residual),
+      suggestedOffsetMs: clamp(Math.round((currentOffsetMs || 0) - residual), -300, 300),
       taps: clean.length
     };
   }
@@ -353,6 +383,7 @@
     hashString, mulberry32, sortNotes, validateChart, difficulty,
     snapTime, autoChart, applyMods, formatTime, uid,
     DEFAULT_SETTINGS, mergeSettings, calibrationOffset, duplicateBinds,
+    effectivePositionMs, normalizeChartOffset,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS
   };
 });

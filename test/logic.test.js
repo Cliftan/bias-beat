@@ -183,13 +183,13 @@ test('settings merge: v1.1 save upgrades, everything clamped/validated', () => {
 
 test('calibrationOffset: median error -> suggested offset', () => {
   assert.deepEqual(logic.calibrationOffset([70, 80, 90], 0),
-    { medianErrorMs: 80, suggestedOffsetMs: -80, taps: 3 });
+    { medianErrorMs: 80, residualMs: 80, suggestedOffsetMs: -80, taps: 3 });
   assert.deepEqual(logic.calibrationOffset([10, 20, 30, 40], 100),
-    { medianErrorMs: 25, suggestedOffsetMs: 75, taps: 4 });
+    { medianErrorMs: 25, residualMs: 25, suggestedOffsetMs: 75, taps: 4 });
   // Outliers beyond +/-300ms are dropped.
   assert.equal(logic.calibrationOffset([80, 82, 9999], 0).taps, 2);
   assert.deepEqual(logic.calibrationOffset([], -50),
-    { medianErrorMs: 0, suggestedOffsetMs: -50, taps: 0 });
+    { medianErrorMs: 0, residualMs: 0, suggestedOffsetMs: -50, taps: 0 });
   // Suggestion clamps to the offset range.
   assert.equal(logic.calibrationOffset([300, 300], -200).suggestedOffsetMs, -300);
 });
@@ -201,4 +201,43 @@ test('duplicateBinds flags same-set duplicates only', () => {
   assert.deepEqual(logic.duplicateBinds(dup), ['KeyD']);
   const dup2 = logic.mergeSettings({ pauseKey: 'KeyP', restartKey: 'KeyP' });
   assert.deepEqual(logic.duplicateBinds(dup2), ['KeyP']);
+});
+
+test('effectivePositionMs: output latency compensation sign', () => {
+  // Note at t=10000, output latency 80ms: player hears the beat when
+  // the raw audio clock reads 10080 and taps then -> error 0.
+  assert.equal(logic.effectivePositionMs(10080, 80, 0, 1) - 10000, 0);
+  // Rate scales song-ms elapsed during the latency window.
+  assert.equal(logic.effectivePositionMs(10100, 80, 0, 1.25) - 10000, 0);
+  // Positive user offset makes a tap count as later (fixes EARLY hits);
+  // negative counts as earlier (fixes LATE hits).
+  assert.equal(logic.effectivePositionMs(10000, 0, 30, 1) - 10000, 30);
+  assert.equal(logic.effectivePositionMs(10000, 0, -30, 1) - 10000, -30);
+  // Latency is clamped to a sane range.
+  assert.equal(logic.effectivePositionMs(10000, 9999, 0, 1), 9500);
+  assert.equal(logic.effectivePositionMs(10000, -50, 0, 1), 10000);
+});
+
+test('calibration + latency: no double compensation', () => {
+  // Taps land +80ms purely from output latency: offset stays put,
+  // because effectivePositionMs already compensates the latency.
+  const pure = logic.calibrationOffset([78, 80, 82, 80], 0, 80);
+  assert.equal(pure.residualMs, 0);
+  assert.equal(pure.suggestedOffsetMs, 0);
+  // Extra +30ms input delay on top: suggested offset -30, and a tap
+  // at raw clock t+110 then judges exactly on the note at t.
+  const extra = logic.calibrationOffset([108, 110, 112, 110], 0, 80);
+  assert.equal(extra.suggestedOffsetMs, -30);
+  assert.equal(logic.effectivePositionMs(10110, 80, extra.suggestedOffsetMs, 1) - 10000, 0);
+  // Without latency info the old behaviour is preserved.
+  assert.equal(logic.calibrationOffset([80, 80], 0).suggestedOffsetMs, -80);
+});
+
+test('normalizeChartOffset: whole-beat phase preserved', () => {
+  assert.equal(logic.normalizeChartOffset(366, 118), 366); // LOVE DIVE, beat 508ms
+  assert.equal(logic.normalizeChartOffset(-253, 105), 318); // ANTIFRAGILE, beat 571ms
+  assert.equal(logic.normalizeChartOffset(285, 157), 285);
+  assert.equal(logic.normalizeChartOffset(0, 120), 0);
+  assert.equal(logic.normalizeChartOffset(1500, 120), 0); // 3 beats
+  assert.equal(logic.normalizeChartOffset(-100, 120), 400);
 });

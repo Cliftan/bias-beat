@@ -81,6 +81,32 @@
       if (!this.ctx || !this.playing) return this.originSongMs;
       return this.originSongMs + (this.ctx.currentTime - this.originCtxTime) * 1000 * this.rate;
     }
+    /* How far the audio clock runs ahead of what reaches the ears.
+     * Prefer getOutputTimestamp() (maps the frame being output now);
+     * fall back to outputLatency, then baseLatency. Clamped sane. */
+    outputLatencyMs() {
+      if (!this.ctx) return 0;
+      let sec = NaN;
+      if (typeof this.ctx.getOutputTimestamp === 'function') {
+        try {
+          const ts = this.ctx.getOutputTimestamp();
+          if (ts && Number.isFinite(ts.contextTime) && Number.isFinite(ts.outputTimestamp) && ts.outputTimestamp > 0) {
+            const audibleCtxTime = ts.contextTime + (performance.now() - ts.outputTimestamp) / 1000;
+            sec = this.ctx.currentTime - audibleCtxTime;
+          }
+        } catch (e) { /* fall through */ }
+      }
+      if (!Number.isFinite(sec) || sec < 0 || sec > 0.5) {
+        sec = this.ctx.outputLatency;
+        if (!Number.isFinite(sec) || sec <= 0) sec = this.ctx.baseLatency;
+      }
+      if (!Number.isFinite(sec) || sec < 0) return 0;
+      return Math.min(sec, 0.5) * 1000;
+    }
+    /* Song position as heard right now (what render/judgement use). */
+    audiblePositionMs() {
+      return this.positionMs() - this.outputLatencyMs() * this.rate;
+    }
     isPlaying() { return this.playing && !this.paused; }
 
     async decode(bytes) {

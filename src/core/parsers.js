@@ -25,7 +25,8 @@
       tags: Array.isArray(m.tags) ? m.tags.map(String) : [],
       keys: m.keys === 7 ? 7 : 4,
       bpm: Number(m.bpm) || 120,
-      offsetMs: Number(m.offsetMs) || 0,
+      // Grid phase only: normalize by whole beats into [0, beatMs).
+      offsetMs: logic.normalizeChartOffset(m.offsetMs, Number(m.bpm) || 120),
       durationMs: Number(m.durationMs) || 0,
       audio: m.audio && typeof m.audio === 'object' ? m.audio : { type: 'builtin', trackId: 'neon-comeback' },
       background: m.background || null, // {storedName} | {dataUrl} | null

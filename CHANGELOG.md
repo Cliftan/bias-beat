@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.1 — 2026-12-24
+
+- **Timing fix: beatmaps felt off-beat.** The game now compensates
+  audio output latency automatically (via `getOutputTimestamp()` /
+  `outputLatency`): notes, miss timing and judgement all use the
+  position you actually hear, not the raw audio clock that runs
+  50–150ms ahead on Windows. The Settings offset is now a fine trim
+  on top (raise it if hits register consistently EARLY, lower it if
+  LATE), and the calibration tool no longer double-counts latency.
+  If you calibrated an offset in v1.2.0, reset it to 0 and re-run
+  calibration. Editor playhead is latency-compensated too, and chart
+  offsets larger than a beat (or negative) are normalized by whole
+  beats on import without moving notes.
+
 ## v1.2.0 — 2026-12-24
 
 - **Tabbed Settings** (Gameplay / Graphics & Effects / Audio / Controls /

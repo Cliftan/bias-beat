@@ -999,15 +999,20 @@
     $('btn-calibrate').disabled = true;
     $('cal-tap').disabled = false;
     $('cal-status').textContent = 'Tap on each beat… 0/' + count;
+    const latencyMs = window.BF.audio.outputLatencyMs();
     calibration.beats.forEach((t, i) => {
       calibration.timers.push(setTimeout(() => {
         window.BF.audio.click(i % 4 === 0);
-        $('cal-tap').classList.add('beat');
-        setTimeout(() => $('cal-tap').classList.remove('beat'), 130);
+        // Flash when the click is heard, not when scheduled, so the
+        // visual and audio cues agree.
+        setTimeout(() => {
+          $('cal-tap').classList.add('beat');
+          setTimeout(() => $('cal-tap').classList.remove('beat'), 130);
+        }, latencyMs);
       }, Math.max(0, t - performance.now())));
     });
     calibration.timers.push(setTimeout(() => {
-      const result = logic.calibrationOffset(calibration.errors, state.settings.offsetMs);
+      const result = logic.calibrationOffset(calibration.errors, state.settings.offsetMs, latencyMs);
       if (result.taps < 6) {
         stopCalibration('Only ' + result.taps + ' taps registered — run it again and tap every beat.');
         return;
@@ -1015,8 +1020,11 @@
       calibration.suggested = result.suggestedOffsetMs;
       $('btn-cal-apply').hidden = false;
       $('btn-cal-apply').textContent = 'Apply suggested offset (' + result.suggestedOffsetMs + 'ms)';
-      stopCalibration('Median error ' + (result.medianErrorMs >= 0 ? '+' : '') + result.medianErrorMs +
-        'ms over ' + result.taps + ' taps → suggested offset ' + result.suggestedOffsetMs +
+      stopCalibration('Median tap error ' + (result.medianErrorMs >= 0 ? '+' : '') + result.medianErrorMs +
+        'ms over ' + result.taps + ' taps; ' + Math.round(latencyMs) +
+        'ms of that is output latency (auto-compensated), residual ' +
+        (result.residualMs >= 0 ? '+' : '') + result.residualMs +
+        'ms → suggested offset ' + result.suggestedOffsetMs +
         'ms (current ' + state.settings.offsetMs + 'ms).');
     }, startAt + count * beatMs - performance.now() + 350));
   }

@@ -182,6 +182,16 @@
     return G.map.keys === 7 ? G.settings.keybinds7 : G.settings.keybinds4;
   }
 
+  /* Single perceived song position for render, miss timing and
+   * judgement: audible position (output-latency compensated) plus
+   * the user's offset trim. See logic.effectivePositionMs. */
+  function effectivePos(eventAgeMs) {
+    const audio = window.BF.audio;
+    const raw = audio.positionMs() - (eventAgeMs || 0) * G.settings.rate;
+    return logic.effectivePositionMs(raw, audio.outputLatencyMs(),
+      G.settings.offsetMs, G.settings.rate);
+  }
+
   function onKeyDown(e) {
     if (!G.running) return;
     if (e.code === 'Escape' || e.code === G.settings.pauseKey) {
@@ -199,7 +209,7 @@
     G.laneFlash[lane] = performance.now();
     // Judge at the event's own timestamp, corrected onto the audio clock.
     const eventAgeMs = performance.now() - e.timeStamp;
-    const pos = window.BF.audio.positionMs() - eventAgeMs * G.settings.rate + G.settings.offsetMs;
+    const pos = effectivePos(eventAgeMs);
     let best = null, bestErr = Infinity;
     for (const n of G.notes) {
       if (n.lane !== lane || n.judged) continue;
@@ -220,7 +230,7 @@
     const lane = keybinds().indexOf(e.code);
     if (lane === -1) return;
     G.keysDown.delete(lane);
-    const pos = window.BF.audio.positionMs() + G.settings.offsetMs;
+    const pos = effectivePos(performance.now() - e.timeStamp);
     for (const n of G.notes) {
       if (n.lane === lane && n.holdState === 'holding') {
         if (pos < n.endTime - 120) {
@@ -288,7 +298,7 @@
   function frame() {
     if (!G.running) return;
     G.raf = requestAnimationFrame(frame);
-    const pos = window.BF.audio.positionMs();
+    const pos = effectivePos(0);
     if (!G.paused && !G.finished) update(pos);
     draw(pos);
   }

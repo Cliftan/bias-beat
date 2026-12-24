@@ -192,7 +192,7 @@
     E.raf = requestAnimationFrame(previewFrame);
   }
   function stopPreview(keepPosition) {
-    if (E.playing && keepPosition) E.viewTimeMs = Math.max(0, window.BF.audio.positionMs());
+    if (E.playing && keepPosition) E.viewTimeMs = Math.max(0, window.BF.audio.audiblePositionMs());
     window.BF.audio.stop();
     E.playing = false;
     cancelAnimationFrame(E.raf);
@@ -203,7 +203,7 @@
   function previewFrame() {
     if (!E.playing) return;
     E.raf = requestAnimationFrame(previewFrame);
-    E.viewTimeMs = Math.max(0, window.BF.audio.positionMs());
+    E.viewTimeMs = Math.max(0, window.BF.audio.audiblePositionMs());
     updateTimeLabel();
     draw();
   }
