@@ -203,3 +203,29 @@ label.row.check { justify-content: flex-start; }
 .drop-card h2 { margin: 8px 0; }
 .drop-card p { color: var(--muted); margin: 0; line-height: 1.5; }
 .drop-icon { font-size: 52px; }
+
+/* Settings v1.2: tabs + live preview */
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; max-width: 1250px; align-items: start; }
+.settings-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.settings-tab { background: rgba(255,255,255,.06); color: var(--muted); border: 1px solid var(--line);
+  padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.settings-tab:hover { color: var(--text); }
+.settings-tab.active { color: #fff; background: linear-gradient(90deg, rgba(255,79,163,.4), rgba(124,92,255,.4));
+  border-color: var(--accent); box-shadow: 0 4px 18px rgba(255,79,163,.3); }
+.settings-panel { display: none; }
+.settings-panel.active { display: block; }
+.settings-panel label.row input[type="range"] { width: 240px; }
+.settings-panel h3 { margin-top: 2px; }
+.settings-preview { position: sticky; top: 0; text-align: center; }
+#settings-preview-canvas { width: 100%; max-width: 300px; border-radius: 14px; border: 1px solid var(--line); background: #120c26; }
+.card-inset { background: rgba(0,0,0,.28); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+.card-inset h4 { margin: 0 0 6px; color: var(--gold); }
+#cal-tap { min-width: 110px; min-height: 44px; font-size: 16px; }
+#cal-tap.beat { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; }
+.skin-swatches { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
+.skin-swatch { width: 42px; height: 42px; border-radius: 12px; border: 2px solid var(--line); cursor: pointer; padding: 0; }
+.skin-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent), 0 6px 18px rgba(0,0,0,.4); }
+.keybind.dup { border-color: var(--danger); color: #ff8fab; }
+#keybind-warning { color: #ff8fab; min-height: 16px; }
+body.reduce-motion .song-card, body.reduce-motion .keybind.listening { transition: none; animation: none; }
+@media (max-width: 1080px) { .settings-layout { grid-template-columns: 1fr; } .settings-preview { position: static; } }

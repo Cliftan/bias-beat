@@ -15,7 +15,7 @@
     APP_NAME: 'Bias Beat',
     APP_TAGLINE: 'K-Pop Rhythm & Map Editor',
     APP_ID: 'com.cliftan.biasbeat',
-    APP_VERSION: '1.1.0',
+    APP_VERSION: '1.2.0',
     // Primary map extension (v1.1+). Same JSON content as the legacy
     // .biasbeat.json, which still imports fine.
     FILE_EXT: '.biasbeat',
@@ -23,6 +23,7 @@
     FILE_FORMAT: 'biasbeat-map',
     FILE_FORMAT_VERSION: 1,
     GENRE_DEFAULT: 'K-Pop',
+    LIBRARY_URL: 'https://bias-beat-library.onrender.com',
     // K-pop flavoured difficulty labels, easiest -> hardest.
     DIFFICULTY_LABELS: ['Trainee', 'Debut', 'Comeback', 'Encore', 'World Tour'],
     SECTION_TYPES: [
@@ -34,7 +35,9 @@
       { id: 'lightstick', name: 'Lightstick Glow', accent: '#ffd166', accent2: '#ff7ab6' },
       { id: 'comeback-red', name: 'Comeback Red', accent: '#ff3860', accent2: '#ffb347' },
       { id: 'mint-stage', name: 'Mint Stage', accent: '#2ee6a8', accent2: '#38b6ff' },
-      { id: 'violet-encore', name: 'Violet Encore', accent: '#b388ff', accent2: '#ff8fd1' }
+      { id: 'violet-encore', name: 'Violet Encore', accent: '#b388ff', accent2: '#ff8fd1' },
+      { id: 'sky-pop', name: 'Sky Pop', accent: '#38b6ff', accent2: '#7df9ff' },
+      { id: 'mono-ink', name: 'Mono Ink', accent: '#f5f0ff', accent2: '#8b93b8' }
     ]
   };
 });

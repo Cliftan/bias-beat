@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.2.0 — 2026-12-24
+
+- **Tabbed Settings** (Gameplay / Graphics & Effects / Audio / Controls /
+  General) with a live highway preview, instant apply and persistence.
+  Existing v1.1 settings carry over unchanged.
+- **Gameplay**: scroll speed, audio offset with a tap-along
+  **calibration tool** (16 beats, median-error suggestion), judgement
+  height, combo/judgement text size, lane cover (hidden+), countdown
+  length, early/late + hit-error + combo toggles, no-fail default.
+- **Graphics & Effects**: 7 accent skins (2 new: Sky Pop, Mono Ink)
+  with swatches, effects intensity Off/Low/High (hit particles, lane
+  glow, judgement pop, miss screen-shake), background dim/blur, note
+  size, lane width, UI scale, FPS counter, fullscreen, reduce motion.
+  The old top-bar fullscreen button is gone — fullscreen lives in
+  Settings (F11 still works).
+- **Audio**: master/music/hit-sound/preview volumes, hit-sound styles
+  (Classic/Soft/Click/Off) with a test button, mute on focus loss.
+- **Controls**: remap 4K/7K lanes plus pause and quick-restart keys,
+  duplicate-bind warnings, reset keybinds.
+- **General**: version + update check with auto-check toggle, Beatmap
+  Library link, open user-data folder, export/import settings JSON,
+  reset all settings.
+
 ## v1.1.0 — 2026-12-24
 
 - **Tutorial stages**: 3 guided lessons pinned first in stage select —

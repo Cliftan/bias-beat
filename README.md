@@ -81,10 +81,16 @@ chart and song onto the window together and they pair automatically).
 - Hit notes as they cross the receptors; **hold** long notes until the tail.
 - Judgements: Marvelous ±25ms · Perfect ±50 · Great ±100 · Good ±150 ·
   Bad ±200 · Miss. Combo, accuracy, score, health bar, early/late readout.
-- `Esc`/`P` pause · `` ` `` quick restart · `F11` fullscreen
+- `Esc` pause (remappable) · `` ` `` quick restart (remappable) · `F11` fullscreen
 - Mods: rate 0.80x–1.25x, Mirror, Random, No-fail.
-- Settings (scroll speed, audio offset calibration, volumes, skin/accent,
-  background dim, judgement height, keybinds) persist between sessions,
+- **Tabbed Settings** (Gameplay / Graphics & Effects / Audio / Controls /
+  General) with a live preview: scroll speed, audio offset with a
+  tap-along calibration tool, lane cover, countdown, effects intensity
+  (particles/glow/shake), skins, background dim/blur, note/lane sizing,
+  UI scale, FPS counter, fullscreen (also F11), reduce motion,
+  master/music/hit-sound/preview volumes, hit-sound styles, mute on
+  focus loss, remappable lane + pause/restart keys, settings
+  export/import. Settings persist between sessions and across updates,
   as do best scores/grades per stage.
 - Difficulty labels: Trainee → Debut → Comeback → Encore → World Tour,
   with a numeric rating from note density/chords/holds.

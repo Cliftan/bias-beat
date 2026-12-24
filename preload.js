@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('biasBeatAPI', {
   importFile: () => ipcRenderer.invoke('file:import'),
   exportBinaryFile: (fileName, bytes) => ipcRenderer.invoke('file:export-binary', fileName, bytes),
   toggleFullscreen: () => ipcRenderer.invoke('window:fullscreen'),
+  setFullscreen: (on) => ipcRenderer.invoke('window:set-fullscreen', !!on),
+  openUserData: () => ipcRenderer.invoke('app:open-user-data'),
+  openLibrary: () => ipcRenderer.invoke('app:open-library'),
+  setAutoCheckUpdates: (on) => ipcRenderer.invoke('update:set-auto-check', !!on),
+  exportSettings: (content) => ipcRenderer.invoke('settings:export', content),
+  importSettings: () => ipcRenderer.invoke('settings:import'),
   appInfo: () => ipcRenderer.invoke('app:info'),
   // v1.1: OS-opened files + auto-update status. Main reads the files;
   // the renderer only receives names/contents, never filesystem paths.

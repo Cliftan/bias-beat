@@ -177,7 +177,7 @@
   /* ---------- preview transport ---------- */
   function startPreview() {
     readForm();
-    window.BF.audio.setVolumes(window.BF.state.settings.musicVolume, window.BF.state.settings.sfxVolume);
+    window.BF.audio.setVolumes(window.BF.state.settings.musicVolume, window.BF.state.settings.sfxVolume, window.BF.state.settings.masterVolume);
     const opts = {
       rate: Number($('ed-rate').value), bpm: E.map.bpm, offsetMs: E.map.offsetMs,
       startFromMs: E.viewTimeMs, metronome: $('ed-metronome').checked,

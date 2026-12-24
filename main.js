@@ -8,7 +8,7 @@
  * app launches/focuses it and auto-imports (single-instance + argv +
  * macOS open-file, queued until the renderer is ready), and installed
  * builds auto-update from GitHub Releases via electron-updater. */
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -127,6 +127,7 @@ if (!gotSingleInstanceLock) {
 
 /* ---------- auto-update (electron-updater, GitHub Releases) ---------- */
 let autoUpdater = null;
+let autoCheckUpdates = true;
 let updateState = { state: 'idle', version: app.getVersion(), message: '' };
 
 function sendUpdateState() {
@@ -384,6 +385,61 @@ function runSmoke(window) {
         window.BF.showScreen('stage'); window.BF.renderSongList();
         out.tutorialDefaultRemains = window.BF.state.maps.some(m => m.id === 'tutorial-1' && m.source === 'tutorial');
 
+        // --- v1.2 settings tabs ---
+        document.querySelector('#nav-settings').click();
+        await sleep(300);
+        out.settingsActive = document.querySelector('#screen-settings').classList.contains('active');
+        out.settingsTabs = document.querySelectorAll('.settings-tab').length;
+        out.settingsPreview = !!document.querySelector('#settings-preview-canvas');
+        out.libraryButton = !!document.querySelector('#btn-open-library');
+        out.calibrationButton = !!document.querySelector('#btn-calibrate');
+        out.noNavFullscreen = !document.querySelector('#btn-fullscreen') &&
+          !document.querySelector('#topbar #set-fullscreen');
+        out.settingsFullscreenToggle = !!document.querySelector(
+          '.settings-panel[data-panel="graphics"] #set-fullscreen');
+        const tabPanels = [];
+        for (const tab of document.querySelectorAll('.settings-tab')) {
+          tab.click();
+          await sleep(120);
+          const panel = document.querySelector('.settings-panel.active');
+          tabPanels.push(panel ? panel.dataset.panel : 'none');
+        }
+        out.settingsPanels = tabPanels.join(',');
+        // Change representative controls across tabs.
+        const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
+        const scroll = document.querySelector('#set-scroll');
+        scroll.value = '1.6'; fire(scroll, 'input');
+        const offset = document.querySelector('#set-offset');
+        offset.value = '-45'; fire(offset, 'input');
+        document.querySelector('[data-tab="graphics"]').click();
+        const effects = document.querySelector('#set-effects');
+        effects.value = 'high'; fire(effects, 'change');
+        const noteSize = document.querySelector('#set-note-size');
+        noteSize.value = '1.25'; fire(noteSize, 'input');
+        const skin = document.querySelector('#set-skin');
+        skin.value = 'sky-pop'; fire(skin, 'change');
+        document.querySelector('[data-tab="audio"]').click();
+        const master = document.querySelector('#set-master-vol');
+        master.value = '0.7'; fire(master, 'input');
+        const hitsound = document.querySelector('#set-hitsound');
+        hitsound.value = 'click'; fire(hitsound, 'change');
+        await sleep(200);
+        const st = window.BF.state.settings;
+        out.settingsApplied = st.scrollSpeed === 1.6 && st.offsetMs === -45 &&
+          st.effects === 'high' && st.noteSize === 1.25 && st.skin === 'sky-pop' &&
+          st.masterVolume === 0.7 && st.hitsoundStyle === 'click';
+        await window.BF.saveData();
+        const persisted = await window.biasBeatAPI.loadData();
+        out.settingsPersisted = !!(persisted && persisted.settings &&
+          persisted.settings.effects === 'high' && persisted.settings.offsetMs === -45 &&
+          persisted.settings.skin === 'sky-pop' && persisted.settings.countdownMs === 1800 &&
+          persisted.settings.pauseKey === 'Escape');
+        // Reset back to defaults for the rest of the smoke run.
+        window.BF.state.settings = window.BF.logic.mergeSettings(null);
+        await window.BF.saveData();
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(200);
+
         // --- gameplay + editor regression ---
         const map = window.BF.state.maps[0];
         window.BF.startGame(map, {});
@@ -412,6 +468,19 @@ function runSmoke(window) {
         await wait(600);
         fs.writeFileSync(pngPath.replace(/\.png$/, '-stage.png'),
           (await window.webContents.capturePage()).toPNG());
+        await window.webContents.executeJavaScript(
+          "document.querySelector('#nav-settings').click(); document.querySelector('[data-tab=gameplay]').click();");
+        await wait(600);
+        fs.writeFileSync(pngPath.replace(/\.png$/, '-settings.png'),
+          (await window.webContents.capturePage()).toPNG());
+        await window.webContents.executeJavaScript(
+          "document.querySelector('[data-tab=graphics]').click();");
+        await wait(500);
+        fs.writeFileSync(pngPath.replace(/\.png$/, '-settings-graphics.png'),
+          (await window.webContents.capturePage()).toPNG());
+        await window.webContents.executeJavaScript(
+          "window.BF.showScreen('stage'); window.BF.renderSongList();");
+        await wait(400);
         await window.webContents.executeJavaScript('window.BF.showDropOverlay(true);');
         await wait(400);
         fs.writeFileSync(pngPath.replace(/\.png$/, '-drop.png'),
@@ -434,7 +503,12 @@ function runSmoke(window) {
         checks.pairAudioAttached && checks.pairSelected && checks.legacyImported &&
         checks.audioOnlyEditor && checks.audioOnlyTitle === 'Solo Song' &&
         checks.lonePromptShown && checks.loneImported && checks.packageImported &&
-        checks.dropOverlayShown && checks.dropOverlayHidden;
+        checks.dropOverlayShown && checks.dropOverlayHidden &&
+        checks.settingsActive && checks.settingsTabs === 5 && checks.settingsPreview &&
+        checks.libraryButton && checks.calibrationButton && checks.noNavFullscreen &&
+        checks.settingsFullscreenToggle &&
+        checks.settingsPanels === 'gameplay,graphics,audio,controls,general' &&
+        checks.settingsApplied && checks.settingsPersisted;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {
@@ -538,6 +612,43 @@ ipcMain.handle('window:fullscreen', () => {
   if (win) win.setFullScreen(!win.isFullScreen());
   return win ? win.isFullScreen() : false;
 });
+ipcMain.handle('window:set-fullscreen', (_e, on) => {
+  if (win) win.setFullScreen(!!on);
+  return win ? win.isFullScreen() : false;
+});
+ipcMain.handle('app:open-user-data', async () => {
+  await fs.promises.mkdir(dataDir(), { recursive: true });
+  const err = await shell.openPath(dataDir());
+  return err || true;
+});
+ipcMain.handle('app:open-library', async () => {
+  // Allowlisted external link only (config LIBRARY_URL).
+  await shell.openExternal(config.LIBRARY_URL);
+  return true;
+});
+ipcMain.handle('update:set-auto-check', (_e, on) => {
+  autoCheckUpdates = !!on;
+  return autoCheckUpdates;
+});
+ipcMain.handle('settings:export', async (_e, content) => {
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: 'bias-beat-settings.json',
+    filters: [{ name: 'Bias Beat settings', extensions: ['json'] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  await fs.promises.writeFile(result.filePath, String(content), 'utf8');
+  return result.filePath;
+});
+ipcMain.handle('settings:import', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: 'Bias Beat settings', extensions: ['json'] }]
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  const stat = await fs.promises.stat(result.filePaths[0]);
+  if (stat.size > 1024 * 1024) throw new Error('Settings file is too large.');
+  return fs.promises.readFile(result.filePaths[0], 'utf8');
+});
 ipcMain.handle('app:info', () => ({
   name: config.APP_NAME, userData: dataDir(), version: app.getVersion(),
   packaged: app.isPackaged, updateState
@@ -550,7 +661,7 @@ if (gotSingleInstanceLock) {
     // Quiet update check shortly after launch (installed builds only;
     // initUpdater/checkForUpdates fail soft everywhere else).
     if (!process.env.BIASBEAT_SMOKE) {
-      setTimeout(() => { checkForUpdates(); }, 4000);
+      setTimeout(() => { if (autoCheckUpdates) checkForUpdates(); }, 4000);
     }
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

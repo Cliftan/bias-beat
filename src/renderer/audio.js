@@ -14,6 +14,10 @@
       this.ctx = null;
       this.musicGain = null;
       this.sfxGain = null;
+      this.masterGain = null;
+      this.masterVolume = 1;
+      this.muted = false;
+      this.hitsoundStyle = 'classic';
       this.noiseBuffer = null;
       this.schedulerTimer = null;
       this.source = null;        // BufferSource for custom audio
@@ -37,10 +41,13 @@
       this.ctx = new AC({ latencyHint: 'interactive' });
       this.musicGain = this.ctx.createGain();
       this.sfxGain = this.ctx.createGain();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
       // Gentle master compressor so dense drops do not clip.
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.ratio.value = 6;
-      this.musicGain.connect(comp); this.sfxGain.connect(comp);
+      this.musicGain.connect(this.masterGain); this.sfxGain.connect(this.masterGain);
+      this.masterGain.connect(comp);
       comp.connect(this.ctx.destination);
       const len = this.ctx.sampleRate * 1;
       this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -49,10 +56,22 @@
       return this.ctx;
     }
 
-    setVolumes(music, sfx) {
+    setVolumes(music, sfx, master) {
       this.ensureCtx();
       this.musicGain.gain.value = music;
       this.sfxGain.gain.value = sfx;
+      if (master != null) this.masterVolume = master;
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+    }
+    setMuted(muted) {
+      this.muted = !!muted;
+      if (this.masterGain) this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+    }
+    setHitsoundStyle(style) { this.hitsoundStyle = style || 'classic'; }
+    click(accent) {
+      this.ensureCtx();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      this._click(this.ctx.currentTime, !!accent);
     }
 
     ctxTimeFor(songMs) {
@@ -223,11 +242,18 @@
       this._osc('sine', accent ? 1560 : 1040, t, 0.06, 0.25, this.sfxGain);
     }
     hitSound(good) {
+      if (this.hitsoundStyle === 'off') return;
       this.ensureCtx();
       if (this.ctx.state === 'suspended') return;
       const t = this.ctx.currentTime;
-      if (good) this._osc('sine', 1320, t, 0.05, 0.12, this.sfxGain);
-      else this._osc('sawtooth', 160, t, 0.12, 0.10, this.sfxGain);
+      if (!good) { this._osc('sawtooth', 160, t, 0.12, 0.10, this.sfxGain); return; }
+      if (this.hitsoundStyle === 'soft') {
+        this._osc('sine', 880, t, 0.09, 0.07, this.sfxGain);
+      } else if (this.hitsoundStyle === 'click') {
+        this._osc('square', 2200, t, 0.025, 0.06, this.sfxGain);
+      } else { // classic
+        this._osc('sine', 1320, t, 0.05, 0.12, this.sfxGain);
+      }
     }
   }
 

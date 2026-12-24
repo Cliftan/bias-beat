@@ -222,31 +222,137 @@
     offsetMs: 0,
     musicVolume: 0.8,
     sfxVolume: 0.5,
+    masterVolume: 1,
+    previewVolume: 0.8,
+    hitsoundStyle: 'classic', // classic | soft | click | off
+    muteOnBlur: false,
     skin: 'seoul-neon',
     bgDim: 0.35,
+    bgBlur: 0,
     judgementY: 0.42, // fraction of screen height
+    showEarlyLate: true,
+    showHitError: true,
+    showCombo: true,
+    comboSize: 1,
+    judgementSize: 1,
+    countdownMs: 1800,
+    laneCover: 0,
+    effects: 'low', // off | low | high
+    noteSize: 1,
+    laneWidthScale: 1,
+    showFps: false,
+    fullscreen: false,
+    reduceMotion: false,
+    uiScale: 1,
     noFail: false,
     rate: 1,
     mirror: false,
     random: false,
+    autoCheckUpdates: true,
+    pauseKey: 'Escape',
+    restartKey: 'Backquote',
     keybinds4: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
     keybinds7: ['KeyS', 'KeyD', 'KeyF', 'Space', 'KeyJ', 'KeyK', 'KeyL']
   };
 
+  const SKIN_IDS = ['seoul-neon', 'lightstick', 'comeback-red', 'mint-stage',
+    'violet-encore', 'sky-pop', 'mono-ink'];
+  const HITSOUND_STYLES = ['classic', 'soft', 'click', 'off'];
+  const EFFECT_LEVELS = ['off', 'low', 'high'];
+  const COUNTDOWN_OPTIONS = [0, 1000, 1800, 2500];
+
+  function num(v, fallback, lo, hi) {
+    const n = Number(v);
+    return clamp(Number.isFinite(n) ? n : fallback, lo, hi);
+  }
+  function bool(v, fallback) { return typeof v === 'boolean' ? v : fallback; }
+  function keyCode(v, fallback) {
+    return typeof v === 'string' && /^[A-Za-z0-9]+$/.test(v) && v.length <= 24 ? v : fallback;
+  }
+  function keybindList(v, fallback) {
+    if (!Array.isArray(v) || v.length !== fallback.length) return fallback.slice();
+    return v.map((code, i) => keyCode(code, fallback[i]));
+  }
+
+  /* Backward compatible with v1.1 saves: missing fields get defaults,
+   * every field is type-checked and clamped. */
   function mergeSettings(saved) {
-    const out = Object.assign({}, DEFAULT_SETTINGS, saved || {});
-    if (!Array.isArray(out.keybinds4) || out.keybinds4.length !== 4) out.keybinds4 = DEFAULT_SETTINGS.keybinds4.slice();
-    if (!Array.isArray(out.keybinds7) || out.keybinds7.length !== 7) out.keybinds7 = DEFAULT_SETTINGS.keybinds7.slice();
-    out.scrollSpeed = clamp(Number(out.scrollSpeed) || 1.15, 0.4, 2.8);
-    out.offsetMs = clamp(Number(out.offsetMs) || 0, -300, 300);
-    out.rate = clamp(Number(out.rate) || 1, 0.8, 1.25);
+    const src = saved && typeof saved === 'object' ? saved : {};
+    const out = Object.assign({}, DEFAULT_SETTINGS, src);
+    out.scrollSpeed = num(src.scrollSpeed, DEFAULT_SETTINGS.scrollSpeed, 0.4, 2.8);
+    out.offsetMs = Math.round(num(src.offsetMs, 0, -300, 300));
+    out.musicVolume = num(src.musicVolume, DEFAULT_SETTINGS.musicVolume, 0, 1);
+    out.sfxVolume = num(src.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0, 1);
+    out.masterVolume = num(src.masterVolume, 1, 0, 1);
+    // v1.1 preview used music volume; inherit it on upgrade.
+    out.previewVolume = num(src.previewVolume, out.musicVolume, 0, 1);
+    out.hitsoundStyle = HITSOUND_STYLES.includes(src.hitsoundStyle) ? src.hitsoundStyle : 'classic';
+    out.muteOnBlur = bool(src.muteOnBlur, false);
+    out.skin = SKIN_IDS.includes(src.skin) ? src.skin : 'seoul-neon';
+    out.bgDim = num(src.bgDim, DEFAULT_SETTINGS.bgDim, 0, 0.95);
+    out.bgBlur = num(src.bgBlur, 0, 0, 16);
+    out.judgementY = num(src.judgementY, DEFAULT_SETTINGS.judgementY, 0.2, 0.7);
+    out.showEarlyLate = bool(src.showEarlyLate, true);
+    out.showHitError = bool(src.showHitError, true);
+    out.showCombo = bool(src.showCombo, true);
+    out.comboSize = num(src.comboSize, 1, 0.6, 1.8);
+    out.judgementSize = num(src.judgementSize, 1, 0.6, 1.8);
+    out.countdownMs = COUNTDOWN_OPTIONS.includes(Number(src.countdownMs))
+      ? Number(src.countdownMs) : DEFAULT_SETTINGS.countdownMs;
+    out.laneCover = num(src.laneCover, 0, 0, 0.65);
+    out.effects = EFFECT_LEVELS.includes(src.effects) ? src.effects : 'low';
+    out.noteSize = num(src.noteSize, 1, 0.7, 1.45);
+    out.laneWidthScale = num(src.laneWidthScale, 1, 0.75, 1.3);
+    out.showFps = bool(src.showFps, false);
+    out.fullscreen = bool(src.fullscreen, false);
+    out.reduceMotion = bool(src.reduceMotion, false);
+    out.uiScale = num(src.uiScale, 1, 0.85, 1.25);
+    out.noFail = bool(src.noFail, false);
+    out.rate = num(src.rate, 1, 0.8, 1.25);
+    out.mirror = bool(src.mirror, false);
+    out.random = bool(src.random, false);
+    out.autoCheckUpdates = bool(src.autoCheckUpdates, true);
+    out.pauseKey = keyCode(src.pauseKey, 'Escape');
+    out.restartKey = keyCode(src.restartKey, 'Backquote');
+    out.keybinds4 = keybindList(src.keybinds4, DEFAULT_SETTINGS.keybinds4);
+    out.keybinds7 = keybindList(src.keybinds7, DEFAULT_SETTINGS.keybinds7);
     return out;
+  }
+
+  /* Offset calibration: errors are tapTime - beatTime (ms). A player
+   * whose taps consistently land +80ms after the beat (input/display
+   * latency) needs offsetMs reduced by 80 so judgement sees the tap
+   * on the beat. Returns {medianErrorMs, suggestedOffsetMs, taps}. */
+  function calibrationOffset(errorsMs, currentOffsetMs) {
+    const clean = (Array.isArray(errorsMs) ? errorsMs : [])
+      .filter(v => Number.isFinite(v) && Math.abs(v) <= 300)
+      .slice().sort((a, b) => a - b);
+    if (!clean.length) return { medianErrorMs: 0, suggestedOffsetMs: clamp(Math.round(currentOffsetMs || 0), -300, 300), taps: 0 };
+    const mid = Math.floor(clean.length / 2);
+    const median = clean.length % 2 ? clean[mid] : (clean[mid - 1] + clean[mid]) / 2;
+    return {
+      medianErrorMs: Math.round(median),
+      suggestedOffsetMs: clamp(Math.round((currentOffsetMs || 0) - median), -300, 300),
+      taps: clean.length
+    };
+  }
+
+  /* Duplicate binds within a lane set (4K and 7K may share keys). */
+  function duplicateBinds(settings) {
+    const dup = new Set();
+    for (const list of [settings.keybinds4 || [], settings.keybinds7 || []]) {
+      const seen = new Set();
+      for (const code of list) { if (seen.has(code)) dup.add(code); seen.add(code); }
+    }
+    if (settings.pauseKey && settings.pauseKey === settings.restartKey) dup.add(settings.pauseKey);
+    return [...dup];
   }
 
   return {
     JUDGEMENTS, HIT_WINDOW_MS, judge, accuracy, grade, clamp,
     hashString, mulberry32, sortNotes, validateChart, difficulty,
     snapTime, autoChart, applyMods, formatTime, uid,
-    DEFAULT_SETTINGS, mergeSettings
+    DEFAULT_SETTINGS, mergeSettings, calibrationOffset, duplicateBinds,
+    SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS
   };
 });

@@ -265,6 +265,9 @@
     const map = selectedMap();
     const binds = map && map.keys === 7 ? state.settings.keybinds7 : state.settings.keybinds4;
     $('keys-hint').textContent = binds.map(window.BF.game.keyLabel).join(' ');
+    const ph = $('pause-hint');
+    if (ph) ph.textContent = window.BF.game.keyLabel(state.settings.pauseKey) + ' pause · ' +
+      window.BF.game.keyLabel(state.settings.restartKey) + ' quick restart';
   }
 
   /* ---------- preview ---------- */
@@ -272,7 +275,8 @@
     stopPreview();
     try {
       window.BF.audio.ensureCtx();
-      window.BF.audio.setVolumes(state.settings.musicVolume, state.settings.sfxVolume);
+      window.BF.audio.setVolumes(state.settings.previewVolume, state.settings.sfxVolume, state.settings.masterVolume);
+      window.BF.audio.setHitsoundStyle(state.settings.hitsoundStyle);
       const startFrom = Math.min(30000, (map.durationMs || 60000) * 0.35);
       if (map.audio && map.audio.type === 'file') {
         const bytes = await window.BF.storage.readFileBytes('audio', map.audio);
@@ -744,83 +748,455 @@
     $('btn-install-update').onclick = () => window.biasBeatAPI.installUpdate();
   }
 
-  /* ---------- settings UI ---------- */
+  /* ---------- settings UI (v1.2 tabbed) ---------- */
   function applyAccent(skinId) {
     const theme = config.ACCENT_THEMES.find(t => t.id === skinId) || config.ACCENT_THEMES[0];
     document.documentElement.style.setProperty('--accent', theme.accent);
     document.documentElement.style.setProperty('--accent2', theme.accent2);
   }
+  function applySettingsGlobal() {
+    const s = state.settings;
+    applyAccent(s.skin);
+    document.body.classList.toggle('reduce-motion', !!s.reduceMotion);
+    document.body.style.zoom = s.uiScale;
+    window.BF.audio.setVolumes(s.musicVolume, s.sfxVolume, s.masterVolume);
+    window.BF.audio.setHitsoundStyle(s.hitsoundStyle);
+    if (window.biasBeatAPI && window.biasBeatAPI.setAutoCheckUpdates) {
+      window.biasBeatAPI.setAutoCheckUpdates(s.autoCheckUpdates);
+    }
+    drawSettingsPreview();
+  }
+  window.BF.applySettingsGlobal = applySettingsGlobal;
+
+  function pct(v) { return Math.round(v * 100) + '%'; }
   function renderSettings() {
     const s = state.settings;
-    $('set-scroll').value = s.scrollSpeed;
-    $('set-scroll-val').textContent = Number(s.scrollSpeed).toFixed(2) + 'x';
-    $('set-offset').value = s.offsetMs;
-    $('set-offset-val').textContent = s.offsetMs + 'ms';
-    $('set-judgement-y').value = s.judgementY;
-    $('set-bgdim').value = s.bgDim;
-    $('set-music-vol').value = s.musicVolume;
-    $('set-sfx-vol').value = s.sfxVolume;
-    $('set-skin').value = s.skin;
-    $('mod-rate').value = String(s.rate);
-    $('mod-mirror').checked = !!s.mirror;
-    $('mod-random').checked = !!s.random;
-    $('mod-nofail').checked = !!s.noFail;
+    const set = (id, v) => { const el = $(id); if (el) el.value = v; };
+    const check = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
+    set('set-scroll', s.scrollSpeed);
+    set('set-offset', s.offsetMs);
+    set('set-judgement-y', s.judgementY);
+    set('set-combo-size', s.comboSize);
+    set('set-judgement-size', s.judgementSize);
+    set('set-lane-cover', s.laneCover);
+    set('set-countdown', String(s.countdownMs));
+    check('set-earlylate', s.showEarlyLate);
+    check('set-hiterror', s.showHitError);
+    check('set-showcombo', s.showCombo);
+    check('set-nofail', s.noFail);
+    set('set-skin', s.skin);
+    set('set-effects', s.effects);
+    set('set-bgdim', s.bgDim);
+    set('set-bgblur', s.bgBlur);
+    set('set-note-size', s.noteSize);
+    set('set-lane-width', s.laneWidthScale);
+    set('set-ui-scale', s.uiScale);
+    check('set-fps', s.showFps);
+    check('set-fullscreen', s.fullscreen);
+    check('set-reduce-motion', s.reduceMotion);
+    set('set-master-vol', s.masterVolume);
+    set('set-music-vol', s.musicVolume);
+    set('set-sfx-vol', s.sfxVolume);
+    set('set-preview-vol', s.previewVolume);
+    set('set-hitsound', s.hitsoundStyle);
+    check('set-mute-blur', s.muteOnBlur);
+    check('set-auto-update', s.autoCheckUpdates);
+    set('mod-rate', String(s.rate));
+    check('mod-mirror', s.mirror);
+    check('mod-random', s.random);
+    check('mod-nofail', s.noFail);
+    renderSkinSwatches();
     renderKeybinds();
-    applyAccent(s.skin);
+    renderSettingsLabels();
+    applySettingsGlobal();
+  }
+  function renderSettingsLabels() {
+    const s = state.settings;
+    const text = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    text('set-scroll-val', Number(s.scrollSpeed).toFixed(2) + 'x');
+    text('set-offset-val', s.offsetMs + 'ms');
+    text('set-combo-size-val', Number(s.comboSize).toFixed(2) + 'x');
+    text('set-judgement-size-val', Number(s.judgementSize).toFixed(2) + 'x');
+    text('set-lane-cover-val', pct(s.laneCover));
+    text('set-bgdim-val', pct(s.bgDim));
+    text('set-bgblur-val', s.bgBlur + 'px');
+    text('set-note-size-val', Number(s.noteSize).toFixed(2) + 'x');
+    text('set-lane-width-val', Number(s.laneWidthScale).toFixed(2) + 'x');
+    text('set-ui-scale-val', pct(s.uiScale));
+    text('set-master-vol-val', pct(s.masterVolume));
+    text('set-music-vol-val', pct(s.musicVolume));
+    text('set-sfx-vol-val', pct(s.sfxVolume));
+    text('set-preview-vol-val', pct(s.previewVolume));
+  }
+  function renderSkinSwatches() {
+    const box = $('skin-swatches');
+    if (!box) return;
+    box.innerHTML = '';
+    for (const t of config.ACCENT_THEMES) {
+      const b = document.createElement('button');
+      b.className = 'skin-swatch' + (state.settings.skin === t.id ? ' active' : '');
+      b.title = t.name;
+      b.style.background = 'linear-gradient(135deg,' + t.accent + ',' + t.accent2 + ')';
+      b.onclick = () => {
+        state.settings.skin = t.id;
+        $('set-skin').value = t.id;
+        renderSkinSwatches(); applySettingsGlobal(); saveDataSoon();
+      };
+      box.appendChild(b);
+    }
+  }
+
+  /* Mini highway preview reflecting skin/note size/lane width/cover/
+   * bg dim+blur/judgement height. Static frame, redrawn on change. */
+  function drawSettingsPreview() {
+    const cv = $('settings-preview-canvas');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height, s = state.settings;
+    const theme = config.ACCENT_THEMES.find(t => t.id === s.skin) || config.ACCENT_THEMES[0];
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, theme.accent2); grad.addColorStop(0.55, theme.accent); grad.addColorStop(1, '#090614');
+    if (s.bgBlur > 0) ctx.filter = 'blur(' + Math.min(16, s.bgBlur) + 'px)';
+    ctx.fillStyle = grad; ctx.fillRect(-20, -20, W + 40, H + 40);
+    ctx.filter = 'none';
+    ctx.fillStyle = 'rgba(5,3,14,' + s.bgDim + ')'; ctx.fillRect(0, 0, W, H);
+    const keys = 4;
+    const laneW = Math.min(58 * s.laneWidthScale, (W * 0.86) / keys);
+    const fieldW = laneW * keys, fieldX = (W - fieldW) / 2;
+    const receptorY = H * 0.86;
+    const colors = window.BF.game.SKIN_COLORS[s.skin] || window.BF.game.SKIN_COLORS['seoul-neon'];
+    for (let lane = 0; lane < keys; lane++) {
+      const x = fieldX + lane * laneW;
+      ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)';
+      ctx.fillRect(x, 0, laneW, receptorY + 30);
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 40);
+    }
+    const noteH = 16 * s.noteSize;
+    const demo = [[0, 0.14], [1, 0.26], [3, 0.58], [0, 0.68], [2, 0.78], [1, 0.92]];
+    for (const [lane, frac] of demo) {
+      const x = fieldX + lane * laneW + 4, w = laneW - 8;
+      const y = receptorY * frac;
+      ctx.fillStyle = colors[lane % colors.length];
+      if (s.effects !== 'off' && !s.reduceMotion) {
+        ctx.shadowColor = colors[lane % colors.length]; ctx.shadowBlur = 12;
+      }
+      ctx.beginPath(); ctx.roundRect(x, y - noteH / 2, w, noteH, 7); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath(); ctx.roundRect(x + 3, y - noteH / 2 + 2, w - 6, 4, 2); ctx.fill();
+    }
+    if (s.laneCover > 0) {
+      const coverH = receptorY * s.laneCover;
+      const cg = ctx.createLinearGradient(0, 0, 0, coverH);
+      cg.addColorStop(0, 'rgba(8,5,20,0.98)'); cg.addColorStop(1, 'rgba(8,5,20,0)');
+      ctx.fillStyle = cg; ctx.fillRect(fieldX - 4, 0, fieldW + 8, coverH);
+    }
+    for (let lane = 0; lane < keys; lane++) {
+      const x = fieldX + lane * laneW + 4, w = laneW - 8;
+      ctx.strokeStyle = colors[lane % colors.length]; ctx.lineWidth = 2;
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath(); ctx.roundRect(x, receptorY - noteH / 2, w, noteH, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.font = '700 11px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(window.BF.game.keyLabel(s.keybinds4[lane]), x + w / 2, receptorY + 28);
+    }
+    if (s.showCombo) {
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+      ctx.font = '900 ' + Math.round(34 * s.comboSize) + 'px "Segoe UI", sans-serif';
+      ctx.fillText('128', W / 2, H * s.judgementY - 34);
+      ctx.font = '700 10px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText('COMBO', W / 2, H * s.judgementY - 20);
+    }
+    ctx.fillStyle = '#ffd166'; ctx.textAlign = 'center';
+    ctx.font = '900 ' + Math.round(22 * s.judgementSize) + 'px "Segoe UI", sans-serif';
+    ctx.fillText('PERFECT', W / 2, H * s.judgementY + 14);
+    if (s.showEarlyLate) {
+      ctx.font = '600 11px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillText('LATE 32ms', W / 2, H * s.judgementY + 32);
+    }
+    if (s.showHitError) {
+      const errW = 170, errX = (W - errW) / 2, errY = H - 18;
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(errX, errY, errW, 3);
+      ctx.fillStyle = '#ffd166'; ctx.fillRect(W / 2 - 1, errY - 3, 2, 9);
+      ctx.fillStyle = '#2ee6a8'; ctx.fillRect(W / 2 + 14, errY - 2, 2, 7);
+    }
+    if (s.showFps) {
+      ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.font = '600 11px Consolas, monospace'; ctx.fillText('60 FPS', W - 12, 18);
+    }
+  }
+  window.BF.drawSettingsPreview = drawSettingsPreview;
+
+  function bindKeyButton(btn, getCode, setCode) {
+    btn.className = 'keybind';
+    btn.textContent = window.BF.game.keyLabel(getCode());
+    btn.onclick = () => {
+      btn.classList.add('listening');
+      btn.textContent = '…';
+      const handler = e => {
+        e.preventDefault(); e.stopPropagation();
+        window.removeEventListener('keydown', handler, true);
+        if (e.code !== 'Escape' || getCode() === 'Escape') setCode(e.code);
+        saveDataSoon(); updateKeysHint(); renderKeybinds(); drawSettingsPreview();
+        const dups = logic.duplicateBinds(state.settings);
+        if (dups.length) toast('Heads up: ' + dups.map(window.BF.game.keyLabel).join(', ') +
+          ' is bound more than once in the same key set.');
+      };
+      window.addEventListener('keydown', handler, true);
+    };
+    return btn;
   }
   function renderKeybinds() {
+    const dups = logic.duplicateBinds(state.settings);
     for (const [id, binds] of [['keybinds4', state.settings.keybinds4], ['keybinds7', state.settings.keybinds7]]) {
       const box = $(id);
       box.innerHTML = '';
       binds.forEach((code, lane) => {
-        const btn = document.createElement('button');
-        btn.className = 'keybind';
-        btn.textContent = window.BF.game.keyLabel(code);
+        const btn = bindKeyButton(document.createElement('button'),
+          () => binds[lane], code2 => { binds[lane] = code2; });
         btn.title = 'Lane ' + (lane + 1) + ' — click, then press a key';
-        btn.onclick = () => {
-          btn.classList.add('listening');
-          btn.textContent = '…';
-          const handler = e => {
-            e.preventDefault();
-            window.removeEventListener('keydown', handler, true);
-            if (e.code !== 'Escape') {
-              binds[lane] = e.code;
-              saveDataSoon();
-              updateKeysHint();
-            }
-            renderKeybinds();
-          };
-          window.addEventListener('keydown', handler, true);
-        };
+        if (dups.includes(code)) btn.classList.add('dup');
         box.appendChild(btn);
       });
     }
+    for (const [id, field] of [['keybind-pause', 'pauseKey'], ['keybind-restart', 'restartKey']]) {
+      const box = $(id);
+      box.innerHTML = '';
+      const btn = bindKeyButton(document.createElement('button'),
+        () => state.settings[field], code => { state.settings[field] = code; });
+      if (dups.includes(state.settings[field])) btn.classList.add('dup');
+      box.appendChild(btn);
+    }
+    const warn = $('keybind-warning');
+    if (warn) warn.textContent = dups.length
+      ? '⚠️ Duplicate bind: ' + dups.map(window.BF.game.keyLabel).join(', ') +
+        ' — the same key is assigned twice in one key set.'
+      : '';
   }
+
+  /* Offset calibration: 16 beats at 120 BPM, tap along, median error. */
+  const calibration = { running: false, beats: [], errors: [], timers: [], suggested: null };
+  function stopCalibration(message) {
+    calibration.timers.forEach(clearTimeout);
+    calibration.timers = [];
+    calibration.running = false;
+    $('cal-tap').disabled = true;
+    $('cal-tap').classList.remove('beat');
+    $('btn-calibrate').disabled = false;
+    if (message) $('cal-status').textContent = message;
+  }
+  function startCalibration() {
+    stopCalibration();
+    calibration.errors = [];
+    calibration.suggested = null;
+    $('btn-cal-apply').hidden = true;
+    window.BF.audio.ensureCtx();
+    window.BF.audio.setVolumes(state.settings.musicVolume, state.settings.sfxVolume, state.settings.masterVolume);
+    const beatMs = 500, count = 16, startAt = performance.now() + 800;
+    calibration.beats = Array.from({ length: count }, (_, i) => startAt + i * beatMs);
+    calibration.running = true;
+    $('btn-calibrate').disabled = true;
+    $('cal-tap').disabled = false;
+    $('cal-status').textContent = 'Tap on each beat… 0/' + count;
+    calibration.beats.forEach((t, i) => {
+      calibration.timers.push(setTimeout(() => {
+        window.BF.audio.click(i % 4 === 0);
+        $('cal-tap').classList.add('beat');
+        setTimeout(() => $('cal-tap').classList.remove('beat'), 130);
+      }, Math.max(0, t - performance.now())));
+    });
+    calibration.timers.push(setTimeout(() => {
+      const result = logic.calibrationOffset(calibration.errors, state.settings.offsetMs);
+      if (result.taps < 6) {
+        stopCalibration('Only ' + result.taps + ' taps registered — run it again and tap every beat.');
+        return;
+      }
+      calibration.suggested = result.suggestedOffsetMs;
+      $('btn-cal-apply').hidden = false;
+      $('btn-cal-apply').textContent = 'Apply suggested offset (' + result.suggestedOffsetMs + 'ms)';
+      stopCalibration('Median error ' + (result.medianErrorMs >= 0 ? '+' : '') + result.medianErrorMs +
+        'ms over ' + result.taps + ' taps → suggested offset ' + result.suggestedOffsetMs +
+        'ms (current ' + state.settings.offsetMs + 'ms).');
+    }, startAt + count * beatMs - performance.now() + 350));
+  }
+  function calibrationTap() {
+    if (!calibration.running) return;
+    const now = performance.now();
+    let nearest = null, best = Infinity;
+    for (const t of calibration.beats) {
+      if (Math.abs(now - t) < Math.abs(best)) { best = now - t; nearest = t; }
+    }
+    if (nearest == null || Math.abs(best) > 240) return;
+    calibration.errors.push(Math.round(best));
+    $('cal-status').textContent = 'Tap on each beat… ' + calibration.errors.length + '/16' +
+      ' (last ' + (best >= 0 ? '+' : '') + Math.round(best) + 'ms)';
+  }
+
   function bindSettings() {
     const s = () => state.settings;
-    $('set-scroll').oninput = e => { s().scrollSpeed = Number(e.target.value); renderSettingsLabels(); saveDataSoon(); };
-    $('set-offset').oninput = e => { s().offsetMs = Number(e.target.value); renderSettingsLabels(); saveDataSoon(); };
-    $('set-judgement-y').oninput = e => { s().judgementY = Number(e.target.value); saveDataSoon(); };
-    $('set-bgdim').oninput = e => { s().bgDim = Number(e.target.value); saveDataSoon(); };
-    $('set-music-vol').oninput = e => { s().musicVolume = Number(e.target.value); window.BF.audio.setVolumes(s().musicVolume, s().sfxVolume); saveDataSoon(); };
-    $('set-sfx-vol').oninput = e => { s().sfxVolume = Number(e.target.value); window.BF.audio.setVolumes(s().musicVolume, s().sfxVolume); saveDataSoon(); };
+    const changed = () => { renderSettingsLabels(); applySettingsGlobal(); saveDataSoon(); };
+    const range = (id, field, parse) => {
+      $(id).oninput = e => { s()[field] = parse ? parse(e.target.value) : Number(e.target.value); changed(); };
+    };
+    const check = (id, field, after) => {
+      $(id).onchange = e => { s()[field] = e.target.checked; changed(); if (after) after(e.target.checked); };
+    };
+    const select = (id, field, parse) => {
+      $(id).onchange = e => { s()[field] = parse ? parse(e.target.value) : e.target.value; changed(); };
+    };
+    // Tabs
+    document.querySelectorAll('.settings-tab').forEach(tab => {
+      tab.onclick = () => {
+        document.querySelectorAll('.settings-tab').forEach(t => t.classList.toggle('active', t === tab));
+        document.querySelectorAll('.settings-panel').forEach(p =>
+          p.classList.toggle('active', p.dataset.panel === tab.dataset.tab));
+        drawSettingsPreview();
+      };
+    });
+    range('set-scroll', 'scrollSpeed');
+    range('set-offset', 'offsetMs', v => Math.round(Number(v)));
+    range('set-judgement-y', 'judgementY');
+    range('set-combo-size', 'comboSize');
+    range('set-judgement-size', 'judgementSize');
+    range('set-lane-cover', 'laneCover');
+    select('set-countdown', 'countdownMs', Number);
+    check('set-earlylate', 'showEarlyLate');
+    check('set-hiterror', 'showHitError');
+    check('set-showcombo', 'showCombo');
+    check('set-nofail', 'noFail', v => { $('mod-nofail').checked = v; });
+    $('btn-calibrate').onclick = startCalibration;
+    $('cal-tap').onclick = calibrationTap;
+    window.addEventListener('keydown', e => {
+      if (calibration.running && e.code === 'Space') { e.preventDefault(); calibrationTap(); }
+    });
+    $('btn-cal-apply').onclick = () => {
+      if (calibration.suggested == null) return;
+      s().offsetMs = calibration.suggested;
+      $('set-offset').value = s().offsetMs;
+      $('btn-cal-apply').hidden = true;
+      $('cal-status').textContent = 'Offset set to ' + s().offsetMs + 'ms. Play a stage and fine-tune if needed.';
+      changed();
+    };
+    // Graphics
     $('set-skin').innerHTML = config.ACCENT_THEMES.map(t =>
       '<option value="' + t.id + '">' + t.name + '</option>').join('');
-    $('set-skin').onchange = e => { s().skin = e.target.value; applyAccent(s().skin); saveDataSoon(); };
+    select('set-skin', 'skin');
+    $('set-skin').addEventListener('change', renderSkinSwatches);
     $('ed-accent').innerHTML = $('set-skin').innerHTML;
+    select('set-effects', 'effects');
+    range('set-bgdim', 'bgDim');
+    range('set-bgblur', 'bgBlur', Number);
+    range('set-note-size', 'noteSize');
+    range('set-lane-width', 'laneWidthScale');
+    range('set-ui-scale', 'uiScale');
+    check('set-fps', 'showFps');
+    check('set-reduce-motion', 'reduceMotion');
+    $('set-fullscreen').onchange = async e => {
+      s().fullscreen = e.target.checked;
+      changed();
+      if (window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
+        s().fullscreen = await window.biasBeatAPI.setFullscreen(s().fullscreen);
+      } else if (s().fullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!s().fullscreen && document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+      }
+      $('set-fullscreen').checked = s().fullscreen;
+      saveDataSoon();
+    };
+    // Audio
+    range('set-master-vol', 'masterVolume');
+    range('set-music-vol', 'musicVolume');
+    range('set-sfx-vol', 'sfxVolume');
+    range('set-preview-vol', 'previewVolume');
+    select('set-hitsound', 'hitsoundStyle');
+    $('btn-test-hitsound').onclick = () => {
+      window.BF.audio.ensureCtx();
+      applySettingsGlobal();
+      window.BF.audio.hitSound(true);
+      setTimeout(() => window.BF.audio.hitSound(true), 220);
+    };
+    check('set-mute-blur', 'muteOnBlur', v => { if (!v) window.BF.audio.setMuted(false); });
+    window.addEventListener('blur', () => {
+      if (state.settings.muteOnBlur) window.BF.audio.setMuted(true);
+    });
+    window.addEventListener('focus', () => window.BF.audio.setMuted(false));
+    // Controls
     $('btn-reset-keys').onclick = () => {
       s().keybinds4 = logic.DEFAULT_SETTINGS.keybinds4.slice();
       s().keybinds7 = logic.DEFAULT_SETTINGS.keybinds7.slice();
-      renderKeybinds(); updateKeysHint(); saveDataSoon();
+      s().pauseKey = logic.DEFAULT_SETTINGS.pauseKey;
+      s().restartKey = logic.DEFAULT_SETTINGS.restartKey;
+      renderKeybinds(); updateKeysHint(); changed();
     };
+    // General
+    check('set-auto-update', 'autoCheckUpdates');
+    $('btn-open-library').onclick = async () => {
+      if (window.biasBeatAPI && window.biasBeatAPI.openLibrary) await window.biasBeatAPI.openLibrary();
+      else window.open(config.LIBRARY_URL, '_blank');
+    };
+    $('btn-open-userdata').onclick = async () => {
+      if (window.biasBeatAPI && window.biasBeatAPI.openUserData) {
+        const ok = await window.biasBeatAPI.openUserData();
+        if (ok !== true) toast('Could not open folder: ' + ok);
+      } else toast('User-data folder is only available in the installed app.');
+    };
+    $('btn-export-settings').onclick = async () => {
+      const content = JSON.stringify({ app: config.APP_NAME, version: config.APP_VERSION,
+        settings: state.settings }, null, 2);
+      if (window.biasBeatAPI && window.biasBeatAPI.exportSettings) {
+        const saved = await window.biasBeatAPI.exportSettings(content);
+        if (saved) toast('Settings exported to ' + saved);
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+        a.download = 'bias-beat-settings.json'; a.click();
+        URL.revokeObjectURL(a.href);
+      }
+    };
+    $('btn-import-settings').onclick = async () => {
+      try {
+        let text = null;
+        if (window.biasBeatAPI && window.biasBeatAPI.importSettings) {
+          text = await window.biasBeatAPI.importSettings();
+        } else {
+          const file = await new Promise(resolve => {
+            const input = document.createElement('input');
+            input.type = 'file'; input.accept = '.json,application/json';
+            input.onchange = () => resolve(input.files[0] || null);
+            input.click();
+          });
+          if (file) text = await file.text();
+        }
+        if (!text) return;
+        const parsed = JSON.parse(text);
+        state.settings = logic.mergeSettings(parsed.settings || parsed);
+        renderSettings(); updateKeysHint(); saveDataSoon();
+        toast('Settings imported.');
+      } catch (e) { toast('Could not import settings: ' + e.message); }
+    };
+    $('btn-reset-settings').onclick = async () => {
+      const ok = await window.BF.confirmModal('Reset all settings?',
+        'Scroll speed, offset, volumes, skin, effects, keybinds and everything else ' +
+        'go back to defaults. Your maps and scores are untouched.');
+      if (!ok) return;
+      state.settings = logic.mergeSettings(null);
+      renderSettings(); updateKeysHint(); saveDataSoon();
+      if (window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
+        await window.biasBeatAPI.setFullscreen(false);
+      }
+      toast('Settings reset to defaults.');
+    };
+    // Stage mods (stage screen) stay in sync with settings.
     $('mod-rate').onchange = e => { s().rate = Number(e.target.value); saveDataSoon(); };
     $('mod-mirror').onchange = e => { s().mirror = e.target.checked; saveDataSoon(); };
     $('mod-random').onchange = e => { s().random = e.target.checked; saveDataSoon(); };
-    $('mod-nofail').onchange = e => { s().noFail = e.target.checked; saveDataSoon(); };
-  }
-  function renderSettingsLabels() {
-    $('set-scroll-val').textContent = Number(state.settings.scrollSpeed).toFixed(2) + 'x';
-    $('set-offset-val').textContent = state.settings.offsetMs + 'ms';
+    $('mod-nofail').onchange = e => {
+      s().noFail = e.target.checked;
+      $('set-nofail').checked = s().noFail;
+      saveDataSoon();
+    };
   }
 
   /* ---------- help ---------- */
@@ -829,7 +1205,7 @@
       '<p><b>Goal:</b> hit notes as they cross the receptors. Holds: keep the key down until the tail passes.</p>' +
       '<p><b>4K:</b> D F J K &nbsp;·&nbsp; <b>7K:</b> S D F Space J K L (remappable in Settings)</p>' +
       '<p><b>Judgements:</b> Marvelous ±25ms · Perfect ±50 · Great ±100 · Good ±150 · Bad ±200 · Miss beyond that.</p>' +
-      '<p><b>During a stage:</b> Esc/P pause · ` quick restart · F11 fullscreen.</p>' +
+      '<p><b>During a stage:</b> Esc (or your pause key) pause · quick-restart key restarts · F11 fullscreen. Pause/restart keys are remappable in Settings → Controls.</p>' +
       '<p><b>Mapping:</b> “Map a K-pop song” → attach your audio → set BPM/offset → mark sections ' +
       '(Intro/Verse/Chorus…), add fanchant lines, auto-chart a draft, then refine. ' +
       'Click = tap note, drag = hold, right-click = delete, Ctrl+Z = undo.</p>' +
@@ -859,6 +1235,9 @@
     window.BF.editor.init();
     bindSettings();
     renderSettings();
+    if (state.settings.fullscreen && window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
+      window.biasBeatAPI.setFullscreen(true);
+    }
     renderSongList();
 
     $('nav-stage').onclick = () => { showScreen('stage'); renderSongList(); };
@@ -869,7 +1248,6 @@
     };
     $('nav-settings').onclick = () => { renderSettings(); showScreen('settings'); };
     $('btn-help').onclick = helpModal;
-    $('btn-fullscreen').onclick = toggleFullscreen;
     $('btn-map-kpop').onclick = mapKpopFlow;
     $('btn-import-map').onclick = importMapFlow;
     for (const id of ['search', 'filter-keys', 'filter-source', 'sort-by']) {
@@ -925,9 +1303,17 @@
   window.BF.maybeOfferTutorial = maybeOfferTutorial;
 
   async function toggleFullscreen() {
-    if (window.biasBeatAPI) await window.biasBeatAPI.toggleFullscreen();
-    else if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen();
+    if (window.biasBeatAPI) {
+      state.settings.fullscreen = await window.biasBeatAPI.toggleFullscreen();
+    } else if (document.fullscreenElement) {
+      await document.exitFullscreen(); state.settings.fullscreen = false;
+    } else {
+      await document.documentElement.requestFullscreen().catch(() => {});
+      state.settings.fullscreen = !!document.fullscreenElement;
+    }
+    const box = $('set-fullscreen');
+    if (box) box.checked = state.settings.fullscreen;
+    saveDataSoon();
   }
 
   document.addEventListener('DOMContentLoaded', init);

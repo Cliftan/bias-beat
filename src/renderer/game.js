@@ -12,7 +12,9 @@
     'lightstick': ['#ffd166', '#fff3b0', '#ffb347', '#ff7ab6', '#ffe29a', '#ffc46b', '#fff'],
     'comeback-red': ['#ff3860', '#ff7b54', '#ffd166', '#ff4fa3', '#ff3860', '#ffb347', '#ff7ab6'],
     'mint-stage': ['#2ee6a8', '#38b6ff', '#a7f3d0', '#22d3ee', '#2ee6a8', '#67e8f9', '#34d399'],
-    'violet-encore': ['#b388ff', '#ff8fd1', '#7c5cff', '#e0aaff', '#b388ff', '#ff8fd1', '#9d4edd']
+    'violet-encore': ['#b388ff', '#ff8fd1', '#7c5cff', '#e0aaff', '#b388ff', '#ff8fd1', '#9d4edd'],
+    'sky-pop': ['#38b6ff', '#7df9ff', '#a5f3fc', '#60a5fa', '#38b6ff', '#67e8f9', '#93c5fd'],
+    'mono-ink': ['#f5f0ff', '#cbd5e1', '#94a3b8', '#e2e8f0', '#f5f0ff', '#cbd5e1', '#a5b4fc']
   };
 
   const G = {
@@ -20,7 +22,8 @@
     map: null, notes: [], settings: null, returnTo: 'stage',
     counts: {}, combo: 0, maxCombo: 0, score: 0, health: 100,
     lastJudgement: null, lastErrorMs: null, errors: [],
-    keysDown: new Set(), laneFlash: [], raf: 0,
+    keysDown: new Set(), laneFlash: [], raf: 0, particles: [], shakeUntil: 0,
+    fpsFrames: 0, fpsValue: 0, fpsWindowStart: 0,
     audioBuffer: null, bgImage: null, startedAt: 0
   };
 
@@ -29,6 +32,11 @@
   function resetCounts() {
     G.counts = {};
     for (const j of logic.JUDGEMENTS) G.counts[j.name] = 0;
+  }
+
+  function effectsLevel() {
+    if (!G.settings || G.settings.reduceMotion) return 'off';
+    return G.settings.effects || 'low';
   }
 
   async function loadAudioFor(map) {
@@ -69,7 +77,7 @@
     resetCounts();
     G.combo = 0; G.maxCombo = 0; G.score = 0; G.health = 100;
     G.lastJudgement = null; G.lastErrorMs = null; G.errors = [];
-    G.keysDown.clear();
+    G.keysDown.clear(); G.particles = []; G.shakeUntil = 0;
     G.laneFlash = new Array(map.keys).fill(0);
     G.finished = false; G.paused = false;
 
@@ -78,7 +86,8 @@
     document.getElementById('fail-overlay').hidden = true;
 
     window.BF.audio.ensureCtx();
-    window.BF.audio.setVolumes(settings.musicVolume, settings.sfxVolume);
+    window.BF.audio.setVolumes(settings.musicVolume, settings.sfxVolume, settings.masterVolume);
+    window.BF.audio.setHitsoundStyle(settings.hitsoundStyle);
     try {
       G.audioBuffer = await loadAudioFor(map);
     } catch (e) {
@@ -91,7 +100,7 @@
     G.durationMs = durationMs;
     const playOpts = {
       rate: settings.rate, bpm: map.bpm, offsetMs: map.offsetMs,
-      startFromMs: -1800, durationMs,
+      startFromMs: -(settings.countdownMs != null ? settings.countdownMs : 1800), durationMs,
       onEnded: () => { if (G.running && !G.finished) finish(); }
     };
     if (G.audioBuffer) window.BF.audio.playBuffer(G.audioBuffer, playOpts);
@@ -134,7 +143,7 @@
     await window.BF.audio.resume();
   }
 
-  function applyJudgement(j, errorMs) {
+  function applyJudgement(j, errorMs, lane) {
     G.counts[j.name]++;
     if (errorMs != null) { G.errors.push(errorMs); G.lastErrorMs = errorMs; }
     G.lastJudgement = { name: j.name, color: j.color, at: performance.now() };
@@ -146,6 +155,17 @@
       G.score += Math.round(j.weight * 1000 * (1 + Math.min(G.combo, 500) / 500));
     }
     G.health = logic.clamp(G.health + j.health, 0, 100);
+    const fx = effectsLevel();
+    if (fx === 'high' && lane != null && j.name !== 'Miss' && j.name !== 'Bad') {
+      const colors = SKIN_COLORS[G.settings.skin] || SKIN_COLORS['seoul-neon'];
+      for (let i = 0; i < 10; i++) {
+        G.particles.push({ lane, born: performance.now(),
+          vx: (Math.random() - 0.5) * 220, vy: -(60 + Math.random() * 180),
+          color: colors[lane % colors.length] });
+      }
+      if (G.particles.length > 240) G.particles.splice(0, G.particles.length - 240);
+    }
+    if (fx === 'high' && (j.name === 'Miss')) G.shakeUntil = performance.now() + 180;
     window.BF.audio.hitSound(j.name !== 'Miss' && j.name !== 'Bad');
     checkFail();
   }
@@ -164,13 +184,13 @@
 
   function onKeyDown(e) {
     if (!G.running) return;
-    if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (e.code === 'Escape' || e.code === G.settings.pauseKey) {
       e.preventDefault();
       if (G.paused) resume(); else pause();
       return;
     }
     if (G.paused || G.finished) return;
-    if (e.code === 'Backquote') { e.preventDefault(); restart(); return; }
+    if (e.code === G.settings.restartKey) { e.preventDefault(); restart(); return; }
     const lane = keybinds().indexOf(e.code);
     if (lane === -1) return;
     e.preventDefault();
@@ -192,7 +212,7 @@
     if (!best) return;
     best.judged = true;
     if (best.endTime != null) best.holdState = 'holding';
-    applyJudgement(logic.judge(bestErr), Math.round(bestErr));
+    applyJudgement(logic.judge(bestErr), Math.round(bestErr), lane);
   }
 
   function onKeyUp(e) {
@@ -280,12 +300,24 @@
     if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
     const ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (effectsLevel() === 'high' && performance.now() < G.shakeUntil) {
+      ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 6);
+    }
+    // FPS counter bookkeeping.
+    G.fpsFrames++;
+    if (!G.fpsWindowStart) G.fpsWindowStart = performance.now();
+    if (performance.now() - G.fpsWindowStart >= 500) {
+      G.fpsValue = Math.round(G.fpsFrames * 1000 / (performance.now() - G.fpsWindowStart));
+      G.fpsFrames = 0; G.fpsWindowStart = performance.now();
+    }
 
     // Background: per-map image or neon stage gradient, dimmed by setting.
     if (G.bgImage) {
       const scale = Math.max(W / G.bgImage.width, H / G.bgImage.height);
       const w = G.bgImage.width * scale, h = G.bgImage.height * scale;
+      if (G.settings.bgBlur > 0) ctx.filter = 'blur(' + G.settings.bgBlur + 'px)';
       ctx.drawImage(G.bgImage, (W - w) / 2, (H - h) / 2, w, h);
+      ctx.filter = 'none';
     } else {
       const hue = G.map.hue != null ? G.map.hue : 320;
       const grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -297,7 +329,7 @@
       ctx.save();
       for (let i = 0; i < 90; i++) {
         const x = ((i * 173) % W), y = H * 0.72 + ((i * 97) % (H * 0.26));
-        const tw = 0.35 + 0.65 * Math.abs(Math.sin(pos / 480 + i));
+        const tw = G.settings.reduceMotion ? 0.7 : 0.35 + 0.65 * Math.abs(Math.sin(pos / 480 + i));
         ctx.fillStyle = 'hsla(' + ((hue + i * 7) % 360) + ',95%,75%,' + (0.25 * tw) + ')';
         ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
       }
@@ -307,7 +339,7 @@
     ctx.fillRect(0, 0, W, H);
 
     const keys = G.map.keys;
-    const laneW = Math.min(keys === 7 ? 74 : 96, (W * 0.72) / keys);
+    const laneW = Math.min((keys === 7 ? 74 : 96) * (G.settings.laneWidthScale || 1), (W * 0.86) / keys);
     const fieldW = laneW * keys;
     const fieldX = (W - fieldW) / 2;
     const receptorY = H * 0.86;
@@ -353,7 +385,7 @@
       const x = fieldX + lane * laneW;
       ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
       ctx.fillRect(x, 0, laneW, receptorY + 40);
-      if (G.keysDown.has(lane)) {
+      if (G.keysDown.has(lane) && effectsLevel() !== 'off') {
         ctx.fillStyle = laneColor(lane) + '33';
         ctx.fillRect(x, 0, laneW, receptorY + 40);
       }
@@ -372,7 +404,7 @@
     }
 
     // Notes.
-    const noteH = 20;
+    const noteH = 20 * (G.settings.noteSize || 1);
     for (const n of G.notes) {
       const headDt = n.time - pos;
       const tailDt = (n.endTime != null ? n.endTime : n.time) - pos;
@@ -397,12 +429,37 @@
       if (!n.judged || n.holdState === 'holding') {
         const y = n.holdState === 'holding' ? receptorY : headY;
         ctx.fillStyle = color;
-        ctx.shadowColor = color; ctx.shadowBlur = 14;
+        if (effectsLevel() !== 'off') { ctx.shadowColor = color; ctx.shadowBlur = 14; }
         roundRect(ctx, x, y - noteH / 2, w, noteH, 9); ctx.fill();
         ctx.shadowBlur = 0;
         ctx.fillStyle = 'rgba(255,255,255,0.85)';
         roundRect(ctx, x + 4, y - noteH / 2 + 3, w - 8, 5, 3); ctx.fill();
       }
+    }
+
+    // Lane cover (hidden+): hide the top of the highway.
+    if (G.settings.laneCover > 0) {
+      const coverH = receptorY * G.settings.laneCover;
+      const cg = ctx.createLinearGradient(0, 0, 0, coverH);
+      cg.addColorStop(0, 'rgba(8,5,20,0.98)');
+      cg.addColorStop(0.85, 'rgba(8,5,20,0.96)');
+      cg.addColorStop(1, 'rgba(8,5,20,0)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(fieldX - 6, 0, fieldW + 12, coverH);
+    }
+    // Hit particles (high effects).
+    if (effectsLevel() === 'high' && G.particles.length) {
+      const now = performance.now();
+      G.particles = G.particles.filter(pt => now - pt.born < 450);
+      for (const pt of G.particles) {
+        const age = (now - pt.born) / 1000;
+        const px = fieldX + pt.lane * laneW + laneW / 2 + pt.vx * age;
+        const py = receptorY + pt.vy * age + 320 * age * age;
+        ctx.globalAlpha = Math.max(0, 1 - age / 0.45);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     }
 
     // Receptors + key labels.
@@ -437,12 +494,12 @@
     if (pos < 0) {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff'; ctx.font = '900 84px "Segoe UI", sans-serif';
-      ctx.fillText(String(Math.ceil(-pos / 600)), W / 2, H * 0.45);
+      ctx.fillText(String(Math.max(1, Math.ceil(-pos / 1000))), W / 2, H * 0.45);
       ctx.font = '600 18px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
       ctx.fillText('Get ready…', W / 2, H * 0.45 + 44);
-    } else if (G.combo >= 2) {
+    } else if (G.combo >= 2 && G.settings.showCombo) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff'; ctx.font = '900 52px "Segoe UI", sans-serif';
+      ctx.fillStyle = '#fff'; ctx.font = '900 ' + Math.round(52 * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
       ctx.fillText(G.combo + '', W / 2, H * G.settings.judgementY - 54);
       ctx.font = '700 14px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
       ctx.fillText('COMBO', W / 2, H * G.settings.judgementY - 32);
@@ -453,9 +510,10 @@
       ctx.globalAlpha = 1 - age / 650;
       ctx.textAlign = 'center';
       ctx.fillStyle = G.lastJudgement.color;
-      ctx.font = '900 ' + (34 + Math.max(0, 8 - age / 30)) + 'px "Segoe UI", sans-serif';
+      const pop = effectsLevel() === 'off' ? 0 : Math.max(0, 8 - age / 30);
+      ctx.font = '900 ' + Math.round((34 + pop) * (G.settings.judgementSize || 1)) + 'px "Segoe UI", sans-serif';
       ctx.fillText(G.lastJudgement.name.toUpperCase(), W / 2, H * G.settings.judgementY + 26);
-      if (G.lastErrorMs != null && Math.abs(G.lastErrorMs) > 25) {
+      if (G.settings.showEarlyLate && G.lastErrorMs != null && Math.abs(G.lastErrorMs) > 25) {
         ctx.font = '600 14px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
         ctx.fillText((G.lastErrorMs < 0 ? 'EARLY ' : 'LATE ') + Math.abs(G.lastErrorMs) + 'ms',
           W / 2, H * G.settings.judgementY + 50);
@@ -477,6 +535,7 @@
     ctx.fillStyle = '#ff4fa3'; ctx.fillRect(0, 0, W * progress, 5);
 
     // Hit-error tick bar.
+    if (G.settings.showHitError) {
     const errY = H - 26, errW = 260, errX = (W - errW) / 2;
     ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(errX, errY, errW, 4);
     ctx.fillStyle = '#ffd166'; ctx.fillRect(W / 2 - 1, errY - 4, 2, 12);
@@ -484,6 +543,13 @@
       const x = W / 2 + logic.clamp(err, -200, 200) / 200 * (errW / 2);
       ctx.fillStyle = Math.abs(err) <= 50 ? '#2ee6a8' : Math.abs(err) <= 100 ? '#ffd166' : '#ff3860';
       ctx.fillRect(x - 1, errY - 3, 2, 10);
+    }
+    }
+    if (G.settings.showFps) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.font = '600 13px Consolas, monospace';
+      ctx.fillText(G.fpsValue + ' FPS', W - 28, H - 18);
     }
   }
 

@@ -124,3 +124,81 @@ test('difficulty rating increases with density', () => {
   const dense = { keys: 4, bpm: 120, durationMs: 60000, notes: logic.autoChart({ bpm: 120, durationMs: 60000, keys: 4, density: 0.85, seed: 1 }) };
   assert.ok(logic.difficulty(dense).rating > logic.difficulty(sparse).rating);
 });
+
+
+test('settings v1.2: defaults preserve v1.1 behaviour', () => {
+  const s = logic.mergeSettings(null);
+  assert.equal(s.scrollSpeed, 1.15);
+  assert.equal(s.offsetMs, 0);
+  assert.equal(s.musicVolume, 0.8);
+  assert.equal(s.masterVolume, 1);
+  assert.equal(s.previewVolume, 0.8);
+  assert.equal(s.effects, 'low');
+  assert.equal(s.countdownMs, 1800);
+  assert.equal(s.hitsoundStyle, 'classic');
+  assert.equal(s.autoCheckUpdates, true);
+  assert.equal(s.pauseKey, 'Escape');
+  assert.equal(s.restartKey, 'Backquote');
+});
+
+test('settings merge: v1.1 save upgrades, everything clamped/validated', () => {
+  const v11 = { scrollSpeed: 1.6, offsetMs: -40, musicVolume: 0.3, sfxVolume: 0.2,
+    skin: 'mint-stage', bgDim: 0.5, judgementY: 0.5, noFail: true, rate: 1.1,
+    mirror: true, random: false, keybinds4: ['KeyA', 'KeyS', 'KeyK', 'KeyL'],
+    keybinds7: ['KeyA', 'KeyS', 'KeyD', 'Space', 'KeyJ', 'KeyK', 'KeyL'] };
+  const s = logic.mergeSettings(v11);
+  assert.equal(s.scrollSpeed, 1.6);
+  assert.equal(s.offsetMs, -40);
+  assert.equal(s.previewVolume, 0.3, 'preview inherits v1.1 music volume');
+  assert.equal(s.skin, 'mint-stage');
+  assert.deepEqual(s.keybinds4, v11.keybinds4);
+  const bad = logic.mergeSettings({ scrollSpeed: 99, offsetMs: -999, musicVolume: 5,
+    masterVolume: -1, bgBlur: 99, noteSize: 9, laneWidthScale: 0, uiScale: 3,
+    comboSize: 0, judgementSize: 99, laneCover: 2, countdownMs: 1234,
+    effects: 'ultra', hitsoundStyle: 'airhorn', skin: 'nope',
+    showCombo: 'yes', muteOnBlur: 1, pauseKey: 'bad key!', keybinds4: ['KeyA'],
+    keybinds7: ['KeyA', 'KeyS', 'KeyD', 'Space', 'KeyJ', 'KeyK', 'KeyL'] });
+  assert.equal(bad.scrollSpeed, 2.8);
+  assert.equal(bad.offsetMs, -300);
+  assert.equal(bad.musicVolume, 1);
+  assert.equal(bad.masterVolume, 0);
+  assert.equal(bad.bgBlur, 16);
+  assert.equal(bad.noteSize, 1.45);
+  assert.equal(bad.laneWidthScale, 0.75);
+  assert.equal(bad.uiScale, 1.25);
+  assert.equal(bad.comboSize, 0.6);
+  assert.equal(bad.judgementSize, 1.8);
+  assert.equal(bad.laneCover, 0.65);
+  assert.equal(bad.countdownMs, 1800);
+  assert.equal(bad.effects, 'low');
+  assert.equal(bad.hitsoundStyle, 'classic');
+  assert.equal(bad.skin, 'seoul-neon');
+  assert.equal(bad.showCombo, true);
+  assert.equal(bad.muteOnBlur, false);
+  assert.equal(bad.pauseKey, 'Escape');
+  assert.deepEqual(bad.keybinds4, logic.DEFAULT_SETTINGS.keybinds4);
+  assert.equal(logic.mergeSettings({ countdownMs: 0 }).countdownMs, 0);
+  assert.equal(logic.mergeSettings('garbage').scrollSpeed, 1.15);
+});
+
+test('calibrationOffset: median error -> suggested offset', () => {
+  assert.deepEqual(logic.calibrationOffset([70, 80, 90], 0),
+    { medianErrorMs: 80, suggestedOffsetMs: -80, taps: 3 });
+  assert.deepEqual(logic.calibrationOffset([10, 20, 30, 40], 100),
+    { medianErrorMs: 25, suggestedOffsetMs: 75, taps: 4 });
+  // Outliers beyond +/-300ms are dropped.
+  assert.equal(logic.calibrationOffset([80, 82, 9999], 0).taps, 2);
+  assert.deepEqual(logic.calibrationOffset([], -50),
+    { medianErrorMs: 0, suggestedOffsetMs: -50, taps: 0 });
+  // Suggestion clamps to the offset range.
+  assert.equal(logic.calibrationOffset([300, 300], -200).suggestedOffsetMs, -300);
+});
+
+test('duplicateBinds flags same-set duplicates only', () => {
+  const ok = logic.mergeSettings(null); // 4K and 7K share D/F/J/K on purpose
+  assert.deepEqual(logic.duplicateBinds(ok), []);
+  const dup = logic.mergeSettings({ keybinds4: ['KeyD', 'KeyD', 'KeyJ', 'KeyK'] });
+  assert.deepEqual(logic.duplicateBinds(dup), ['KeyD']);
+  const dup2 = logic.mergeSettings({ pauseKey: 'KeyP', restartKey: 'KeyP' });
+  assert.deepEqual(logic.duplicateBinds(dup2), ['KeyP']);
+});
