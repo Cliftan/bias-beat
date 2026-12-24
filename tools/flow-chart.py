@@ -1,6 +1,19 @@
 #!/usr/bin/env python3
-"""Flow chart generator v2 — human-mapper principles learned from a
-reference osu!mania set (IVE - I AM, fvrex et al.), measured 2026-12-24:
+"""Flow chart generator v2 — human-mapper principles learned from
+reference osu!mania sets (IVE - I AM; BABYMONSTER - SHEESH;
+IZ*ONE - Secret Story of the Swan; Hearts2Hearts - STYLE),
+measured 2026-12-24. Cross-map findings:
+  * LN share is style-dependent (Swan rice/chordstream 8-25%, STYLE
+    24-37%, SHEESH 30-67%, I AM 36-74%) — target a middle range
+    (~28% debut / ~36% hard), short LNs (median 0.25-0.66 beat on
+    hard diffs), releases on beat/eighth, low LN-overlap.
+  * Density: Easy 2.6-3.0 NPS, Normal 4.1-5.1, Hard 5.9-8.2.
+    Comeback sits between Normal and Hard.
+  * Exact bar-motif repetition is rare outside I AM low diffs;
+    humans vary motifs. Kiai density only ~1.1-1.4x non-kiai.
+  * 16th streams/bursts are normal on Hard (max 11-14 notes/sec);
+    occasional fast same-lane repeats occur in chordstream styles.
+Original I AM findings:
 
   * Continuous flow: almost no gaps >1 beat outside breaks; density
     curve follows section energy (chorus ~2x verse), never flat.
@@ -123,7 +136,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         accent = [1.0,0.25,0.55,0.3][phase] + (0.35 if i%16==0 else 0)
         score = onset*1.6 + accent*0.55
         if not hard and phase%2==1: score -= 0.85   # debut: 16ths are rare grace
-        if hard and phase%2==1: score -= 0.12
+        if hard and phase%2==1: score -= 0.02
         slots.append(dict(i=i,t=t,kind=kind,score=score,fl=fl,fm=fm,fh=fh,
                           onset=onset,rms=au.mean_at(au.rms,t,t+step),
                           contour=au.at(au.contour,t,(0,80)),
@@ -148,7 +161,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
     template_slots={}  # template id -> set of in-bar positions
     for bi,bar in enumerate(bars):
         kind=bar[0]['kind']
-        npb = SECTION_NPB[kind][1 if hard else 0]*float(np.clip(122/bpm,0.60,1.12))  # cap NPS at high BPM
+        npb = SECTION_NPB[kind][1 if hard else 0]*(1.15 if hard else 1.0)*float(np.clip(122/bpm,0.60,1.12))  # cap NPS at high BPM
         energy = np.mean([s['rms'] for s in bar])
         target = npb*4*float(np.clip(0.72+energy*0.55,0.72,1.22))
         # phrase-end breathing: last bar of 4-bar phrase slightly lighter
@@ -158,7 +171,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         cand=[]
         for pos,s in enumerate(bar):
             sc=s['score']
-            if tid in template_slots and pos in template_slots[tid]: sc+=0.55  # motif repeat
+            if tid in template_slots and pos in template_slots[tid]: sc+=0.35  # motif repeat (humans vary motifs)
             if bi%4==3 and pos>=14: sc-=0.35  # breathing room
             cand.append((sc,pos,s))
         cand.sort(key=lambda x:-x[0])
@@ -172,7 +185,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
             while p in cs: run+=1; p-=1
             p=pos+1
             while p in cs: run+=1; p+=1
-            if hard and run>7: continue
+            if hard and run>12: continue
             chosen.append(pos); selected[s['i']]=s
         if tid not in template_slots:
             template_slots[tid]=set(chosen)
@@ -198,12 +211,12 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
             cost-= (max(lane_count.values() or [0])-lane_count[lane])*0.030  # balance
             if lane in last_lane_time:
                 ldt=s['t']-last_lane_time[lane]
-                if ldt<beat*0.51: cost+=7.0
+                if ldt<beat*0.51: cost+=3.2
                 elif ldt<beat*1.01: cost+=2.2
             if prev is not None:
                 dt=s['t']-prev['_t']
                 if lane==prev['lane']:
-                    if dt<beat*0.51: cost+=7.0   # fast jack: near-forbidden
+                    if dt<beat*0.51: cost+=3.2   # fast jack: rare, not forbidden
                     elif dt<beat*1.01: cost+=2.6
                     else: cost+=0.15             # anchor repeat is fine
                 if hand(lane)==hand(prev['lane']) and dt<beat*1.01: cost+=0.95
@@ -213,7 +226,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
                     if b-a==1 and lane-b==1: cost-=0.55  # stair up
                     if b-a==-1 and lane-b==-1: cost-=0.55
                     if lane==a and lane!=b: cost+=0.30   # avoid mechanical ABAB trills
-            if tid in template_lanes and template_lanes[tid].get(pos)==lane: cost-=0.8
+            if tid in template_lanes and template_lanes[tid].get(pos)==lane: cost-=0.5
             if cost<best_cost: best_cost=cost;best=lane
         note=dict(time=round(s['t']),lane=best,_slot=s,_t=s['t'])
         notes.append(note); lane_count[best]+=1; last_lane_time[best]=s['t']
@@ -221,7 +234,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         if pos not in template_lanes[tid]: template_lanes[tid][pos]=best
         prev2,prev=prev,note
     # --- chords on true accents
-    chord_target = 0.30 if hard else 0.10   # fraction of hit times doubled
+    chord_target = 0.34 if hard else 0.10   # fraction of hit times doubled
     accents=sorted(notes,key=lambda n:-(n['_slot']['fl']*1.4+n['_slot']['onset']
                     +(0.8 if n['_slot']['i']%16==0 else 0.4 if n['_slot']['i']%4==0 else -0.6)))
     want=int(len(notes)*chord_target/(1-chord_target*0)) # approx additions
@@ -244,7 +257,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
             added+=1; break
     notes.sort(key=lambda n:(n['time'],n['lane']))
     # --- LN conversion on sustained energy
-    ln_target = 0.52 if hard else 0.40
+    ln_target = 0.36 if hard else 0.28
     by_lane=collections.defaultdict(list)
     for n in notes: by_lane[n['lane']].append(n)
     sustain_rank=sorted(notes,key=lambda n:-n['_slot']['sustain'])
@@ -255,12 +268,19 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         idx=lane_notes.index(n)
         next_t=lane_notes[idx+1]['time'] if idx+1<len(lane_notes) else n['time']+beat*2
         max_dur=next_t-n['time']-step*0.9
-        if max_dur<step*1.4: continue
-        dur=min(max_dur, beat*(0.75 if hard else 1.0))
-        # snap duration to slot grid
-        dur=max(step*1.5, round(dur/step)*step)
-        if dur>max_dur: dur=math.floor(max_dur/step)*step
-        if dur<step*1.4: continue
+        cap_steps=2 if hard else 3          # short LNs: <=0.5 / <=0.75 beat
+        min_steps=1 if hard else 2
+        # prefer release landing on beat/eighth (even 16th phase)
+        dur=None
+        for cand_steps in range(cap_steps,min_steps-1,-1):
+            if cand_steps*step>max_dur: continue
+            if (n['_slot']['i']+cand_steps)%2==0:
+                dur=cand_steps*step; break
+        if dur is None:
+            for cand_steps in range(cap_steps,min_steps-1,-1):
+                if cand_steps*step<=max_dur:
+                    dur=cand_steps*step; break
+        if dur is None: continue
         n['endTime']=round(n['time']+dur); ln_done+=1
     for n in notes:
         n.pop('_slot',None); n.pop('_chord',None); n.pop('_t',None)
@@ -295,7 +315,7 @@ def rebuild():
                  'encore' if 'encore' in m['difficultyName'].lower() else 'comeback'
             notes=chart_song(f'{HOME}/workspace/user/files/{mp3}',m,diff,swing)
             m=dict(m); m['notes']=notes; m['creator']='Cliftan'
-            m['tags']=sorted(set((m.get('tags') or [])+['flow-v2']))
+            m['tags']=sorted(set((m.get('tags') or [])+['flow-v2.1']))
             if m.get('audio',{}).get('type')=='file':
                 m['audio']={'type':'file','fileName':audio_name}
             data=dict(data); data['map']=m
