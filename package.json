@@ -1,0 +1,137 @@
+{
+  "author": "Clifton",
+  "description": "Bias Beat \u2014 K-pop rhythm game (4K/7K) with tutorial stages and a full beatmap editor",
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "^33.2.1",
+    "electron-builder": "^26.18.0"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "bias-beat",
+  "productName": "Bias Beat",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "smoke": "BIASBEAT_SMOKE=1 electron . --no-sandbox",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:portable": "electron-packager . \"Bias Beat\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --prune=true --ignore=\"^/dist($|/)\" --ignore=\"^/test($|/)\" --ignore=\"^/tools($|/)\" --ignore=\"^/\\.github($|/)\" --ignore=\"^/build($|/)\" --ignore=\"^/node_modules($|/)\" --ignore=\"^/\\.git($|/)\"",
+    "release:win": "electron-builder --win nsis --x64 --publish always"
+  },
+  "version": "1.1.0",
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "fflate": "^0.8.4"
+  },
+  "homepage": "https://github.com/Cliftan/bias-beat",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Cliftan/bias-beat.git"
+  },
+  "build": {
+    "appId": "com.cliftan.biasbeat",
+    "productName": "Bias Beat",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Cliftan",
+        "repo": "bias-beat",
+        "releaseType": "release"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "biasbeat",
+        "name": "Bias Beat Beatmap",
+        "description": "Bias Beat beatmap \u2014 opens and imports into Bias Beat",
+        "role": "Editor"
+      },
+      {
+        "ext": "qp",
+        "name": "Quaver Map Package",
+        "description": "Quaver map package \u2014 opens and imports into Bias Beat",
+        "role": "Editor"
+      },
+      {
+        "ext": "osz",
+        "name": "osu! Beatmap Package",
+        "description": "osu! beatmap package \u2014 opens and imports into Bias Beat",
+        "role": "Editor"
+      },
+      {
+        "ext": "biasbeatset",
+        "name": "Bias Beat Map Package",
+        "description": "Bias Beat map package (charts + song) \u2014 opens and imports into Bias Beat",
+        "role": "Editor"
+      },
+      {
+        "ext": "osu",
+        "name": "osu!mania Beatmap",
+        "description": "osu!mania beatmap \u2014 opens and imports into Bias Beat",
+        "role": "Editor"
+      },
+      {
+        "ext": "qua",
+        "name": "Quaver Beatmap",
+        "description": "Quaver beatmap \u2014 opens and imports into Bias Beat",
+        "role": "Editor"
+      },
+      {
+        "ext": "mp3",
+        "name": "Song (Bias Beat)",
+        "description": "Song file \u2014 open with Bias Beat to map or attach it",
+        "role": "Viewer"
+      },
+      {
+        "ext": "ogg",
+        "name": "Song (Bias Beat)",
+        "description": "Song file \u2014 open with Bias Beat to map or attach it",
+        "role": "Viewer"
+      },
+      {
+        "ext": "wav",
+        "name": "Song (Bias Beat)",
+        "description": "Song file \u2014 open with Bias Beat to map or attach it",
+        "role": "Viewer"
+      },
+      {
+        "ext": "m4a",
+        "name": "Song (Bias Beat)",
+        "description": "Song file \u2014 open with Bias Beat to map or attach it",
+        "role": "Viewer"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "BiasBeat-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Bias Beat",
+      "uninstallDisplayName": "Bias Beat"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+/* Narrow, safe bridge between renderer and main. No Node access leaks. */
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('biasBeatAPI', {
+  isElectron: true,
+  loadData: () => ipcRenderer.invoke('data:load'),
+  saveData: (data) => ipcRenderer.invoke('data:save', data),
+  saveAudio: (fileName, bytes) => ipcRenderer.invoke('audio:save', fileName, bytes),
+  readAudio: (storedName) => ipcRenderer.invoke('audio:read', storedName),
+  saveBackground: (fileName, bytes) => ipcRenderer.invoke('background:save', fileName, bytes),
+  readBackground: (storedName) => ipcRenderer.invoke('background:read', storedName),
+  exportFile: (fileName, content) => ipcRenderer.invoke('file:export', fileName, content),
+  importFile: () => ipcRenderer.invoke('file:import'),
+  exportBinaryFile: (fileName, bytes) => ipcRenderer.invoke('file:export-binary', fileName, bytes),
+  toggleFullscreen: () => ipcRenderer.invoke('window:fullscreen'),
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  // v1.1: OS-opened files + auto-update status. Main reads the files;
+  // the renderer only receives names/contents, never filesystem paths.
+  rendererReady: () => ipcRenderer.invoke('renderer:ready'),
+  onOpenFiles: (cb) => ipcRenderer.on('files:open', (_e, payload) => cb(payload)),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  updateStatus: () => ipcRenderer.invoke('update:status'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdateStatus: (cb) => ipcRenderer.on('update:status', (_e, status) => cb(status))
+});

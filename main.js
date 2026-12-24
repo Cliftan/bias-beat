@@ -1,0 +1,558 @@
+/* Electron main process. Secure defaults: contextIsolation on,
+ * nodeIntegration off, sandboxed renderer, all file access via the
+ * narrow preload bridge below. Saves/maps/audio live in userData so
+ * they persist across restarts and app updates (the NSIS installer and
+ * electron-updater never touch userData).
+ *
+ * v1.1: opening a .biasbeat/.osu/.qua beatmap or a song file with the
+ * app launches/focuses it and auto-imports (single-instance + argv +
+ * macOS open-file, queued until the renderer is ready), and installed
+ * builds auto-update from GitHub Releases via electron-updater. */
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// App name is centralized in src/core/config.js; package.json productName
+// must match it when renaming.
+const config = require('./src/core/config.js');
+const fileImport = require('./src/core/fileImport.js');
+
+let win = null;
+let rendererReady = false;
+let pendingOpenPaths = [];
+let deliveringFiles = false;
+
+/* Smoke runs get an isolated profile so they never touch real saves. */
+if (process.env.BIASBEAT_SMOKE) {
+  try {
+    app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'biasbeat-smoke-')));
+  } catch { /* fall back to default profile */ }
+}
+
+function dataDir() { return app.getPath('userData'); }
+function audioDir() { return path.join(dataDir(), 'audio'); }
+function bgDir() { return path.join(dataDir(), 'backgrounds'); }
+function dataFile() { return path.join(dataDir(), 'data.json'); }
+
+function sanitizeFileName(name) {
+  const base = path.basename(String(name || 'file')).replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+  return base || 'file';
+}
+
+/* ---------- opened files (file association / argv / open-file) ---------- */
+/* Read one opened file in main (renderer never gets raw fs access).
+ * Returns {name, kind, size, text} for maps, {name, kind, size, bytes}
+ * for audio, or {name, error} for unsupported/oversized/unreadable. */
+async function readOpenedFile(filePath) {
+  const name = path.basename(String(filePath));
+  const kind = fileImport.fileKind(name);
+  if (kind === 'unsupported') {
+    return { name, error: name + ' is not a beatmap (.biasbeat/.osu/.qua), map package (.biasbeatset/.osz/.qp) or song file.' };
+  }
+  try {
+    const stat = await fs.promises.stat(filePath);
+    if (!stat.isFile()) return { name, error: name + ' is not a file.' };
+    const tooBig = fileImport.sizeError(name, stat.size);
+    if (tooBig) return { name, error: tooBig };
+    if (kind === 'map') {
+      const text = await fs.promises.readFile(filePath, 'utf8');
+      return { name, kind, size: stat.size, text };
+    }
+    if (kind === 'package') {
+      const buf = await fs.promises.readFile(filePath);
+      return { name, kind, size: stat.size, bytes: new Uint8Array(buf) };
+    }
+    const buf = await fs.promises.readFile(filePath);
+    return { name, kind, size: stat.size, bytes: new Uint8Array(buf) };
+  } catch (e) {
+    return { name, error: 'Could not read ' + name + ': ' + e.message };
+  }
+}
+
+async function flushPendingOpenFiles() {
+  if (!win || !rendererReady || deliveringFiles || !pendingOpenPaths.length) return;
+  deliveringFiles = true;
+  const batch = pendingOpenPaths;
+  pendingOpenPaths = [];
+  try {
+    const files = [];
+    const errors = [];
+    for (const p of batch) {
+      const item = await readOpenedFile(p);
+      if (item.error) errors.push(item);
+      else files.push(item);
+    }
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('files:open', { files, errors });
+    }
+  } finally {
+    deliveringFiles = false;
+    if (pendingOpenPaths.length) flushPendingOpenFiles();
+  }
+}
+
+function queueOpenFiles(paths) {
+  const supported = (paths || []).filter(p => fileImport.isSupportedName(p));
+  if (!supported.length) return;
+  pendingOpenPaths.push(...supported);
+  flushPendingOpenFiles();
+}
+
+function focusWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+/* Single instance: opening a second file focuses the running app and
+ * imports into it instead of launching a duplicate. */
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    focusWindow();
+    queueOpenFiles(fileImport.extractFilePathsFromArgv(argv));
+  });
+  // macOS: files opened with the app arrive here (possibly pre-ready).
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    queueOpenFiles([filePath]);
+    focusWindow();
+  });
+  queueOpenFiles(fileImport.extractFilePathsFromArgv(process.argv));
+}
+
+/* ---------- auto-update (electron-updater, GitHub Releases) ---------- */
+let autoUpdater = null;
+let updateState = { state: 'idle', version: app.getVersion(), message: '' };
+
+function sendUpdateState() {
+  if (win && !win.isDestroyed()) win.webContents.send('update:status', updateState);
+}
+function setUpdateState(patch) {
+  updateState = Object.assign({}, updateState, patch, { version: app.getVersion() });
+  sendUpdateState();
+  return updateState;
+}
+
+/* Why updates may be unavailable in this build, or null if they can run.
+ * Dev runs and the portable zip have no update feed; fail soft. */
+function updateUnavailableReason() {
+  if (!app.isPackaged) return 'Updates only run in the installed app (this is a dev build).';
+  if (process.env.PORTABLE_EXECUTABLE_DIR) {
+    return 'This is the portable build — install Bias Beat to get automatic updates.';
+  }
+  const feed = path.join(process.resourcesPath || '', 'app-update.yml');
+  if (!fs.existsSync(feed)) {
+    return 'This build has no update feed (portable zip). Install Bias Beat to get automatic updates.';
+  }
+  return null;
+}
+
+function initUpdater() {
+  const reason = updateUnavailableReason();
+  if (reason) {
+    setUpdateState({ state: 'unavailable', message: reason });
+    return null;
+  }
+  try {
+    autoUpdater = require('electron-updater').autoUpdater;
+  } catch (e) {
+    setUpdateState({ state: 'error', message: 'Updater unavailable: ' + e.message });
+    return null;
+  }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('checking-for-update', () =>
+    setUpdateState({ state: 'checking', message: 'Checking for updates…' }));
+  autoUpdater.on('update-available', info =>
+    setUpdateState({ state: 'available', newVersion: info.version, message: 'Update ' + info.version + ' found — downloading…' }));
+  autoUpdater.on('update-not-available', () =>
+    setUpdateState({ state: 'up-to-date', message: 'You are on the latest version.' }));
+  autoUpdater.on('download-progress', progress =>
+    setUpdateState({ state: 'downloading', percent: Math.round(progress.percent || 0),
+      message: 'Downloading update… ' + Math.round(progress.percent || 0) + '%' }));
+  autoUpdater.on('update-downloaded', info =>
+    setUpdateState({ state: 'downloaded', newVersion: info.version,
+      message: 'Update ' + info.version + ' is ready — restart to install.' }));
+  autoUpdater.on('error', err =>
+    setUpdateState({ state: 'error', message: 'Update check failed: ' + (err && err.message || err) }));
+  return autoUpdater;
+}
+
+async function checkForUpdates() {
+  const updater = autoUpdater || initUpdater();
+  if (!updater) return updateState;
+  try {
+    await updater.checkForUpdates();
+  } catch (e) {
+    setUpdateState({ state: 'error', message: 'Update check failed: ' + e.message });
+  }
+  return updateState;
+}
+
+ipcMain.handle('update:check', () => checkForUpdates());
+ipcMain.handle('update:status', () => updateState);
+ipcMain.handle('update:install', () => {
+  if (autoUpdater && updateState.state === 'downloaded') {
+    autoUpdater.quitAndInstall(false, true);
+    return true;
+  }
+  return false;
+});
+
+/* ---------- window ---------- */
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1360, height: 860, minWidth: 980, minHeight: 620,
+    backgroundColor: '#0d0a1a',
+    title: config.APP_NAME,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  // Dragging files in must never navigate the window to the file.
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.on('closed', () => { win = null; rendererReady = false; });
+  if (process.env.BIASBEAT_SMOKE) runSmoke(win);
+}
+
+/* Headless smoke test (dev only): BIASBEAT_SMOKE=1 electron .
+ * Drives song select -> gameplay -> editor plus the v1.1 import
+ * pipeline (corrupt file, map+audio pair, audio alone, map alone via
+ * the attach prompt, drop overlay) through the renderer's public BF
+ * API. Exits non-zero on console errors or failed checks. */
+function runSmoke(window) {
+  const errors = [];
+  window.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 3) errors.push(message);
+  });
+  window.webContents.once('did-finish-load', async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    try {
+      await wait(1200);
+      const checks = await window.webContents.executeJavaScript(`(async () => {
+        const out = {};
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        out.title = document.title;
+        out.songCards = document.querySelectorAll('.song-card').length;
+        out.hasMapKpopButton = !!document.querySelector('#btn-map-kpop');
+        out.builtinCount = window.BF.state.maps.filter(m => m.source === 'builtin').length;
+        out.tutorialCount = window.BF.state.maps.filter(m => m.source === 'tutorial').length;
+        out.tutorialsFirst = window.BF.state.maps.slice(0, 3).map(m => m.id).join(',') ===
+          'tutorial-1,tutorial-2,tutorial-3';
+        out.firstLaunchPromptShown = !document.querySelector('#modal').hidden &&
+          /Tutorial 1/.test(document.querySelector('#modal-body').textContent);
+        const skipBtn = [...document.querySelectorAll('#modal-actions button')]
+          .find(b => /skip/i.test(b.textContent));
+        if (skipBtn) skipBtn.click();
+        await sleep(200);
+        out.versionShown = (document.querySelector('#update-version') || {}).textContent || '';
+
+        // --- v1.1 import pipeline ---
+        const wavBytes = (() => {
+          const rate = 8000, secs = 2, n = rate * secs;
+          const buf = new ArrayBuffer(44 + n * 2);
+          const v = new DataView(buf);
+          const wstr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+          wstr(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); wstr(8, 'WAVEfmt ');
+          v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+          v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+          v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+          wstr(36, 'data'); v.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin(i / 20) * 8000), true);
+          return new Uint8Array(buf);
+        })();
+        const sampleMapText = title => {
+          const map = window.BF.newCustomMap({ type: 'file', fileName: 'Smoke Song.wav' }, 'Smoke Song.wav');
+          map.title = title; map.artist = 'Smoke Artist'; map.durationMs = 2000;
+          map.notes = [{ time: 500, lane: 0 }, { time: 1000, lane: 1, endTime: 1500 }, { time: 1500, lane: 2 }];
+          return window.BF.parsers.serializeNative(map);
+        };
+        const before = window.BF.state.customMaps.length;
+
+        // Corrupt map: error, nothing imported.
+        const corrupt = await window.BF.importFiles([{ name: 'bad.biasbeat', text: 'not json at all' }]);
+        out.corruptRejected = corrupt.ok === false && window.BF.state.customMaps.length === before;
+        out.corruptToast = document.querySelector('#toast').textContent;
+
+        // Unsupported file: error, nothing imported.
+        const unsupported = await window.BF.importFiles([{ name: 'notes.txt', text: 'hello' }]);
+        out.unsupportedRejected = unsupported.ok === false && window.BF.state.customMaps.length === before;
+
+        // Map + audio together: paired automatically, stage selected.
+        const pair = await window.BF.importFiles([
+          { name: 'smoke-song.biasbeat', text: sampleMapText('Smoke Paired Stage') },
+          { name: 'Smoke Song.wav', bytes: wavBytes }
+        ]);
+        out.pairImported = pair.ok === true && window.BF.state.customMaps.length === before + 1;
+        const pairedMap = window.BF.state.customMaps[window.BF.state.customMaps.length - 1];
+        out.pairAudioAttached = !!(pairedMap.audio && pairedMap.audio.type === 'file' && pairedMap.audio.storedName);
+        out.pairSelected = window.BF.state.selectedId === pairedMap.id &&
+          document.querySelector('#screen-stage').classList.contains('active');
+
+        // Legacy .biasbeat.json still imports (pair it to skip the prompt).
+        const legacy = await window.BF.importFiles([
+          { name: 'legacy.biasbeat.json', text: sampleMapText('Smoke Legacy Stage') },
+          { name: 'Smoke Song.wav', bytes: wavBytes }
+        ]);
+        out.legacyImported = legacy.ok === true;
+
+        // Audio alone: new map in the editor, title guessed from filename.
+        const audioOnly = await window.BF.importFiles([{ name: 'Smoke Artist - Solo Song.wav', bytes: wavBytes }]);
+        out.audioOnlyEditor = audioOnly.ok === true &&
+          document.querySelector('#screen-editor').classList.contains('active');
+        out.audioOnlyTitle = window.BF.editor.currentMap().title;
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+
+        // Map alone: attach prompt appears; choose the built-in track.
+        const lonePromise = window.BF.importFiles([{ name: 'lone.biasbeat', text: sampleMapText('Smoke Lone Stage') }]);
+        await sleep(600);
+        out.lonePromptShown = !document.querySelector('#modal').hidden;
+        const builtinBtn = [...document.querySelectorAll('#modal-actions button')]
+          .find(b => /built-in/i.test(b.textContent));
+        if (builtinBtn) builtinBtn.click();
+        const lone = await lonePromise;
+        out.loneImported = lone.ok === true &&
+          window.BF.state.customMaps.some(m => m.title === 'Smoke Lone Stage');
+
+        // Drop overlay shows/hides.
+        window.BF.showDropOverlay(true);
+        out.dropOverlayShown = !document.querySelector('#drop-overlay').hidden;
+        window.BF.showDropOverlay(false);
+        out.dropOverlayHidden = document.querySelector('#drop-overlay').hidden;
+
+        // Package (.biasbeatset) import: chart + song inside, no prompt.
+        const pkgBytes = window.BF.packages.buildBiasBeatSet({
+          charts: [{ fileName: 'Smoke Package [Comeback].biasbeat',
+                     text: sampleMapText('Smoke Package Stage') }],
+          audio: { fileName: 'Smoke Song.wav', bytes: wavBytes },
+          title: 'Smoke Package Stage', artist: 'Smoke Artist'
+        });
+        const pkgResult = await window.BF.importFiles(
+          [{ name: 'smoke-package.biasbeatset', bytes: pkgBytes }]);
+        const pkgMap = window.BF.state.customMaps.find(m => m.title === 'Smoke Package Stage');
+        out.packageImported = pkgResult.ok === true && !!pkgMap &&
+          pkgMap.audio.type === 'file' && !!pkgMap.audio.storedName &&
+          document.querySelector('#modal').hidden;
+
+        // --- tutorial stages ---
+        const t1 = window.BF.state.maps.find(m => m.id === 'tutorial-1');
+        out.tutorialBadge = document.body.textContent.includes('🎓 Tutorial');
+        await window.BF.startGame(t1, {});
+        await sleep(700);
+        out.tutorialPlayable = window.BF.game.isRunning() &&
+          document.querySelector('#screen-game').classList.contains('active') &&
+          document.querySelector('#modal').hidden;
+        window.BF.game.pause();
+        out.tutorialPaused = window.BF.game.isPaused();
+        window.BF.game.resume();
+        window.BF.game.quit();
+        await sleep(300);
+        // Completion persists + Next tutorial offered.
+        window.BF.showResults({ mapId: 'tutorial-1', title: t1.title, artist: t1.artist,
+          difficultyName: 'Tutorial', keys: 4, rate: 1, grade: 'S', score: 12345,
+          accuracy: 95.5, maxCombo: 40, counts: { Marvelous: 30, Perfect: 10 },
+          errors: [0, 10, -12] }, false);
+        await sleep(200);
+        out.tutorialCompletionPersisted = !!window.BF.state.tutorialDone['tutorial-1'];
+        out.nextTutorialOffered = !document.querySelector('#res-next-tutorial').hidden;
+        document.querySelector('#res-next-tutorial').click();
+        await sleep(700);
+        out.nextTutorialStarts = window.BF.game.isRunning() &&
+          window.BF.state.selectedId === 'tutorial-2';
+        window.BF.game.quit();
+        await sleep(300);
+        window.BF.renderSongList();
+        out.tutorialCheckmark = document.body.textContent.includes('✓ Completed');
+        // Editing a tutorial creates a custom copy; default remains.
+        window.BF.state.selectedId = 'tutorial-1';
+        window.BF.renderSongList();
+        document.querySelector('#detail-remix').click();
+        await sleep(600);
+        const remix = window.BF.editor.currentMap();
+        out.tutorialRemixIsCopy = remix.source === 'custom' && remix.id !== 'tutorial-1' && !remix.tutorial;
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        out.tutorialDefaultRemains = window.BF.state.maps.some(m => m.id === 'tutorial-1' && m.source === 'tutorial');
+
+        // --- gameplay + editor regression ---
+        const map = window.BF.state.maps[0];
+        window.BF.startGame(map, {});
+        await sleep(900);
+        out.gameScreenActive = document.querySelector('#screen-game').classList.contains('active');
+        out.gameRunning = !!(window.BF.game && window.BF.game.isRunning());
+        window.BF.game.pause();
+        out.paused = window.BF.game.isPaused();
+        window.BF.game.resume();
+        window.BF.game.quit();
+        await sleep(300);
+        await window.BF.editor.open(window.BF.newCustomMap());
+        await sleep(500);
+        out.editorActive = document.querySelector('#screen-editor').classList.contains('active');
+        out.editorCanvas = !!document.querySelector('#editor-canvas');
+        return out;
+      })()`);
+      console.log('SMOKE CHECKS ' + JSON.stringify(checks));
+      const pngPath = process.env.BIASBEAT_SMOKE_PNG;
+      if (pngPath) {
+        const image = await window.webContents.capturePage();
+        fs.writeFileSync(pngPath, image.toPNG());
+        console.log('SMOKE SCREENSHOT ' + pngPath);
+        await window.webContents.executeJavaScript(
+          "window.BF.showScreen('stage'); window.BF.renderSongList();");
+        await wait(600);
+        fs.writeFileSync(pngPath.replace(/\.png$/, '-stage.png'),
+          (await window.webContents.capturePage()).toPNG());
+        await window.webContents.executeJavaScript('window.BF.showDropOverlay(true);');
+        await wait(400);
+        fs.writeFileSync(pngPath.replace(/\.png$/, '-drop.png'),
+          (await window.webContents.capturePage()).toPNG());
+        await window.webContents.executeJavaScript('window.BF.showDropOverlay(false);');
+        await window.webContents.executeJavaScript(
+          "window.BF.startGame(window.BF.state.maps[1], {});");
+        await wait(5200);
+        fs.writeFileSync(pngPath.replace(/\.png$/, '-game.png'),
+          (await window.webContents.capturePage()).toPNG());
+        await window.webContents.executeJavaScript('window.BF.game.quit();');
+      }
+      const ok = checks.songCards === 8 && checks.builtinCount === 5 && checks.tutorialCount === 3 &&
+        checks.tutorialsFirst && checks.firstLaunchPromptShown && checks.tutorialBadge &&
+        checks.tutorialPlayable && checks.tutorialPaused && checks.tutorialCompletionPersisted &&
+        checks.nextTutorialOffered && checks.nextTutorialStarts && checks.tutorialCheckmark &&
+        checks.tutorialRemixIsCopy && checks.tutorialDefaultRemains && checks.gameScreenActive && checks.gameRunning &&
+        checks.paused && checks.editorActive && errors.length === 0 &&
+        checks.corruptRejected && checks.unsupportedRejected && checks.pairImported &&
+        checks.pairAudioAttached && checks.pairSelected && checks.legacyImported &&
+        checks.audioOnlyEditor && checks.audioOnlyTitle === 'Solo Song' &&
+        checks.lonePromptShown && checks.loneImported && checks.packageImported &&
+        checks.dropOverlayShown && checks.dropOverlayHidden;
+      console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
+      app.exit(ok ? 0 : 1);
+    } catch (err) {
+      console.error('SMOKE FAIL ' + (err && err.stack || err) + ' consoleErrors=' + JSON.stringify(errors));
+      app.exit(1);
+    }
+  });
+}
+
+/* ---------- IPC: data, files, window ---------- */
+ipcMain.handle('data:load', async () => {
+  try {
+    const text = await fs.promises.readFile(dataFile(), 'utf8');
+    return JSON.parse(text);
+  } catch { return null; }
+});
+
+ipcMain.handle('data:save', async (_e, data) => {
+  await fs.promises.mkdir(dataDir(), { recursive: true });
+  const tmp = dataFile() + '.tmp';
+  await fs.promises.writeFile(tmp, JSON.stringify(data));
+  await fs.promises.rename(tmp, dataFile());
+  return true;
+});
+
+async function saveBinary(dir, fileName, bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (arr.length > fileImport.MAX_AUDIO_BYTES) throw new Error('File is too large (80 MB limit).');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const storedName = Date.now().toString(36) + '-' + sanitizeFileName(fileName);
+  await fs.promises.writeFile(path.join(dir, storedName), Buffer.from(arr));
+  return storedName;
+}
+async function readBinary(dir, storedName) {
+  const safe = sanitizeFileName(storedName);
+  const buf = await fs.promises.readFile(path.join(dir, safe));
+  return new Uint8Array(buf);
+}
+
+ipcMain.handle('audio:save', (_e, fileName, bytes) => saveBinary(audioDir(), fileName, bytes));
+ipcMain.handle('audio:read', (_e, storedName) => readBinary(audioDir(), storedName));
+ipcMain.handle('background:save', (_e, fileName, bytes) => saveBinary(bgDir(), fileName, bytes));
+ipcMain.handle('background:read', (_e, storedName) => readBinary(bgDir(), storedName));
+
+ipcMain.handle('file:export', async (_e, fileName, content) => {
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: sanitizeFileName(fileName),
+    filters: [
+      { name: config.APP_NAME + ' beatmap', extensions: ['biasbeat'] },
+      { name: 'Legacy JSON beatmap', extensions: ['json'] }
+    ]
+  });
+  if (result.canceled || !result.filePath) return null;
+  await fs.promises.writeFile(result.filePath, String(content), 'utf8');
+  return result.filePath;
+});
+
+/* Multi-select import dialog: beatmaps and/or songs, read in main and
+ * delivered in the same shape as OS-opened files. */
+ipcMain.handle('file:import', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Beatmaps, packages and songs', extensions: ['biasbeat', 'biasbeatset', 'osz', 'qp', 'osu', 'qua', 'json', 'mp3', 'ogg', 'wav', 'm4a', 'flac'] },
+      { name: 'Map packages (charts + song)', extensions: ['biasbeatset', 'osz', 'qp'] },
+      { name: 'Beatmap files', extensions: ['biasbeat', 'osu', 'qua', 'json'] },
+      { name: 'Song files', extensions: ['mp3', 'ogg', 'wav', 'm4a', 'flac'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  const files = [];
+  const errors = [];
+  for (const p of result.filePaths) {
+    const item = await readOpenedFile(p);
+    if (item.error) errors.push(item);
+    else files.push(item);
+  }
+  return { files, errors };
+});
+
+ipcMain.handle('file:export-binary', async (_e, fileName, bytes) => {
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: sanitizeFileName(fileName),
+    filters: [{ name: config.APP_NAME + ' map package', extensions: ['biasbeatset'] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  await fs.promises.writeFile(result.filePath, Buffer.from(arr));
+  return result.filePath;
+});
+
+ipcMain.handle('renderer:ready', () => {
+  rendererReady = true;
+  flushPendingOpenFiles();
+  sendUpdateState();
+  return true;
+});
+
+ipcMain.handle('window:fullscreen', () => {
+  if (win) win.setFullScreen(!win.isFullScreen());
+  return win ? win.isFullScreen() : false;
+});
+ipcMain.handle('app:info', () => ({
+  name: config.APP_NAME, userData: dataDir(), version: app.getVersion(),
+  packaged: app.isPackaged, updateState
+}));
+
+if (gotSingleInstanceLock) {
+  app.whenReady().then(() => {
+    createWindow();
+    initUpdater();
+    // Quiet update check shortly after launch (installed builds only;
+    // initUpdater/checkForUpdates fail soft everywhere else).
+    if (!process.env.BIASBEAT_SMOKE) {
+      setTimeout(() => { checkForUpdates(); }, 4000);
+    }
+    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  });
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+}

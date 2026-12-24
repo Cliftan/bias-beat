@@ -1,0 +1,59 @@
+name: Release (Windows installer + auto-update feed)
+
+# Publishing a release is: bump "version" in package.json, commit,
+# then tag and push, e.g.
+#   git tag v1.2.0 && git push origin v1.2.0
+# This workflow builds the NSIS installer on a Windows runner and
+# publishes a GitHub Release with the installer, latest.yml and the
+# blockmap — the feed installed Bias Beat apps auto-update from.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build K-pop starter pack zip (extra release asset)
+        shell: pwsh
+        run: |
+          node tools/make-kpop-starter-pack.js
+          # Generator writes to ..\your_files\bias-beat\kpop-starter-pack
+          Compress-Archive -Path "..\your_files\bias-beat\kpop-starter-pack" -DestinationPath BiasBeat-Kpop-Starter-Pack.zip -Force
+        continue-on-error: true
+
+      - name: Build NSIS installer and publish GitHub Release
+        run: npx electron-builder --win nsis --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attach starter pack to the release (if built)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if (Test-Path BiasBeat-Kpop-Starter-Pack.zip) {
+            gh release upload "${{ github.ref_name }}" BiasBeat-Kpop-Starter-Pack.zip --clobber
+          } else {
+            Write-Host "Starter pack zip not found; skipping extra asset."
+          }

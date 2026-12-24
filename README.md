@@ -1,0 +1,215 @@
+# Bias Beat — K-Pop Rhythm & Map Editor
+
+A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
+focused on K-pop: learn with 3 guided tutorial stages, play built-in
+original K-pop-style stages, or map real songs yourself with the
+built-in beatmap editor.
+
+## Download
+
+**[⬇ Download the latest Windows installer](https://github.com/Cliftan/bias-beat/releases/latest)**
+(`BiasBeat-Setup-x.y.z.exe`), run it, and you're on stage. The installer
+is per-user (no admin needed), adds a desktop shortcut, and registers
+Bias Beat for `.biasbeat` / `.osu` / `.qua` beatmap files.
+
+> Windows SmartScreen may warn because the app isn't code-signed yet:
+> **More info → Run anyway**.
+
+A portable zip is also attached to each release if you prefer no
+install — but only the installed version auto-updates and gets file
+associations.
+
+## Automatic updates
+
+Installed builds check GitHub Releases shortly after launch (and any
+time from **Settings → Check for updates**), download updates in the
+background, and offer **Restart to update** when one is ready. Your
+maps, scores, settings and attached song files live in
+`%APPDATA%\Bias Beat` and are **kept across updates** — no more
+re-downloading zips.
+
+## Tutorial stages (included)
+
+Three short guided lessons are pinned first in stage select, with
+original non-K-pop music bundled in — playable immediately, no files
+needed, no-fail always on:
+
+1. **Tutorial 1: First Steps** (4K, 90 BPM) — tap notes lane by lane,
+   judgement timing, combo/accuracy basics.
+2. **Tutorial 2: Holds & Chords** (4K, 100 BPM) — hold notes, two-note
+   chords, alternating patterns.
+3. **Tutorial 3: Streams & 7K** (7K, 112 BPM) — the seven-lane layout,
+   streams, early/late hints, mods/settings pointers.
+
+Timed on-screen prompts walk you through each lesson (using your
+current keybinds), finished tutorials earn a ✓ checkmark, and the
+results screen offers the next lesson. Fresh installs are offered
+Tutorial 1 on first launch (skippable).
+
+The 5 built-in tracks after the tutorials are original, procedurally
+generated K-pop-style songs with fictional titles/artists — a mix of
+bright girl-group synth-pop, hard-hitting boy-group hip-hop/EDM drop,
+cute bubblegum pop, retro funk/disco-pop, and soft R&B/ballad-pop.
+
+## Optional K-pop starter pack
+
+A separate **BiasBeat-Kpop-Starter-Pack.zip** on the release page has
+starter **charts** for 6 songs, 2 difficulties each (12 charts):
+NewJeans "Hype Boy", IVE "LOVE DIVE", BTS "Dynamite", TWICE
+"What is Love?", LE SSERAFIM "ANTIFRAGILE", Stray Kids "God's Menu".
+It is **not** preinstalled. **The song audio itself is not included**
+(copyright) — import a chart and attach your own audio file (drop the
+chart and song onto the window together and they pair automatically).
+
+## Open & drag-and-drop import
+
+- **Double-click** a `.biasbeat`, `.osu` or `.qua` beatmap, a
+  `.biasbeatset` / `.osz` / `.qp` **map package** (charts + song inside,
+  exactly like osu!), or a song file — Bias Beat launches/focuses and
+  imports it automatically, packaged audio attached, no prompts.
+- **Drag files onto the game window** to import them the same way.
+- A beatmap + its song opened/dropped together pair up automatically
+  and land on the stage ready to play. Several beatmaps import at
+  once. A song on its own opens in the editor ready to chart.
+  Imports during gameplay are queued until the stage ends.
+- Corrupt, unsupported or oversized files are rejected with a clear
+  message and nothing is half-imported.
+
+## Play
+
+- **4K:** `D F J K` · **7K:** `S D F Space J K L` (remappable in Settings)
+- Hit notes as they cross the receptors; **hold** long notes until the tail.
+- Judgements: Marvelous ±25ms · Perfect ±50 · Great ±100 · Good ±150 ·
+  Bad ±200 · Miss. Combo, accuracy, score, health bar, early/late readout.
+- `Esc`/`P` pause · `` ` `` quick restart · `F11` fullscreen
+- Mods: rate 0.80x–1.25x, Mirror, Random, No-fail.
+- Settings (scroll speed, audio offset calibration, volumes, skin/accent,
+  background dim, judgement height, keybinds) persist between sessions,
+  as do best scores/grades per stage.
+- Difficulty labels: Trainee → Debut → Comeback → Encore → World Tour,
+  with a numeric rating from note density/chords/holds.
+
+## Map editor (osu!-style)
+
+- **🎤 Map a K-pop song**: attach your own mp3/ogg/wav/m4a (copied into the
+  app's storage), set title/artist/BPM/offset, genre defaults to K-Pop.
+- Timeline grid with beat lines and snap 1/1, 1/2, 1/3, 1/4, 1/6, 1/8;
+  zoom + scroll-to-seek; waveform strip for attached audio.
+- Click = tap note · drag = hold note · right-click / Erase = delete ·
+  Move tool drags notes · `Ctrl+Z`/`Ctrl+Y` undo/redo · `Delete` removes
+  the selected note · `Space` preview with playhead, optional metronome,
+  0.5x/0.75x/1x mapping rates.
+- **Section markers** (Intro, Verse, Pre-Chorus, Chorus, Post-Chorus, Rap,
+  Bridge, Dance Break, Final Chorus, Outro) and **fanchant/lyric lines**
+  shown during gameplay.
+- Per-map background image + accent-color theme, tags, 4K/7K.
+- **Auto-chart** quick-start from BPM/density (editable afterwards),
+  test-play from the editor, autosave drafts, duplicate/delete.
+- Custom maps appear in stage select next to the built-ins.
+
+## Import / export
+
+- Export: `.biasbeat` chart files (documented below; same JSON content
+  as the legacy `.biasbeat.json`, which still imports), or a
+  `.biasbeatset` **package** — a zip with the chart(s), the song audio
+  and background inside, osu!-style. Only share packages containing
+  music you have rights to share.
+- Import: `.biasbeat`, `.biasbeat.json`, osu!mania `.osu` (4K/7K;
+  metadata, CircleSize, timing points, hold endTimes), Quaver `.qua`
+  (4K/7K; metadata, TimingPoints, HitObjects), packages
+  (`.biasbeatset`, osu! `.osz`, Quaver `.qp` — charts import with the
+  packaged song attached automatically), and song files
+  (mp3/ogg/wav/m4a/flac). A lone map file has no audio, so after
+  importing you attach your song file (or preview over a built-in track).
+  Packages are safety-checked (size/entry limits, path traversal
+  rejected, executables/scripts inside are ignored).
+
+### `.biasbeat` format
+
+```json
+{
+  "format": "biasbeat-map",
+  "version": 1,
+  "exportedBy": "Bias Beat",
+  "map": {
+    "title": "…", "artist": "…", "creator": "…",
+    "difficultyName": "Comeback", "genre": "K-Pop", "tags": ["k-pop"],
+    "keys": 4, "bpm": 128, "offsetMs": 0, "durationMs": 90000,
+    "audio": { "type": "file", "fileName": "song.mp3" },
+    "accentTheme": "seoul-neon",
+    "sections": [{ "time": 30000, "label": "Chorus" }],
+    "lyrics": [{ "time": 31000, "text": "fanchant line" }],
+    "notes": [
+      { "time": 1000, "lane": 0 },
+      { "time": 1500, "lane": 1, "endTime": 2500 }
+    ]
+  }
+}
+```
+
+Times are milliseconds from song start; lanes are 0-based; `endTime`
+marks a hold. Exported files never embed audio or local file paths.
+
+## Where your data lives
+
+In Electron's per-user app data folder (`%APPDATA%\Bias Beat` on Windows):
+`data.json` (settings, scores, custom maps, tutorial progress),
+`audio\` (attached songs), `backgrounds\` (stage backgrounds). Updates
+and uninstalls (unless you choose otherwise) leave this folder alone.
+Back it up to keep your maps.
+
+## Develop
+
+```bash
+npm install
+npm start            # run the app
+npm test             # unit tests (node --test)
+npm run smoke        # headless Electron smoke test (needs a display or xvfb)
+npm run dist:win     # NSIS installer into dist/ (electron-builder)
+npm run dist:portable # portable win32-x64 folder into dist/ (electron-packager)
+```
+
+Architecture: plain Electron + vanilla JS/Canvas, no native modules.
+`src/core/` is pure logic (judgements, chart generation/validation,
+parsers, editor model, procedural tracks, tutorial stages,
+file-import helpers) shared with the tests; `src/renderer/` is
+audio/game/editor/app; `main.js`/`preload.js` expose a narrow,
+sandboxed IPC bridge (contextIsolation on, nodeIntegration off) plus
+single-instance file-open handling and electron-updater.
+Song position always derives from the WebAudio clock; pause suspends the
+AudioContext so resume cannot desync. Branding is centralized in
+`src/core/config.js` (+ `package.json`).
+
+Regenerate the optional K-pop starter pack after changing
+`tools/starter-songs.js`:
+
+```bash
+node tools/make-kpop-starter-pack.js
+```
+
+## Releasing an update
+
+1. Bump `version` in `package.json` (and `APP_VERSION` in
+   `src/core/config.js`), update `CHANGELOG.md`, commit.
+2. Tag and push: `git tag v1.2.0 && git push origin main v1.2.0`
+3. GitHub Actions (`.github/workflows/release.yml`) runs the tests on a
+   Windows runner, builds the NSIS installer, and publishes a GitHub
+   Release with the installer + `latest.yml` update feed.
+4. Installed apps pick the update up automatically.
+
+## Known limitations
+
+- Windows build is unsigned (SmartScreen: **More info → Run anyway**).
+- Custom audio formats are whatever Chromium can decode (mp3/ogg/wav/m4a
+  usually fine; some FLAC/ALAC may fail — the app reports decode errors).
+- Imported `.osu`/`.qua` charts use the first timing point's BPM; charts
+  with mid-song BPM changes will drift after the change.
+- Starter-pack charts are beat-grid starter patterns, not hand-mapped
+  note-for-note to the vocals; offset may need a nudge per audio file.
+- No online multiplayer, accounts, or leaderboards.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Tutorial/built-in music is original and
+procedurally generated; starter-pack charts are original note
+patterns. No copyrighted song audio, lyrics or artwork are included.

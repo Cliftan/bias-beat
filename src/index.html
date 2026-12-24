@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Bias Beat</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="bg-glow"></div>
+
+<header id="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div>
+      <div id="app-name" class="brand-name">Bias Beat</div>
+      <div id="app-tagline" class="brand-tag">K-Pop Rhythm &amp; Map Editor</div>
+    </div>
+  </div>
+  <nav class="topnav">
+    <button id="nav-stage" class="nav-btn active">Stage</button>
+    <button id="nav-editor" class="nav-btn">Map Editor</button>
+    <button id="nav-settings" class="nav-btn">Settings</button>
+    <button id="btn-help" class="nav-btn">How to Play</button>
+    <button id="btn-fullscreen" class="nav-btn" title="Fullscreen (F11)">⛶</button>
+  </nav>
+</header>
+
+<!-- ============ SONG SELECT / STAGE ============ -->
+<main id="screen-stage" class="screen active">
+  <section class="stage-left">
+    <div class="hero">
+      <h1>Pick your stage</h1>
+      <p>New here? Start with the 3 guided tutorials. Then take on the original
+         K-pop-style stages — or map a real song yourself.</p>
+      <div class="hero-actions">
+        <button id="btn-map-kpop" class="btn primary big">🎤 Map a K-pop song</button>
+        <button id="btn-import-map" class="btn">Import map / song (.biasbeat / .osu / .qua / audio)</button>
+      </div>
+    </div>
+    <div class="filters">
+      <input id="search" type="search" placeholder="Search title, artist, mapper…" autocomplete="off">
+      <select id="filter-keys" title="Key count">
+        <option value="all">4K + 7K</option><option value="4">4K only</option><option value="7">7K only</option>
+      </select>
+      <select id="filter-source" title="Source">
+        <option value="all">All stages</option><option value="builtin">Built-in</option><option value="tutorial">Tutorials</option><option value="custom">My maps</option>
+      </select>
+      <select id="sort-by" title="Sort">
+        <option value="difficulty">Sort: Difficulty</option>
+        <option value="title">Sort: Title</option>
+        <option value="bpm">Sort: BPM</option>
+        <option value="best">Sort: Best score</option>
+      </select>
+    </div>
+    <div id="song-list" class="song-list"></div>
+    <p id="song-empty" class="empty-note" hidden>No stages match. Try a different search — or map the song yourself.</p>
+  </section>
+
+  <aside class="stage-right">
+    <div id="detail-card" class="detail-card"></div>
+    <div class="mods-card">
+      <h3>Stage mods</h3>
+      <label class="row"><span>Rate</span>
+        <select id="mod-rate">
+          <option value="0.8">0.80x</option><option value="0.9">0.90x</option>
+          <option value="1" selected>1.00x</option><option value="1.1">1.10x</option>
+          <option value="1.25">1.25x</option>
+        </select>
+      </label>
+      <label class="row check"><input type="checkbox" id="mod-mirror"> Mirror lanes</label>
+      <label class="row check"><input type="checkbox" id="mod-random"> Random lanes</label>
+      <label class="row check"><input type="checkbox" id="mod-nofail"> No-fail (practice)</label>
+      <p class="hint">Keys: <b id="keys-hint">D F J K</b> · Esc/P pause · ` quick restart</p>
+    </div>
+  </aside>
+</main>
+
+<!-- ============ SETTINGS ============ -->
+<main id="screen-settings" class="screen">
+  <h1>Settings</h1>
+  <p class="sub">Saved automatically. Everything here applies in gameplay.</p>
+  <div class="settings-grid">
+    <section class="card">
+      <h3>Gameplay</h3>
+      <label class="row"><span>Scroll speed <b id="set-scroll-val"></b></span>
+        <input type="range" id="set-scroll" min="0.4" max="2.8" step="0.05"></label>
+      <label class="row"><span>Audio offset (ms) <b id="set-offset-val"></b></span>
+        <input type="range" id="set-offset" min="-300" max="300" step="1"></label>
+      <p class="hint">If hits feel consistently early/late, nudge the offset. Positive = judge later.</p>
+      <label class="row"><span>Judgement height</span>
+        <input type="range" id="set-judgement-y" min="0.2" max="0.7" step="0.02"></label>
+      <label class="row"><span>Background dim</span>
+        <input type="range" id="set-bgdim" min="0" max="0.95" step="0.05"></label>
+      <label class="row"><span>Stage skin / accent</span>
+        <select id="set-skin"></select></label>
+    </section>
+    <section class="card">
+      <h3>Audio</h3>
+      <label class="row"><span>Music volume</span>
+        <input type="range" id="set-music-vol" min="0" max="1" step="0.05"></label>
+      <label class="row"><span>Hit-sound volume</span>
+        <input type="range" id="set-sfx-vol" min="0" max="1" step="0.05"></label>
+    </section>
+    <section class="card">
+      <h3>Updates</h3>
+      <p class="hint">Bias Beat <b id="update-version">…</b></p>
+      <p class="hint" id="update-status">Installed builds update themselves from GitHub Releases.</p>
+      <div class="btn-row">
+        <button id="btn-check-updates" class="btn small">Check for updates</button>
+        <button id="btn-install-update" class="btn small primary" hidden>Restart to update</button>
+      </div>
+      <p class="hint">What's new in 1.1.0: 3 guided tutorial stages, open or drag in beatmap/song/package files to
+        auto-import, the new .biasbeat map extension, and automatic updates.
+        Your maps, scores and settings are kept across updates.</p>
+    </section>
+    <section class="card wide">
+      <h3>Keybinds — click a key, then press the new one</h3>
+      <div class="keybind-row"><span>4K</span><div id="keybinds4" class="keybinds"></div></div>
+      <div class="keybind-row"><span>7K</span><div id="keybinds7" class="keybinds"></div></div>
+      <button id="btn-reset-keys" class="btn small">Reset keybinds</button>
+    </section>
+  </div>
+</main>
+
+<!-- ============ EDITOR ============ -->
+<main id="screen-editor" class="screen">
+  <div class="editor-layout">
+    <section class="editor-main">
+      <div class="editor-toolbar">
+        <div class="tool-group" role="group" aria-label="Tool">
+          <button class="btn small tool active" data-tool="place" title="Place notes (1)">✏️ Place</button>
+          <button class="btn small tool" data-tool="select" title="Select / move notes (2)">↕ Move</button>
+          <button class="btn small tool" data-tool="erase" title="Erase notes (3)">⌫ Erase</button>
+        </div>
+        <label>Snap
+          <select id="ed-snap">
+            <option value="1">1/1</option><option value="2">1/2</option>
+            <option value="3">1/3</option><option value="4" selected>1/4</option>
+            <option value="6">1/6</option><option value="8">1/8</option>
+          </select>
+        </label>
+        <label>Zoom <input type="range" id="ed-zoom" min="0.08" max="0.6" step="0.02" value="0.22"></label>
+        <button id="ed-undo" class="btn small" title="Ctrl+Z">↩ Undo</button>
+        <button id="ed-redo" class="btn small" title="Ctrl+Y">↪ Redo</button>
+        <span id="ed-autosave" class="hint"></span>
+      </div>
+      <canvas id="editor-canvas"></canvas>
+      <div class="editor-transport">
+        <button id="ed-play" class="btn primary">▶ Preview</button>
+        <button id="ed-stop" class="btn">⏹</button>
+        <span id="ed-time" class="mono">0:00.0 / 0:00</span>
+        <label>Rate
+          <select id="ed-rate"><option value="0.5">0.5x</option><option value="0.75">0.75x</option>
+          <option value="1" selected>1x</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="ed-metronome"> Metronome</label>
+        <span class="hint">Scroll = seek · click = place · drag = hold · right-click = delete · Space = preview</span>
+      </div>
+    </section>
+
+    <aside class="editor-side">
+      <h2 id="ed-heading">Map Editor</h2>
+      <label>Title <input id="ed-title" type="text"></label>
+      <label>Artist <input id="ed-artist" type="text"></label>
+      <label>Mapper <input id="ed-creator" type="text"></label>
+      <div class="two-col">
+        <label>Difficulty name <input id="ed-diffname" type="text"></label>
+        <label>Genre <input id="ed-genre" type="text"></label>
+      </div>
+      <div class="two-col">
+        <label>Keys
+          <select id="ed-keys"><option value="4">4K</option><option value="7">7K</option></select>
+        </label>
+        <label>Accent theme <select id="ed-accent"></select></label>
+      </div>
+      <div class="two-col">
+        <label>BPM <input id="ed-bpm" type="number" min="30" max="300" step="0.01"></label>
+        <label>Offset (ms) <input id="ed-offset" type="number" step="1"></label>
+      </div>
+      <label>Tags (comma separated) <input id="ed-tags" type="text" placeholder="k-pop, comeback, chorus"></label>
+
+      <h3>Song audio</h3>
+      <p id="ed-audio-info" class="hint"></p>
+      <div class="btn-row">
+        <button id="ed-attach-audio" class="btn small">🎵 Attach my song file…</button>
+        <select id="ed-builtin-track" title="Or use a built-in track"></select>
+      </div>
+      <div class="btn-row">
+        <button id="ed-attach-bg" class="btn small">🖼 Background image…</button>
+        <button id="ed-clear-bg" class="btn small">Clear bg</button>
+      </div>
+
+      <h3>Sections &amp; fanchants</h3>
+      <div class="btn-row">
+        <select id="ed-section-type"></select>
+        <button id="ed-add-section" class="btn small">+ Section here</button>
+      </div>
+      <div class="btn-row">
+        <input id="ed-lyric-text" type="text" placeholder="Fanchant / lyric line…">
+        <button id="ed-add-lyric" class="btn small">+ Line here</button>
+      </div>
+      <ul id="ed-markers" class="markers"></ul>
+
+      <h3>Quick start</h3>
+      <label>Auto-chart density <input type="range" id="ed-density" min="0.1" max="0.95" step="0.05" value="0.5"></label>
+      <button id="ed-autochart" class="btn">✨ Auto-chart from BPM (editable)</button>
+
+      <h3>Map file</h3>
+      <div class="btn-row wrap">
+        <button id="ed-testplay" class="btn primary">▶ Test play</button>
+        <button id="ed-save" class="btn">💾 Save</button>
+        <button id="ed-duplicate" class="btn">Duplicate</button>
+        <button id="ed-export" class="btn">Export…</button>
+        <button id="ed-export-package" class="btn" title="Zip the chart with its song audio, osu!-style">Export package…</button>
+        <button id="ed-delete" class="btn danger">Delete</button>
+      </div>
+      <p id="ed-stats" class="hint"></p>
+    </aside>
+  </div>
+</main>
+
+<!-- ============ GAME ============ -->
+<main id="screen-game" class="screen">
+  <canvas id="game-canvas"></canvas>
+  <div id="pause-overlay" class="overlay" hidden>
+    <div class="overlay-card">
+      <h2>Paused</h2>
+      <button id="pause-resume" class="btn primary big">Resume</button>
+      <button id="pause-restart" class="btn big">Restart</button>
+      <button id="pause-quit" class="btn big">Quit stage</button>
+    </div>
+  </div>
+  <div id="fail-overlay" class="overlay" hidden>
+    <div class="overlay-card">
+      <h2>Stage failed</h2>
+      <p>The lightsticks went dark… run it back?</p>
+      <button id="fail-retry" class="btn primary big">Retry</button>
+      <button id="fail-quit" class="btn big">Quit stage</button>
+    </div>
+  </div>
+</main>
+
+<!-- ============ RESULTS ============ -->
+<main id="screen-results" class="screen">
+  <div class="results-card">
+    <div id="res-grade" class="res-grade">S</div>
+    <h1 id="res-title">Results</h1>
+    <p id="res-subtitle" class="sub"></p>
+    <div id="res-stats" class="res-stats"></div>
+    <canvas id="res-graph" width="640" height="120"></canvas>
+    <p class="hint">Hit error — left = early, right = late (ms)</p>
+    <div class="btn-row center">
+      <button id="res-next-tutorial" class="btn primary big" hidden>Next tutorial ▶</button>
+      <button id="res-retry" class="btn primary big">Retry</button>
+      <button id="res-editor" class="btn big" hidden>Back to editor</button>
+      <button id="res-stage" class="btn big">Stage select</button>
+    </div>
+  </div>
+</main>
+
+<!-- ============ DROP OVERLAY ============ -->
+<div id="drop-overlay" hidden>
+  <div class="drop-card">
+    <div class="drop-icon">🎤</div>
+    <h2>Drop beatmap or song to import</h2>
+    <p>.biasbeat / .osu / .qua maps, .biasbeatset / .osz / .qp packages<br>with the song inside, or mp3 / ogg / wav / m4a songs —
+       drop a map and its song together and they pair up automatically.</p>
+  </div>
+</div>
+
+<!-- ============ MODAL / TOAST / FILE INPUTS ============ -->
+<div id="modal" class="overlay" hidden>
+  <div class="overlay-card wide">
+    <h2 id="modal-title"></h2>
+    <div id="modal-body"></div>
+    <div class="btn-row center" id="modal-actions"></div>
+  </div>
+</div>
+<div id="toast" hidden></div>
+<input type="file" id="file-audio" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" hidden>
+<input type="file" id="file-bg" accept="image/*" hidden>
+<input type="file" id="file-map" accept=".biasbeat,.biasbeatset,.osz,.qp,.json,.osu,.qua,audio/*,.mp3,.ogg,.wav,.m4a,.flac" multiple hidden>
+
+<script src="core/config.js"></script>
+<script src="core/logic.js"></script>
+<script src="core/parsers.js"></script>
+<script src="core/fileImport.js"></script>
+<script src="vendor/fflate.js"></script>
+<script src="core/packages.js"></script>
+<script src="core/editorModel.js"></script>
+<script src="core/tracks.js"></script>
+<script src="core/tutorials.js"></script>
+<script src="renderer/storage.js"></script>
+<script src="renderer/audio.js"></script>
+<script src="renderer/game.js"></script>
+<script src="renderer/editor.js"></script>
+<script src="renderer/app.js"></script>
+</body>
+</html>
