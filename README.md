@@ -111,8 +111,9 @@ chart and song onto the window together and they pair automatically).
   UI scale, FPS counter, fullscreen (also F11), reduce motion,
   master/music/hit-sound/preview volumes, hit-sound styles, mute on
   focus loss, remappable lane + pause/restart keys, settings
-  export/import. Settings persist between sessions and across updates,
-  as do best scores/grades per stage.
+  export/import. Settings persist between sessions and across updates
+  (saved on change and flushed on close, with a last-known-good
+  backup), as do best scores/grades per stage.
 - Difficulty labels: Trainee → Debut → Comeback → Encore → World Tour,
   with a numeric rating from note density/chords/holds.
 

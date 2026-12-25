@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('biasBeatAPI', {
   // v1.1: OS-opened files + auto-update status. Main reads the files;
   // the renderer only receives names/contents, never filesystem paths.
   rendererReady: () => ipcRenderer.invoke('renderer:ready'),
+  // v1.4.3 flush-on-close handshake.
+  onFlushSave: (cb) => ipcRenderer.on('app:flush-save', () => cb()),
+  flushSaveDone: () => ipcRenderer.invoke('app:flush-save-done'),
   onOpenFiles: (cb) => ipcRenderer.on('files:open', (_e, payload) => cb(payload)),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   updateStatus: () => ipcRenderer.invoke('update:status'),

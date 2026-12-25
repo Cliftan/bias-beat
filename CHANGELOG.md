@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.4.3 — 2026-12-24
+
+- **Settings always save before the game closes.** Every setting —
+  volumes (master/music/hit sound/preview/count-in, including pause
+  sliders and the [ ] ; ' hotkeys), scroll speed, offset, skin and
+  saved skins with custom images, effects, keybinds, fullscreen,
+  auto-update preference and the rest — is written to disk on change
+  and flushed when you close the window, so changing something and
+  quitting immediately no longer loses it. Saves are serialized and
+  atomic with a last-known-good backup (`data.json.bak`): if the
+  save file is ever corrupted, Bias Beat restores the backup and
+  keeps the corrupt copy aside instead of resetting everything.
+  Save failures now show a clear error instead of failing silently.
+
 ## v1.4.2 — 2026-12-24
 
 - **Updates are fully silent now.** The installer is one-click and

@@ -17,6 +17,7 @@ const path = require('path');
 // must match it when renaming.
 const config = require('./src/core/config.js');
 const fileImport = require('./src/core/fileImport.js');
+const { createDataStore } = require('./src/core/dataStore.js');
 
 let win = null;
 let rendererReady = false;
@@ -26,7 +27,10 @@ let deliveringFiles = false;
 /* Smoke runs get an isolated profile so they never touch real saves. */
 if (process.env.BIASBEAT_SMOKE) {
   try {
-    app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'biasbeat-smoke-')));
+    // Persistence smoke passes an explicit profile dir so it can
+    // relaunch against the same userData; plain smoke is isolated.
+    app.setPath('userData', process.env.BIASBEAT_USER_DATA ||
+      fs.mkdtempSync(path.join(os.tmpdir(), 'biasbeat-smoke-')));
   } catch { /* fall back to default profile */ }
 }
 
@@ -34,6 +38,11 @@ function dataDir() { return app.getPath('userData'); }
 function audioDir() { return path.join(dataDir(), 'audio'); }
 function bgDir() { return path.join(dataDir(), 'backgrounds'); }
 function dataFile() { return path.join(dataDir(), 'data.json'); }
+let dataStore = null;
+function getDataStore() {
+  if (!dataStore) dataStore = createDataStore(dataFile());
+  return dataStore;
+}
 
 function sanitizeFileName(name) {
   const base = path.basename(String(name || 'file')).replace(/[^\w.\- ]+/g, '_').slice(0, 120);
@@ -224,8 +233,147 @@ function createWindow() {
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  // v1.4.3: never lose a just-changed setting to the save debounce.
+  // Intercept the first close, ask the renderer to flush its pending
+  // save, and only then actually close (4s fallback if it can't).
+  let closeFlushed = false;
+  let closeFlushTimer = null;
+  win.on('close', event => {
+    if (closeFlushed || process.env.BIASBEAT_SMOKE === '1') return;
+    event.preventDefault();
+    if (closeFlushTimer) return; // flush already in flight
+    closeFlushTimer = setTimeout(() => {
+      closeFlushed = true;
+      if (win && !win.isDestroyed()) win.destroy();
+    }, 4000);
+    win.webContents.send('app:flush-save');
+  });
   win.on('closed', () => { win = null; rendererReady = false; });
-  if (process.env.BIASBEAT_SMOKE) runSmoke(win);
+  if (process.env.BIASBEAT_SMOKE_PERSIST) runPersistSmoke(win);
+  else if (process.env.BIASBEAT_SMOKE) runSmoke(win);
+}
+
+
+/* Persistence smoke (dev only): BIASBEAT_SMOKE=persist
+ * BIASBEAT_SMOKE_PERSIST=write-close|write-kill|read
+ * BIASBEAT_USER_DATA=<dir> electron . --no-sandbox
+ * write-close changes settings across every tab then closes the
+ * window immediately (inside the save debounce) to prove the
+ * flush-on-close handshake; write-kill waits for the debounced
+ * save to land then exits abruptly; read relaunches on the same
+ * profile and asserts every value came back. */
+function runPersistSmoke(window) {
+  const phase = process.env.BIASBEAT_SMOKE_PERSIST;
+  const errors = [];
+  window.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 3) errors.push(message);
+  });
+  window.webContents.once('did-finish-load', async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    try {
+      await wait(1200);
+      if (phase.startsWith('write')) {
+        const variant = phase === 'write-kill' ? 2 : 1;
+        await window.webContents.executeJavaScript(`(async () => {
+          const s = window.BF.state.settings;
+          const v = ${variant};
+          // Gameplay
+          s.scrollSpeed = 1.9; s.offsetMs = -72; s.judgementY = 0.35;
+          s.comboSize = 1.4; s.judgementSize = 0.8; s.laneCover = 0.25;
+          s.countdownMs = 2500; s.countInBeats = 8; s.countInVolume = 0.31;
+          s.showEarlyLate = false; s.showHitError = false; s.showCombo = false;
+          s.noFail = true; s.rate = 1.1; s.mirror = true; s.random = true;
+          // Graphics
+          s.effects = 'high'; s.bgDim = 0.61; s.bgBlur = 7; s.noteSize = 1.3;
+          s.laneWidthScale = 1.15; s.uiScale = 1.1; s.showFps = true;
+          s.reduceMotion = true; s.fullscreen = false;
+          // Skin (preset + custom colors/shape + saved skin)
+          s.skin = 'sky-pop'; s.activeSkin.basePreset = 'sky-pop';
+          s.activeSkin.laneColors4 = ['#00ff00', '#ff00ff', '#ffff00', '#00ffff'];
+          s.activeSkin.noteShape = 'diamond'; s.activeSkin.receptorStyle = 'ring';
+          s.activeSkin.name = 'Persist Smoke';
+          s.customSkins = [{ id: 'skin-persist', skin: JSON.parse(JSON.stringify(s.activeSkin)) }];
+          s.activeCustomSkinId = 'skin-persist';
+          // Audio (via the same path pause sliders/hotkeys use)
+          s.previewVolume = 0.22; s.hitsoundStyle = 'soft'; s.muteOnBlur = true;
+          // Controls + general
+          s.keybinds4 = ['KeyA', 'KeyS', 'KeyK', 'KeyL'];
+          s.keybinds7 = ['KeyA', 'KeyS', 'KeyD', 'Space', 'KeyJ', 'KeyK', 'KeyL'];
+          s.pauseKey = 'KeyP'; s.restartKey = 'KeyR';
+          s.autoCheckUpdates = false;
+          window.BF.applySettingsGlobal();
+          // Volume changes last: they schedule the debounced save.
+          window.BF.setVolume('music', v === 2 ? 0.37 : 0.33, { toast: false });
+          window.BF.setVolume('sfx', 0.44, { toast: false });
+          window.BF.setVolume('master', 0.66, { toast: false });
+          return true;
+        })()`);
+        if (phase === 'write-close') {
+          console.log('PERSIST WRITE-CLOSE closing inside debounce window');
+          window.close(); // must flush via handshake, then quit
+        } else {
+          await wait(1000); // debounced save lands
+          console.log('PERSIST WRITE-KILL exiting abruptly');
+          app.exit(0);
+        }
+        return;
+      }
+      // read phase
+      const checks = await window.webContents.executeJavaScript(`(() => {
+        const s = window.BF.state.settings;
+        return {
+          scrollSpeed: s.scrollSpeed, offsetMs: s.offsetMs,
+          judgementY: s.judgementY, comboSize: s.comboSize,
+          judgementSize: s.judgementSize, laneCover: s.laneCover,
+          countdownMs: s.countdownMs, countInBeats: s.countInBeats,
+          countInVolume: s.countInVolume, showEarlyLate: s.showEarlyLate,
+          showHitError: s.showHitError, showCombo: s.showCombo,
+          noFail: s.noFail, rate: s.rate, mirror: s.mirror, random: s.random,
+          effects: s.effects, bgDim: s.bgDim, bgBlur: s.bgBlur,
+          noteSize: s.noteSize, laneWidthScale: s.laneWidthScale,
+          uiScale: s.uiScale, showFps: s.showFps, reduceMotion: s.reduceMotion,
+          skin: s.skin, lane0: s.activeSkin.laneColors4[0],
+          noteShape: s.activeSkin.noteShape, receptorStyle: s.activeSkin.receptorStyle,
+          customSkins: s.customSkins.length, activeCustomSkinId: s.activeCustomSkinId,
+          musicVolume: s.musicVolume, sfxVolume: s.sfxVolume,
+          masterVolume: s.masterVolume, previewVolume: s.previewVolume,
+          hitsoundStyle: s.hitsoundStyle, muteOnBlur: s.muteOnBlur,
+          keybinds4: s.keybinds4.join(','), keybinds7: s.keybinds7.join(','),
+          pauseKey: s.pauseKey, restartKey: s.restartKey,
+          autoCheckUpdates: s.autoCheckUpdates,
+          // UI reflects restored values too:
+          musicSlider: Number(document.querySelector('#set-music-vol').value),
+          scrollSlider: Number(document.querySelector('#set-scroll').value)
+        };
+      })()`);
+      const expectedMusic = Number(process.env.BIASBEAT_EXPECT_MUSIC || '0.33');
+      const ok = checks.scrollSpeed === 1.9 && checks.offsetMs === -72 &&
+        checks.countdownMs === 2500 && checks.countInBeats === 8 &&
+        checks.countInVolume === 0.31 && checks.showCombo === false &&
+        checks.noFail === true && checks.rate === 1.1 && checks.mirror === true &&
+        checks.effects === 'high' && checks.bgDim === 0.61 && checks.bgBlur === 7 &&
+        checks.noteSize === 1.3 && checks.uiScale === 1.1 && checks.showFps === true &&
+        checks.skin === 'sky-pop' && checks.lane0 === '#00ff00' &&
+        checks.noteShape === 'diamond' && checks.receptorStyle === 'ring' &&
+        checks.customSkins === 1 && checks.activeCustomSkinId === 'skin-persist' &&
+        checks.musicVolume === expectedMusic && checks.sfxVolume === 0.44 &&
+        checks.masterVolume === 0.66 && checks.previewVolume === 0.22 &&
+        checks.hitsoundStyle === 'soft' && checks.muteOnBlur === true &&
+        checks.keybinds4 === 'KeyA,KeyS,KeyK,KeyL' &&
+        checks.keybinds7 === 'KeyA,KeyS,KeyD,Space,KeyJ,KeyK,KeyL' &&
+        checks.pauseKey === 'KeyP' && checks.restartKey === 'KeyR' &&
+        checks.autoCheckUpdates === false &&
+        Math.abs(checks.musicSlider - expectedMusic) <= 0.025 && checks.scrollSlider === 1.9 &&
+        errors.length === 0;
+      console.log('PERSIST CHECKS ' + JSON.stringify(checks));
+      console.log('PERSIST ' + (ok ? 'PASS' : 'FAIL') +
+        ' consoleErrors=' + JSON.stringify(errors));
+      app.exit(ok ? 0 : 1);
+    } catch (err) {
+      console.error('PERSIST FAIL ' + (err && err.stack || err));
+      app.exit(1);
+    }
+  });
 }
 
 /* Headless smoke test (dev only): BIASBEAT_SMOKE=1 electron .
@@ -782,18 +930,13 @@ function runSmoke(window) {
 }
 
 /* ---------- IPC: data, files, window ---------- */
-ipcMain.handle('data:load', async () => {
-  try {
-    const text = await fs.promises.readFile(dataFile(), 'utf8');
-    return JSON.parse(text);
-  } catch { return null; }
-});
-
-ipcMain.handle('data:save', async (_e, data) => {
-  await fs.promises.mkdir(dataDir(), { recursive: true });
-  const tmp = dataFile() + '.tmp';
-  await fs.promises.writeFile(tmp, JSON.stringify(data));
-  await fs.promises.rename(tmp, dataFile());
+ipcMain.handle('data:load', () => getDataStore().load());
+ipcMain.handle('data:save', (_e, data) => getDataStore().save(data));
+/* Renderer finished flushing its pending save during close:
+ * wait for the write queue to drain, then let the window close. */
+ipcMain.handle('app:flush-save-done', async () => {
+  await getDataStore().flush();
+  if (win && !win.isDestroyed()) win.destroy();
   return true;
 });
 

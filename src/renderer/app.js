@@ -30,13 +30,50 @@
 
   /* ---------- persistence ---------- */
   let saveTimer = null;
+  let saveDirty = false;
   async function saveData() {
-    const payload = { settings: state.settings, scores: state.scores, customMaps: state.customMaps, tutorialDone: state.tutorialDone, seenTutorialPrompt: state.seenTutorialPrompt };
-    try { await window.BF.storage.saveData(payload); }
-    catch (e) { toast('Could not save: ' + e.message); }
+    // Snapshot now: later mutations must not leak into this write,
+    // and a newer change during the async save re-marks dirty.
+    const payload = JSON.parse(JSON.stringify({
+      settings: state.settings, scores: state.scores,
+      customMaps: state.customMaps, tutorialDone: state.tutorialDone,
+      seenTutorialPrompt: state.seenTutorialPrompt }));
+    saveDirty = false;
+    try { await window.BF.storage.saveData(payload); return true; }
+    catch (e) {
+      saveDirty = true;
+      toast('Could not save your settings/data: ' + e.message);
+      return false;
+    }
   }
-  function saveDataSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveData, 400); }
+  function saveDataSoon() {
+    saveDirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveData, 300);
+  }
+  /* Flush any pending debounced save right now (close/quit/hide). */
+  async function flushSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (saveDirty) await saveData();
+  }
   window.BF.saveData = saveData;
+  window.BF.saveDataSoon = saveDataSoon;
+  window.BF.flushSave = flushSave;
+  // Main intercepts window close and asks us to flush before it
+  // actually closes, so a setting changed a split-second before
+  // quitting still lands on disk.
+  if (window.biasBeatAPI && window.biasBeatAPI.onFlushSave) {
+    window.biasBeatAPI.onFlushSave(async () => {
+      try { await flushSave(); } finally {
+        if (window.biasBeatAPI.flushSaveDone) window.biasBeatAPI.flushSaveDone();
+      }
+    });
+  }
+  window.addEventListener('beforeunload', () => { flushSave(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushSave();
+  });
 
   function recordScore(result) {
     const prev = state.scores[result.mapId];
