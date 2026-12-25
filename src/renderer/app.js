@@ -356,7 +356,14 @@
     if (!el || !map || !map.background) return;
     const show = url => {
       if (!url || !el.isConnected) return;
-      el.style.backgroundImage = 'linear-gradient(180deg,rgba(10,6,26,.08),rgba(10,6,26,.55)),url("' + url + '")';
+      /* No darkening overlay: thumbnails stay bright, and the detail
+       * hero has its own bottom shade for the title. */
+      el.style.backgroundImage = 'url("' + url + '")';
+      /* The inline gradient shorthand from coverStyle() resets
+       * background-size to auto, which rendered photos at natural
+       * size (heavily zoomed crop). Re-assert cover + focal point. */
+      el.style.backgroundSize = 'cover';
+      el.style.backgroundPosition = '50% 35%';
       el.classList.add('has-bg');
     };
     if (map.background.dataUrl) { show(map.background.dataUrl); return; }

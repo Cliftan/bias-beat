@@ -363,7 +363,9 @@
       const scale = Math.max(W / G.bgImage.width, H / G.bgImage.height);
       const w = G.bgImage.width * scale, h = G.bgImage.height * scale;
       if (G.settings.bgBlur > 0) ctx.filter = 'blur(' + G.settings.bgBlur + 'px)';
-      ctx.drawImage(G.bgImage, (W - w) / 2, (H - h) / 2, w, h);
+      /* Focal point upper-center (50% 35%): group-photo faces survive
+       * the cover crop on non-16:9 windows. */
+      ctx.drawImage(G.bgImage, (W - w) / 2, (H - h) * 0.35, w, h);
       ctx.filter = 'none';
     } else {
       const hue = G.map.hue != null ? G.map.hue : 320;
