@@ -2187,28 +2187,6 @@
   }
 
   /* ---------- help ---------- */
-  async function helpModal() {
-    await modal('How to play',
-      '<p><b>Goal:</b> hit notes as they cross the receptors. Holds: keep the key down until the tail passes.</p>' +
-      '<p><b>4K:</b> D F J K &nbsp;·&nbsp; <b>7K:</b> S D F Space J K L (remappable in Settings)</p>' +
-      '<p><b>Judgements:</b> Marvelous ±25ms · Perfect ±50 · Great ±100 · Good ±150 · Bad ±200 · Miss beyond that.</p>' +
-      '<p><b>During a stage:</b> Esc (or your pause key) pause · quick-restart key restarts · F11 fullscreen. Pause/restart keys are remappable in Settings → Controls.</p>' +
-      '<p><b>Volume in game:</b> [ ] music · ; \' hit sound — or use the sliders in the pause menu. Changes save automatically.</p>' +
-      '<p><b>Count-in:</b> metronome clicks on the beat before the song starts ' +
-      '(Settings → Gameplay: Off / 2 / 4 / 8 beats + volume).</p>' +
-      '<p><b>Skin:</b> Settings → Skin customizes notes, receptors, colors, ' +
-      'playfield, hit effects and custom PNG images; save and share skins as files.</p>' +
-      '<p><b>Song select:</b> ↑ ↓ choose a beatmap set, ← → switch difficulty, Enter plays. Previews start at the chorus/highlight.</p>' +
-      '<p><b>Mapping:</b> “Map a K-pop song” → attach your audio → set BPM/offset → mark sections ' +
-      '(Intro/Verse/Chorus…), add fanchant lines, auto-chart a draft, then refine. ' +
-      'Click = tap note, drag = hold, right-click = delete, Ctrl+Z = undo.</p>' +
-      '<p><b>Import:</b> open a ' + config.FILE_EXT + ' / .osu / .qua beatmap, a ' +
-      '.biasbeatset / .osz / .qp package (chart + song inside, like osu!), or a song file ' +
-      'with Bias Beat, or drag files onto the window. Drop a map and its song together ' +
-      'and they pair up automatically; a song on its own opens in the editor.</p>',
-      [{ label: 'Let\'s go', value: true, primary: true }]);
-  }
-
   /* ---------- init ---------- */
   async function init() {
     document.title = config.APP_NAME;
@@ -2246,7 +2224,6 @@
       else window.BF.editor.open(newCustomMap());
     };
     $('nav-settings').onclick = () => { renderSettings(); showScreen('settings'); };
-    $('btn-help').onclick = helpModal;
     $('btn-map-kpop').onclick = mapKpopFlow;
     $('btn-import-map').onclick = importMapFlow;
     for (const id of ['search', 'filter-keys', 'filter-source', 'sort-by']) {
