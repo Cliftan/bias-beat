@@ -6,23 +6,26 @@
   'use strict';
   const logic = window.BF.logic;
   const config = window.BF.config;
+  const skinCore = window.BF.skin;
+  const skinRender = window.BF.skinRender;
 
-  const SKIN_COLORS = {
-    'seoul-neon': ['#ff4fa3', '#7c5cff', '#ffd166', '#38b6ff', '#2ee6a8', '#ff7ab6', '#b388ff'],
-    'lightstick': ['#ffd166', '#fff3b0', '#ffb347', '#ff7ab6', '#ffe29a', '#ffc46b', '#fff'],
-    'comeback-red': ['#ff3860', '#ff7b54', '#ffd166', '#ff4fa3', '#ff3860', '#ffb347', '#ff7ab6'],
-    'mint-stage': ['#2ee6a8', '#38b6ff', '#a7f3d0', '#22d3ee', '#2ee6a8', '#67e8f9', '#34d399'],
-    'violet-encore': ['#b388ff', '#ff8fd1', '#7c5cff', '#e0aaff', '#b388ff', '#ff8fd1', '#9d4edd'],
-    'sky-pop': ['#38b6ff', '#7df9ff', '#a5f3fc', '#60a5fa', '#38b6ff', '#67e8f9', '#93c5fd'],
-    'mono-ink': ['#f5f0ff', '#cbd5e1', '#94a3b8', '#e2e8f0', '#f5f0ff', '#cbd5e1', '#a5b4fc']
-  };
+  // Preset palettes (kept for editor/preview compat); the active
+  // skin object in settings is what gameplay actually draws with.
+  const SKIN_COLORS = {};
+  for (const id of skinCore.PRESET_IDS) SKIN_COLORS[id] = skinCore.PRESETS[id].laneColors7;
+
+  function activeSkin() {
+    const s = G.settings || window.BF.state.settings;
+    return s.activeSkin || skinCore.presetSkin(s.skin);
+  }
 
   const G = {
     running: false, paused: false, finished: false,
     map: null, notes: [], settings: null, returnTo: 'stage',
     counts: {}, combo: 0, maxCombo: 0, score: 0, health: 100,
     lastJudgement: null, lastErrorMs: null, errors: [],
-    keysDown: new Set(), laneFlash: [], raf: 0, particles: [], shakeUntil: 0,
+    keysDown: new Set(), laneFlash: [], raf: 0, particles: [], hitFx: [], shakeUntil: 0,
+    countInClicks: [],
     fpsFrames: 0, fpsValue: 0, fpsWindowStart: 0,
     audioBuffer: null, bgImage: null, startedAt: 0
   };
@@ -77,7 +80,7 @@
     resetCounts();
     G.combo = 0; G.maxCombo = 0; G.score = 0; G.health = 100;
     G.lastJudgement = null; G.lastErrorMs = null; G.errors = [];
-    G.keysDown.clear(); G.particles = []; G.shakeUntil = 0;
+    G.keysDown.clear(); G.particles = []; G.hitFx = []; G.shakeUntil = 0;
     G.laneFlash = new Array(map.keys).fill(0);
     G.finished = false; G.paused = false;
 
@@ -101,11 +104,21 @@
     // Lead-in guarantees the first note is visible/readable at stage
     // start, even when the countdown setting is Skip.
     const firstNoteMs = G.notes.length ? G.notes[0].time : Infinity;
+    // Metronome count-in on the chart's beat grid (v1.4): clicks
+    // before song time 0, last click one beat before the first
+    // downbeat, so they line up with the tempo. Lead-in extends to
+    // fit them; first notes stay visible approaching throughout.
+    G.countInClicks = logic.countInSchedule({
+      bpm: map.bpm, offsetMs: map.offsetMs, beats: settings.countInBeats
+    });
     G.leadInMs = logic.leadInMs({ countdownMs: settings.countdownMs,
-      firstNoteMs, scrollSpeed: settings.scrollSpeed });
+      firstNoteMs, scrollSpeed: settings.scrollSpeed,
+      countInFirstClickMs: G.countInClicks.length ? G.countInClicks[0].songMs : null });
+    skinRender.preloadSkinImages(activeSkin());
     const playOpts = {
       rate: settings.rate, bpm: map.bpm, offsetMs: map.offsetMs,
       startFromMs: -G.leadInMs, durationMs,
+      countInClicks: G.countInClicks, countInVolume: settings.countInVolume,
       onEnded: () => { if (G.running && !G.finished) finish(); }
     };
     if (G.audioBuffer) window.BF.audio.playBuffer(G.audioBuffer, playOpts);
@@ -152,7 +165,8 @@
   function applyJudgement(j, errorMs, lane) {
     G.counts[j.name]++;
     if (errorMs != null) { G.errors.push(errorMs); G.lastErrorMs = errorMs; }
-    G.lastJudgement = { name: j.name, color: j.color, at: performance.now() };
+    G.lastJudgement = { name: j.name,
+      color: skinCore.judgementColor(activeSkin(), j.name), at: performance.now() };
     if (j.name === 'Miss' || j.name === 'Bad') {
       G.combo = 0;
     } else {
@@ -162,14 +176,21 @@
     }
     G.health = logic.clamp(G.health + j.health, 0, 100);
     const fx = effectsLevel();
-    if (fx === 'high' && lane != null && j.name !== 'Miss' && j.name !== 'Bad') {
-      const colors = SKIN_COLORS[G.settings.skin] || SKIN_COLORS['seoul-neon'];
-      for (let i = 0; i < 10; i++) {
-        G.particles.push({ lane, born: performance.now(),
-          vx: (Math.random() - 0.5) * 220, vy: -(60 + Math.random() * 180),
-          color: colors[lane % colors.length] });
+    const skin = activeSkin();
+    if (fx !== 'off' && lane != null && j.name !== 'Miss' && j.name !== 'Bad' &&
+        skin.hitEffect !== 'off') {
+      const color = skinCore.hitEffectColor(skin, G.map.keys, lane);
+      if (skin.hitEffect === 'burst') {
+        const count = fx === 'high' ? 10 : 6;
+        for (let i = 0; i < count; i++) {
+          G.particles.push({ lane, born: performance.now(),
+            vx: (Math.random() - 0.5) * 220, vy: -(60 + Math.random() * 180), color });
+        }
+        if (G.particles.length > 240) G.particles.splice(0, G.particles.length - 240);
+      } else { // ring | flash
+        G.hitFx.push({ lane, born: performance.now(), color, kind: skin.hitEffect });
+        if (G.hitFx.length > 48) G.hitFx.splice(0, G.hitFx.length - 48);
       }
-      if (G.particles.length > 240) G.particles.splice(0, G.particles.length - 240);
     }
     if (fx === 'high' && (j.name === 'Miss')) G.shakeUntil = performance.now() + 180;
     window.BF.audio.hitSound(j.name !== 'Miss' && j.name !== 'Bad');
@@ -253,7 +274,7 @@
           n.holdState = 'broken';
           G.combo = 0;
           G.health = logic.clamp(G.health - 4, 0, 100);
-          G.lastJudgement = { name: 'Hold Break', color: '#ff3860', at: performance.now() };
+          G.lastJudgement = { name: 'Hold Break', color: skinCore.judgementColor(activeSkin(), 'Miss'), at: performance.now() };
           checkFail();
         }
       }
@@ -370,8 +391,10 @@
     const fieldX = (W - fieldW) / 2;
     const receptorY = H * 0.86;
     const approachMs = 1900 / G.settings.scrollSpeed;
-    const colors = SKIN_COLORS[G.settings.skin] || SKIN_COLORS['seoul-neon'];
-    const laneColor = lane => colors[lane % colors.length];
+    const skin = activeSkin();
+    const laneColor = lane => skinCore.laneColor(skin, keys, lane);
+    const receptorColor = lane => skinCore.receptorColor(skin, keys, lane);
+    const countIn = logic.countInDisplay(G.countInClicks, pos);
 
     // Section / lyric markers.
     ctx.textAlign = 'center';
@@ -406,17 +429,31 @@
       }
     }
 
-    // Lanes.
+    // Playfield background + lanes (skin-customizable).
+    if (skin.playfield.opacity > 0) {
+      ctx.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
+      ctx.fillRect(fieldX, 0, fieldW, receptorY + 40);
+    }
     for (let lane = 0; lane < keys; lane++) {
       const x = fieldX + lane * laneW;
-      ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
-      ctx.fillRect(x, 0, laneW, receptorY + 40);
-      if (G.keysDown.has(lane) && effectsLevel() !== 'off') {
-        ctx.fillStyle = laneColor(lane) + '33';
+      if (skin.laneTint.alternate && lane % 2) {
+        ctx.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity);
+        ctx.fillRect(x, 0, laneW, receptorY + 40);
+      } else if (!skin.laneTint.alternate && skin.laneTint.opacity > 0) {
+        ctx.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity * 0.5);
+        ctx.fillRect(x, 0, laneW, receptorY + 40);
+      } else {
+        ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
         ctx.fillRect(x, 0, laneW, receptorY + 40);
       }
-      ctx.strokeStyle = 'rgba(255,255,255,0.10)';
-      ctx.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 50);
+      if (G.keysDown.has(lane) && effectsLevel() !== 'off') {
+        ctx.fillStyle = skinCore.hexToRgba(laneColor(lane), 0.2);
+        ctx.fillRect(x, 0, laneW, receptorY + 40);
+      }
+      if (skin.laneSeparators.show) {
+        ctx.strokeStyle = skinCore.hexToRgba(skin.laneSeparators.color, skin.laneSeparators.opacity);
+        ctx.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 50);
+      }
     }
     // Beat lines scrolling with the chart.
     const beatMs = 60000 / G.map.bpm;
@@ -442,24 +479,26 @@
       const x = fieldX + n.lane * laneW + 5;
       const w = laneW - 10;
       const headY = receptorY - (headDt / approachMs) * receptorY;
-      const color = n.holdState === 'broken' ? '#666' : laneColor(n.lane);
+      const broken = n.holdState === 'broken';
+      const color = broken ? '#666666' : laneColor(n.lane);
       if (n.endTime != null) {
         const tailY = receptorY - (tailDt / approachMs) * receptorY;
         const top = Math.min(tailY, receptorY);
-        ctx.fillStyle = color + (n.holdState === 'holding' ? 'cc' : '77');
-        roundRect(ctx, x + w * 0.22, top, w * 0.56, Math.max(6, Math.min(headY, receptorY) - top), 8);
-        ctx.fill();
-        ctx.fillStyle = color;
-        roundRect(ctx, x, tailY - noteH / 2, w, noteH, 9); ctx.fill();
+        skinRender.drawHoldBody(ctx, skin, {
+          x, w, topY: top, bottomY: Math.max(top + 6, Math.min(headY, receptorY)),
+          color, lane: n.lane, holding: n.holdState === 'holding', broken
+        });
+        skinRender.drawNote(ctx, skin, {
+          x, y: tailY, w, h: noteH, color, lane: n.lane, slot: 'holdTail'
+        });
       }
       if (!n.judged || n.holdState === 'holding') {
         const y = n.holdState === 'holding' ? receptorY : headY;
-        ctx.fillStyle = color;
-        if (effectsLevel() !== 'off') { ctx.shadowColor = color; ctx.shadowBlur = 14; }
-        roundRect(ctx, x, y - noteH / 2, w, noteH, 9); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        roundRect(ctx, x + 4, y - noteH / 2 + 3, w - 8, 5, 3); ctx.fill();
+        skinRender.drawNote(ctx, skin, {
+          x, y, w, h: noteH, color, lane: n.lane,
+          slot: n.endTime != null ? 'holdHead' : 'tap',
+          glow: effectsLevel() !== 'off'
+        });
       }
     }
 
@@ -473,8 +512,8 @@
       ctx.fillStyle = cg;
       ctx.fillRect(fieldX - 6, 0, fieldW + 12, coverH);
     }
-    // Hit particles (high effects).
-    if (effectsLevel() === 'high' && G.particles.length) {
+    // Hit particles (burst effect).
+    if (effectsLevel() !== 'off' && G.particles.length) {
       const now = performance.now();
       G.particles = G.particles.filter(pt => now - pt.born < 450);
       for (const pt of G.particles) {
@@ -488,16 +527,51 @@
       ctx.globalAlpha = 1;
     }
 
+    // Ring / flash hit effects.
+    if (effectsLevel() !== 'off' && G.hitFx.length) {
+      const now = performance.now();
+      G.hitFx = G.hitFx.filter(fx => now - fx.born < 320);
+      for (const fx of G.hitFx) {
+        const age = (now - fx.born) / 320;
+        const cx = fieldX + fx.lane * laneW + laneW / 2;
+        if (fx.kind === 'ring') {
+          ctx.strokeStyle = skinCore.hexToRgba(fx.color, 0.8 * (1 - age));
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(cx, receptorY, laneW * 0.32 + age * laneW * 0.3,
+            10 + age * 16, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else { // flash
+          ctx.fillStyle = skinCore.hexToRgba(fx.color, 0.35 * (1 - age));
+          ctx.fillRect(fieldX + fx.lane * laneW, receptorY - 70, laneW, 110);
+        }
+      }
+      ctx.lineWidth = 1;
+    }
+
+    // Judgement line (skin option).
+    if (skin.judgementLine.show) {
+      ctx.save();
+      ctx.strokeStyle = skinCore.hexToRgba(skin.judgementLine.color, skin.judgementLine.opacity);
+      ctx.lineWidth = 2;
+      if (skin.judgementLine.style === 'dashed') ctx.setLineDash([10, 8]);
+      if (skin.judgementLine.style === 'glow') {
+        ctx.shadowColor = skin.judgementLine.color; ctx.shadowBlur = 12;
+      }
+      ctx.beginPath(); ctx.moveTo(fieldX, receptorY); ctx.lineTo(fieldX + fieldW, receptorY); ctx.stroke();
+      ctx.restore();
+    }
+
     // Receptors + key labels.
     const binds = keybinds();
     for (let lane = 0; lane < keys; lane++) {
       const x = fieldX + lane * laneW + 5;
       const w = laneW - 10;
-      const down = G.keysDown.has(lane);
-      ctx.strokeStyle = laneColor(lane);
-      ctx.lineWidth = down ? 4 : 2;
-      ctx.fillStyle = down ? laneColor(lane) + '55' : 'rgba(0,0,0,0.35)';
-      roundRect(ctx, x, receptorY - noteH / 2, w, noteH, 9); ctx.fill(); ctx.stroke();
+      skinRender.drawReceptor(ctx, skin, {
+        x, y: receptorY, w, h: noteH, color: receptorColor(lane), lane,
+        down: G.keysDown.has(lane),
+        pulse: countIn && effectsLevel() !== 'off' ? countIn.pulse : 0
+      });
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.font = '700 13px "Segoe UI", sans-serif';
       ctx.fillText(keyLabel(binds[lane]), x + w / 2, receptorY + 38);
@@ -526,15 +600,32 @@
       ctx.fillText(G.map.title, W / 2, H * 0.30);
       ctx.font = '600 16px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.65)';
       ctx.fillText(G.map.artist + ' · ' + G.map.difficultyName, W / 2, H * 0.30 + 26);
-      ctx.fillStyle = '#fff'; ctx.font = '900 84px "Segoe UI", sans-serif';
-      ctx.fillText(String(Math.max(1, Math.ceil(-pos / 1000))), W / 2, H * 0.45);
+      // Count-in number synced to the metronome clicks (pulse on
+      // each beat); falls back to seconds when count-in is off.
+      const bigCount = countIn ? countIn.count
+        : Math.max(1, Math.ceil(-pos / 1000));
+      const pulseScale = countIn && effectsLevel() !== 'off'
+        ? 1 + countIn.pulse * 0.18 : 1;
+      ctx.fillStyle = '#fff';
+      ctx.font = '900 ' + Math.round(84 * pulseScale) + 'px "Segoe UI", sans-serif';
+      ctx.fillText(String(bigCount), W / 2, H * 0.45);
+      if (countIn) {
+        // Beat dots: filled as clicks land.
+        const total = countIn.total;
+        for (let i = 0; i < total; i++) {
+          const dx = W / 2 + (i - (total - 1) / 2) * 26;
+          const landed = i < total - countIn.count + (countIn.pulse > 0 ? 1 : 0);
+          ctx.fillStyle = landed ? '#ffd166' : 'rgba(255,255,255,0.3)';
+          ctx.beginPath(); ctx.arc(dx, H * 0.45 + 26, 6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
       ctx.font = '700 18px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
       const firstIn = G.notes.length ? Math.max(0, G.notes[0].time - pos) : 0;
       ctx.fillText('READY — first note in ' + (firstIn / 1000).toFixed(1) + 's',
-        W / 2, H * 0.45 + 44);
+        W / 2, H * 0.45 + (countIn ? 64 : 44));
     } else if (G.combo >= 2 && G.settings.showCombo) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff'; ctx.font = '900 ' + Math.round(52 * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
+      ctx.fillStyle = skin.comboColor; ctx.font = '900 ' + Math.round(52 * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
       ctx.fillText(G.combo + '', W / 2, H * G.settings.judgementY - 54);
       ctx.font = '700 14px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
       ctx.fillText('COMBO', W / 2, H * G.settings.judgementY - 32);
@@ -613,6 +704,7 @@
     isRunning: () => G.running,
     isPaused: () => G.paused,
     leadInMs: () => G.leadInMs || 0,
+    countIn: () => G.countInClicks.map(c => Object.assign({}, c)),
     positionMs: () => effectivePos(0),
     keyLabel, SKIN_COLORS
   };

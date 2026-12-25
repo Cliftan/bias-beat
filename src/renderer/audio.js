@@ -31,6 +31,11 @@
       this.bpm = 120;
       this.offsetMs = 0;
       this.metronome = false;
+      this.countInClicks = [];   // [{songMs, count, accent}] before song 0
+      this.countInIndex = 0;     // next click to schedule
+      this.countInVolume = 0.8;
+      this.countInScheduled = 0; // clicks scheduled this run (smoke/debug)
+      this.clickNodes = [];      // live click oscillators, stopped on stop()
       this.onEnded = null;
       this.durationMs = 0;
     }
@@ -132,6 +137,10 @@
       this.bpm = opts.bpm || 120;
       this.offsetMs = opts.offsetMs || 0;
       this.metronome = !!opts.metronome;
+      this.countInClicks = Array.isArray(opts.countInClicks) ? opts.countInClicks : [];
+      this.countInIndex = 0;
+      this.countInScheduled = 0;
+      this.countInVolume = opts.countInVolume != null ? opts.countInVolume : 0.8;
       this.durationMs = opts.durationMs || 0;
       this.onEnded = opts.onEnded || null;
       const startFromMs = opts.startFromMs || 0;
@@ -175,6 +184,16 @@
     _schedule() {
       if (!this.playing || this.paused) return;
       const horizon = this.positionMs() + 180; // schedule 180ms ahead
+      // Count-in clicks (before song time 0) ride the same audio
+      // clock as the song, so latency/rate shift them together with
+      // the music and they land exactly on the beat grid. Pause
+      // suspends the clock, freezing pending clicks in place.
+      while (this.countInIndex < this.countInClicks.length &&
+             this.countInClicks[this.countInIndex].songMs < horizon) {
+        const click = this.countInClicks[this.countInIndex++];
+        this._countInClick(this.ctxTimeFor(click.songMs), click.accent);
+        this.countInScheduled++;
+      }
       if (horizon <= this.scheduledUntilMs) return;
       const from = this.scheduledUntilMs;
       if (this.track) {
@@ -214,6 +233,12 @@
 
     stop() {
       if (this.schedulerTimer) { clearInterval(this.schedulerTimer); this.schedulerTimer = null; }
+      for (const node of this.clickNodes) {
+        try { node.stop(); } catch (e) { /* already stopped */ }
+      }
+      this.clickNodes = [];
+      this.countInClicks = [];
+      this.countInIndex = 0;
       if (this.source) {
         try { this.source.onended = null; this.source.stop(); } catch (e) { /* already stopped */ }
         this.source = null;
@@ -275,6 +300,20 @@
     }
     _click(t, accent) {
       this._osc('sine', accent ? 1560 : 1040, t, 0.06, 0.25, this.sfxGain);
+    }
+    /* Count-in click: final beat highest, first beat in between.
+     * Own volume, routed through the hit-sound gain. Nodes are
+     * tracked so stop()/restart cancels clicks not yet heard. */
+    _countInClick(t, accent) {
+      if (this.countInVolume <= 0) return;
+      const freq = accent === 'final' ? 1760 : accent === 'first' ? 1320 : 1040;
+      const peak = (accent === 'final' ? 0.34 : 0.26) * this.countInVolume;
+      const osc = this._osc('sine', freq, t, 0.07, peak, this.sfxGain);
+      this.clickNodes.push(osc);
+      if (this.clickNodes.length > 32) this.clickNodes.splice(0, this.clickNodes.length - 32);
+    }
+    countInState() {
+      return { total: this.countInClicks.length, scheduled: this.countInScheduled };
     }
     hitSound(good) {
       if (this.hitsoundStyle === 'off') return;

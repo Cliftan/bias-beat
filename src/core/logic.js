@@ -2,11 +2,13 @@
  * difficulty estimation, deterministic auto-charting, mods, snapping.
  * Pure functions only — unit tested in test/logic.test.js. */
 (function (root, factory) {
-  const api = factory();
+  const skin = (typeof module !== 'undefined' && module.exports)
+    ? require('./skin.js') : root.BF.skin;
+  const api = factory(skin);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BF = root.BF || {};
   root.BF.logic = api;
-})(typeof window !== 'undefined' ? window : globalThis, function () {
+})(typeof window !== 'undefined' ? window : globalThis, function (skin) {
   'use strict';
 
   const JUDGEMENTS = [
@@ -226,7 +228,10 @@
     previewVolume: 0.8,
     hitsoundStyle: 'classic', // classic | soft | click | off
     muteOnBlur: false,
-    skin: 'seoul-neon',
+    skin: 'seoul-neon', // accent/preset id (pre-v1.4 field, kept)
+    activeSkin: null, // full skin object; mergeSettings fills from preset
+    customSkins: [], // [{id, skin}] named saved skins
+    activeCustomSkinId: null,
     bgDim: 0.35,
     bgBlur: 0,
     judgementY: 0.42, // fraction of screen height
@@ -236,6 +241,8 @@
     comboSize: 1,
     judgementSize: 1,
     countdownMs: 1800,
+    countInBeats: 4, // metronome count-in before song start: 0|2|4|8
+    countInVolume: 0.8,
     laneCover: 0,
     effects: 'low', // off | low | high
     noteSize: 1,
@@ -255,11 +262,11 @@
     keybinds7: ['KeyS', 'KeyD', 'KeyF', 'Space', 'KeyJ', 'KeyK', 'KeyL']
   };
 
-  const SKIN_IDS = ['seoul-neon', 'lightstick', 'comeback-red', 'mint-stage',
-    'violet-encore', 'sky-pop', 'mono-ink'];
+  const SKIN_IDS = skin.PRESET_IDS.slice();
   const HITSOUND_STYLES = ['classic', 'soft', 'click', 'off'];
   const EFFECT_LEVELS = ['off', 'low', 'high'];
   const COUNTDOWN_OPTIONS = [0, 1000, 1800, 2500];
+  const COUNT_IN_OPTIONS = [0, 2, 4, 8];
 
   function num(v, fallback, lo, hi) {
     const n = Number(v);
@@ -289,6 +296,14 @@
     out.hitsoundStyle = HITSOUND_STYLES.includes(src.hitsoundStyle) ? src.hitsoundStyle : 'classic';
     out.muteOnBlur = bool(src.muteOnBlur, false);
     out.skin = SKIN_IDS.includes(src.skin) ? src.skin : 'seoul-neon';
+    // v1.4 skin editor: pre-v1.4 saves have no activeSkin, so build
+    // one from their preset — visually identical until customized.
+    out.customSkins = skin.sanitizeCustomSkins(src.customSkins);
+    out.activeCustomSkinId = out.customSkins.some(e => e.id === src.activeCustomSkinId)
+      ? src.activeCustomSkinId : null;
+    out.activeSkin = src.activeSkin && typeof src.activeSkin === 'object'
+      ? skin.sanitizeSkin(src.activeSkin, out.skin)
+      : skin.presetSkin(out.skin);
     out.bgDim = num(src.bgDim, DEFAULT_SETTINGS.bgDim, 0, 0.95);
     out.bgBlur = num(src.bgBlur, 0, 0, 16);
     out.judgementY = num(src.judgementY, DEFAULT_SETTINGS.judgementY, 0.2, 0.7);
@@ -299,6 +314,9 @@
     out.judgementSize = num(src.judgementSize, 1, 0.6, 1.8);
     out.countdownMs = COUNTDOWN_OPTIONS.includes(Number(src.countdownMs))
       ? Number(src.countdownMs) : DEFAULT_SETTINGS.countdownMs;
+    out.countInBeats = COUNT_IN_OPTIONS.includes(Number(src.countInBeats))
+      ? Number(src.countInBeats) : DEFAULT_SETTINGS.countInBeats;
+    out.countInVolume = num(src.countInVolume, DEFAULT_SETTINGS.countInVolume, 0, 1);
     out.laneCover = num(src.laneCover, 0, 0, 0.65);
     out.effects = EFFECT_LEVELS.includes(src.effects) ? src.effects : 'low';
     out.noteSize = num(src.noteSize, 1, 0.7, 1.45);
@@ -433,7 +451,63 @@
     const firstNote = Number.isFinite(Number(o.firstNoteMs)) ? Number(o.firstNoteMs) : Infinity;
     const readableStart = firstNote - approachMs * 0.92;
     const needed = readableStart < 0 ? -readableStart : 0;
-    return Math.round(clamp(Math.max(countdown, needed, 650), 650, 3200));
+    // Count-in: start early enough that the first click is not rushed
+    // (300ms of silence before it). This can exceed the usual cap for
+    // slow songs / 8 beats, so the cap rises to fit the count-in.
+    const firstClick = Number(o.countInFirstClickMs);
+    const countInNeeded = Number.isFinite(firstClick) && firstClick < 0
+      ? -firstClick + 300 : 0;
+    const cap = Math.max(3200, countInNeeded);
+    return Math.round(clamp(Math.max(countdown, needed, countInNeeded, 650), 650, cap));
+  }
+
+  /* Metronome count-in schedule (v1.4). Clicks sit exactly on the
+   * chart's beat grid (offsetMs phase, normalized by whole beats so
+   * offsets larger than a beat still line up): the anchor is the
+   * first grid beat at/after song time 0, and the N clicks are the
+   * N grid beats immediately before it — so the beat after the last
+   * click is the song's first downbeat, in tempo. Every click is
+   * before song time 0, hence before any first note (>= 0) is
+   * hittable. Clicks are scheduled on the same audio-clock timeline
+   * as the song (see audio.js), so output latency shifts clicks and
+   * music together and they stay lined up with the heard song at any
+   * rate: ctxTime = origin + (songMs - startMs) / (1000 * rate).
+   * Returns [{songMs, count, accent}] where count is N..1 and accent
+   * is 'first' | 'final' | null. */
+  function countInSchedule(opts) {
+    const o = opts || {};
+    const beats = COUNT_IN_OPTIONS.includes(Number(o.beats)) ? Number(o.beats) : 0;
+    const bpm = Number(o.bpm) > 0 ? Number(o.bpm) : 120;
+    if (!beats) return [];
+    const beatMs = 60000 / bpm;
+    const phase = normalizeChartOffset(o.offsetMs, bpm); // [0, beatMs)
+    const anchor = phase; // first grid beat at/after 0
+    const clicks = [];
+    for (let i = 0; i < beats; i++) {
+      clicks.push({
+        songMs: Math.round(anchor - (beats - i) * beatMs),
+        count: beats - i,
+        accent: i === beats - 1 ? 'final' : (i === 0 && beats > 1 ? 'first' : null)
+      });
+    }
+    return clicks;
+  }
+
+  /* READY-card count for a perceived position: N before/at the first
+   * click, stepping down on each click, 1 after the final click
+   * until song time 0. Null when there is no count-in or it is over.
+   * pulse is 1 right on a click, decaying to 0 over 220ms. */
+  function countInDisplay(clicks, posMs) {
+    if (!Array.isArray(clicks) || !clicks.length) return null;
+    if (posMs >= 0) return null;
+    let current = clicks[0];
+    for (const c of clicks) if (posMs >= c.songMs) current = c;
+    const sinceClick = posMs - current.songMs;
+    return {
+      count: current.count,
+      total: clicks.length,
+      pulse: sinceClick >= 0 ? clamp(1 - sinceClick / 220, 0, 1) : 0
+    };
   }
 
   /* In-game volume hotkeys: [ ] = music, ; ' = hit-sound. Returns
@@ -461,7 +535,8 @@
     snapTime, autoChart, applyMods, formatTime, uid,
     DEFAULT_SETTINGS, mergeSettings, calibrationOffset, duplicateBinds,
     effectivePositionMs, normalizeChartOffset,
-    previewPointMs, leadInMs, volumeHotkey, stepVolume,
-    SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS
+    previewPointMs, leadInMs, countInSchedule, countInDisplay,
+    volumeHotkey, stepVolume,
+    SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS
   };
 });

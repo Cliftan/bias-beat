@@ -6,6 +6,8 @@
   'use strict';
   const logic = window.BF.logic;
   const config = window.BF.config;
+  const skinCore = window.BF.skin;
+  const skinRender = window.BF.skinRender;
 
   const E = {
     map: null, state: null, tool: 'place',
@@ -235,7 +237,10 @@
     ctx.fillStyle = '#070512'; ctx.fillRect(0, 0, W, H);
     const g = geometry();
     const theme = config.ACCENT_THEMES.find(t => t.id === E.map.accentTheme) || config.ACCENT_THEMES[0];
-    const colors = window.BF.game.SKIN_COLORS[E.map.accentTheme] || window.BF.game.SKIN_COLORS['seoul-neon'];
+    // Notes draw with the player's active skin (colors/shape/images)
+    // so mapping looks like playing; accent theme still tints chrome.
+    const skin = (window.BF.state.settings && window.BF.state.settings.activeSkin) ||
+      skinCore.presetSkin(E.map.accentTheme);
 
     // Lanes.
     for (let lane = 0; lane < g.keys; lane++) {
@@ -306,21 +311,22 @@
       const x = g.fieldX + n.lane * g.laneW + 4;
       const w = g.laneW - 8;
       const headY = timeToY(n.time);
-      const color = colors[n.lane % colors.length];
+      const color = skinCore.laneColor(skin, g.keys, n.lane);
       if (n.endTime != null) {
         const tailY = timeToY(n.endTime);
         if (tailY > H + 30 || headY < -30) return;
-        ctx.fillStyle = color + '88';
-        ctx.fillRect(x + w * 0.22, tailY, w * 0.56, headY - tailY);
-        ctx.fillStyle = color;
-        roundRect(ctx, x, tailY - 9, w, 18, 8); ctx.fill();
+        skinRender.drawHoldBody(ctx, skin, {
+          x, w, topY: tailY, bottomY: headY, color, lane: n.lane, holding: false
+        });
+        skinRender.drawNote(ctx, skin, {
+          x, y: tailY, w, h: 18, color, lane: n.lane, slot: 'holdTail'
+        });
       } else if (headY < -30 || headY > H + 30) return;
-      ctx.fillStyle = color;
-      if (i === E.selectedIndex) { ctx.shadowColor = '#fff'; ctx.shadowBlur = 16; }
-      roundRect(ctx, x, headY - 9, w, 18, 8); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      roundRect(ctx, x + 4, headY - 6, w - 8, 5, 3); ctx.fill();
+      skinRender.drawNote(ctx, skin, {
+        x, y: headY, w, h: 18, color, lane: n.lane,
+        slot: n.endTime != null ? 'holdHead' : 'tap',
+        glow: i === E.selectedIndex
+      });
     });
 
     // Drag preview (hold being drawn).

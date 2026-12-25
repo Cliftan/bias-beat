@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.4.0 — 2026-12-24
+
+- **Skin editor** (Settings → 🎨 Skin): customize the whole hit
+  screen with a live preview — per-lane note colors (separate 4K and
+  7K sets), receptor colors (follow lanes or custom), note shapes
+  (rounded bar / thin bar / circle / diamond / arrow), receptor
+  styles (outline / filled / ring / bar) and size, playfield
+  background + opacity, alternating lane tint, lane separators,
+  judgement line (solid / glow / dashed), per-judgement colors,
+  combo color, and hit effects (burst / ring / lane flash / off,
+  lane-colored or fixed). The 7 existing skins are starting presets;
+  your current look is unchanged until you tweak something.
+- **Custom images**: import PNGs (file picker or drag & drop) for
+  tap notes, hold head/body/tail and receptors — all lanes, or per
+  lane for tap notes and receptors. Images are stored with your
+  settings in the app's user-data folder.
+- **Save & share skins**: named saved skins (save / duplicate /
+  delete) and export/import as `.biasbeat-skin.json` files with
+  images embedded, so skins can be shared like beatmaps.
+- **Metronome count-in**: clicks on the chart's beat grid before the
+  song starts (default 4 beats; Off / 2 / 4 / 8 + volume in
+  Settings → Gameplay). The last click flows straight into the first
+  downbeat at the song's tempo — aligned with BPM, chart offset,
+  rate mods and output-latency compensation. The READY card counts
+  down in sync (4·3·2·1) with a pulse on the receptors, first notes
+  stay visible approaching, and pause/restart behave sanely.
+
 ## v1.3.0 — 2026-12-24
 
 - **Modernized song select** (osu!-inspired, original Bias Beat styling):

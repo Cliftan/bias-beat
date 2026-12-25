@@ -21,6 +21,7 @@
     previewUiTimer: null,
     previewToken: 0,
     previewInfo: null,
+    skinPreviewKeys: 4,
     bgCache: {}
   };
   window.BF.state = state;
@@ -925,7 +926,8 @@
   function showDropOverlay(show) { $('drop-overlay').hidden = !show; }
   window.BF.showDropOverlay = showDropOverlay;
   function bindDragDrop() {
-    const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+    const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files') &&
+      !(e.target && e.target.closest && e.target.closest('#skin-image-drop'));
     window.addEventListener('dragenter', e => {
       if (!hasFiles(e)) return;
       e.preventDefault();
@@ -944,6 +946,7 @@
       if (dragDepth === 0 || !e.relatedTarget) { dragDepth = 0; showDropOverlay(false); }
     });
     window.addEventListener('drop', e => {
+      if (e.target && e.target.closest && e.target.closest('#skin-image-drop')) return;
       e.preventDefault();
       dragDepth = 0;
       showDropOverlay(false);
@@ -998,6 +1001,7 @@
     applyAccent(s.skin);
     document.body.classList.toggle('reduce-motion', !!s.reduceMotion);
     document.body.style.zoom = s.uiScale;
+    if (s.activeSkin) window.BF.skinRender.preloadSkinImages(s.activeSkin);
     window.BF.audio.setVolumes(s.musicVolume, s.sfxVolume, s.masterVolume);
     window.BF.audio.setHitsoundStyle(s.hitsoundStyle);
     if (window.biasBeatAPI && window.biasBeatAPI.setAutoCheckUpdates) {
@@ -1019,6 +1023,8 @@
     set('set-judgement-size', s.judgementSize);
     set('set-lane-cover', s.laneCover);
     set('set-countdown', String(s.countdownMs));
+    set('set-countin', String(s.countInBeats));
+    set('set-countin-vol', s.countInVolume);
     check('set-earlylate', s.showEarlyLate);
     check('set-hiterror', s.showHitError);
     check('set-showcombo', s.showCombo);
@@ -1045,6 +1051,7 @@
     check('mod-random', s.random);
     check('mod-nofail', s.noFail);
     renderSkinSwatches();
+    renderSkinEditor();
     renderKeybinds();
     renderSettingsLabels();
     applySettingsGlobal();
@@ -1057,6 +1064,7 @@
     text('set-combo-size-val', Number(s.comboSize).toFixed(2) + 'x');
     text('set-judgement-size-val', Number(s.judgementSize).toFixed(2) + 'x');
     text('set-lane-cover-val', pct(s.laneCover));
+    text('set-countin-vol-val', pct(s.countInVolume));
     text('set-bgdim-val', pct(s.bgDim));
     text('set-bgblur-val', s.bgBlur + 'px');
     text('set-note-size-val', Number(s.noteSize).toFixed(2) + 'x');
@@ -1076,78 +1084,583 @@
       b.className = 'skin-swatch' + (state.settings.skin === t.id ? ' active' : '');
       b.title = t.name;
       b.style.background = 'linear-gradient(135deg,' + t.accent + ',' + t.accent2 + ')';
-      b.onclick = () => {
-        state.settings.skin = t.id;
-        $('set-skin').value = t.id;
-        renderSkinSwatches(); applySettingsGlobal(); saveDataSoon();
-      };
+      b.onclick = () => applyPresetSkin(t.id);
       box.appendChild(b);
     }
   }
 
-  /* Mini highway preview reflecting skin/note size/lane width/cover/
-   * bg dim+blur/judgement height. Static frame, redrawn on change. */
+  /* ---------- skin editor (v1.4) ---------- */
+  const skinCore = window.BF.skin;
+  function activeSkin() { return state.settings.activeSkin; }
+
+  function skinStatusText() {
+    const s = state.settings;
+    const saved = s.customSkins.find(e => e.id === s.activeCustomSkinId);
+    if (saved) {
+      const dirty = JSON.stringify(saved.skin) !== JSON.stringify(s.activeSkin);
+      return (dirty ? 'Unsaved changes to “' + saved.skin.name + '” — Save skin to keep them.'
+        : 'Saved skin “' + saved.skin.name + '” is active.') +
+        ' ' + s.customSkins.length + ' saved skin' + (s.customSkins.length === 1 ? '' : 's') + '.';
+    }
+    return '“' + s.activeSkin.name + '” is active (not saved yet — Save skin to keep it).' +
+      (s.customSkins.length ? ' ' + s.customSkins.length + ' saved.' : '');
+  }
+
+  /* Any skin tweak: apply instantly, redraw preview, persist. The
+   * saved copy is only updated on explicit Save. */
+  function skinChanged() {
+    state.settings.skin = activeSkin().basePreset;
+    window.BF.skinRender.preloadSkinImages(activeSkin());
+    applySettingsGlobal();
+    const status = $('skin-status');
+    if (status) status.textContent = skinStatusText();
+    saveDataSoon();
+  }
+
+  function applyPresetSkin(presetId) {
+    state.settings.skin = presetId;
+    state.settings.activeSkin = skinCore.presetSkin(presetId);
+    state.settings.activeCustomSkinId = null;
+    const sel = $('set-skin');
+    if (sel) sel.value = presetId;
+    renderSkinSwatches();
+    renderSkinEditor();
+    skinChanged();
+  }
+
+  function loadSavedSkin(id) {
+    const entry = state.settings.customSkins.find(e => e.id === id);
+    if (!entry) return false;
+    state.settings.activeSkin = skinCore.cloneSkin(entry.skin);
+    state.settings.activeCustomSkinId = entry.id;
+    state.settings.skin = entry.skin.basePreset;
+    const sel = $('set-skin');
+    if (sel) sel.value = state.settings.skin;
+    renderSkinSwatches();
+    renderSkinEditor();
+    skinChanged();
+    return true;
+  }
+
+  function saveSkin() {
+    const s = state.settings;
+    const nameInput = $('skin-name');
+    const name = (nameInput && nameInput.value.trim()) || s.activeSkin.name;
+    s.activeSkin.name = name.slice(0, 60);
+    const existing = s.customSkins.find(e => e.id === s.activeCustomSkinId);
+    if (existing) {
+      existing.skin = skinCore.cloneSkin(s.activeSkin);
+    } else {
+      if (s.customSkins.length >= skinCore.MAX_CUSTOM_SKINS) {
+        toast('Saved-skin limit reached (' + skinCore.MAX_CUSTOM_SKINS + '). Delete one first.');
+        return false;
+      }
+      const id = logic.uid('skin');
+      s.customSkins.push({ id, skin: skinCore.cloneSkin(s.activeSkin) });
+      s.activeCustomSkinId = id;
+    }
+    renderSkinEditor();
+    skinChanged();
+    toast('Skin “' + s.activeSkin.name + '” saved.');
+    return true;
+  }
+
+  function duplicateSkin() {
+    const s = state.settings;
+    if (s.customSkins.length >= skinCore.MAX_CUSTOM_SKINS) {
+      toast('Saved-skin limit reached (' + skinCore.MAX_CUSTOM_SKINS + '). Delete one first.');
+      return;
+    }
+    const copy = skinCore.cloneSkin(s.activeSkin);
+    copy.name = (copy.name + ' copy').slice(0, 60);
+    const id = logic.uid('skin');
+    s.customSkins.push({ id, skin: copy });
+    loadSavedSkin(id);
+    toast('Duplicated as “' + copy.name + '”.');
+  }
+
+  function deleteSavedSkin() {
+    const s = state.settings;
+    const entry = s.customSkins.find(e => e.id === s.activeCustomSkinId);
+    if (!entry) { toast('No saved skin is active — pick one from Saved skin first.'); return; }
+    s.customSkins = s.customSkins.filter(e => e.id !== entry.id);
+    s.activeCustomSkinId = null; // active look stays, now unsaved
+    renderSkinEditor();
+    skinChanged();
+    toast('Deleted saved skin “' + entry.skin.name + '”.');
+  }
+
+  function exportSkinText() { return skinCore.exportSkin(activeSkin()); }
+
+  function importSkinText(text) {
+    const skin = skinCore.importSkin(text); // throws friendly errors
+    const s = state.settings;
+    if (s.customSkins.length >= skinCore.MAX_CUSTOM_SKINS) {
+      throw new Error('Saved-skin limit reached (' + skinCore.MAX_CUSTOM_SKINS + '). Delete one first.');
+    }
+    const id = logic.uid('skin');
+    s.customSkins.push({ id, skin });
+    loadSavedSkin(id);
+    return skin;
+  }
+
+  async function exportSkinFile() {
+    try {
+      const text = exportSkinText();
+      const fileName = skinCore.skinFileName(activeSkin());
+      if (window.biasBeatAPI && window.biasBeatAPI.exportSkin) {
+        const saved = await window.biasBeatAPI.exportSkin(fileName, text);
+        if (saved) toast('Skin exported to ' + saved);
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+        a.download = fileName; a.click();
+        URL.revokeObjectURL(a.href);
+      }
+    } catch (e) { toast('Could not export skin: ' + e.message); }
+  }
+
+  async function importSkinFile() {
+    try {
+      let text = null;
+      if (window.biasBeatAPI && window.biasBeatAPI.importSkin) {
+        text = await window.biasBeatAPI.importSkin();
+      } else {
+        const file = await new Promise(resolve => {
+          const input = $('file-skin-json');
+          input.onchange = () => { const f = input.files[0] || null; input.value = ''; resolve(f); };
+          input.click();
+        });
+        if (file) text = await file.text();
+      }
+      if (!text) return;
+      const skin = importSkinText(text);
+      toast('Skin “' + skin.name + '” imported and applied.');
+    } catch (e) { toast('Could not import skin: ' + e.message); }
+  }
+
+  /* Custom PNG for one element. slot: tap|holdHead|holdBody|
+   * holdTail|receptor; lane: null = all lanes (per-lane only for
+   * tap/receptor). Validates type, size, PNG signature, dimensions. */
+  async function importSkinImageFile(file) {
+    const slot = $('skin-image-slot').value;
+    const laneVal = $('skin-image-lane').value;
+    const lane = laneVal === 'all' ? null : Number(laneVal);
+    try {
+      if (!file) return false;
+      const isPng = file.type === 'image/png' || /\.png$/i.test(file.name || '');
+      if (!isPng) throw new Error('Custom skin images must be PNG files.');
+      if (file.size > skinCore.MAX_IMAGE_BYTES) {
+        throw new Error('Image is too large (' + (file.size / 1048576).toFixed(1) +
+          ' MB, max ' + Math.round(skinCore.MAX_IMAGE_BYTES / 1048576) + ' MB).');
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+      if (bytes.length < 8 || sig.some((b, i) => bytes[i] !== b)) {
+        throw new Error('That file is not really a PNG image.');
+      }
+      const dataUrl = window.BF.storage.bytesToDataUrl(bytes, 'image/png');
+      const dims = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+        img.onerror = () => reject(new Error('PNG could not be decoded.'));
+        img.src = dataUrl;
+      });
+      if (dims.w > 1024 || dims.h > 1024) {
+        throw new Error('Image is ' + dims.w + '×' + dims.h + ' — max 1024×1024.');
+      }
+      setSkinImage(slot, lane, { dataUrl, name: file.name || 'image.png' });
+      toast('Image set for ' + slotLabel(slot) +
+        (lane == null ? ' (all lanes).' : ' (lane ' + (lane + 1) + ').'));
+      return true;
+    } catch (e) {
+      toast('Could not use image: ' + e.message);
+      return false;
+    }
+  }
+
+  function slotLabel(slot) {
+    return { tap: 'tap note', holdHead: 'hold head', holdBody: 'hold body',
+      holdTail: 'hold tail', receptor: 'receptor' }[slot] || slot;
+  }
+
+  function setSkinImage(slot, lane, entry) {
+    const images = activeSkin().images;
+    const clean = entry ? skinCore.sanitizeImage(entry) : null;
+    if (entry && !clean) throw new Error('Invalid PNG image data.');
+    if (lane != null && (slot === 'tap' || slot === 'receptor')) {
+      images[slot + 'ByLane'][lane] = clean;
+    } else {
+      images[slot] = clean;
+    }
+    renderSkinImageList();
+    skinChanged();
+  }
+
+  function renderSkinImageList() {
+    const box = $('skin-image-list');
+    if (!box) return;
+    box.innerHTML = '';
+    const images = activeSkin().images;
+    const rows = [];
+    for (const slot of skinCore.IMAGE_SLOTS) {
+      if (images[slot]) rows.push({ slot, lane: null, entry: images[slot] });
+    }
+    for (const slot of ['tap', 'receptor']) {
+      images[slot + 'ByLane'].forEach((entry, lane) => {
+        if (entry) rows.push({ slot, lane, entry });
+      });
+    }
+    if (!rows.length) {
+      box.innerHTML = '<p class="hint">No custom images — notes and receptors use the shape + colors above.</p>';
+      return;
+    }
+    for (const row of rows) {
+      const div = document.createElement('div');
+      div.className = 'skin-image-row';
+      const img = document.createElement('img');
+      img.src = row.entry.dataUrl;
+      img.alt = '';
+      const label = document.createElement('span');
+      label.className = 'grow';
+      label.textContent = slotLabel(row.slot) +
+        (row.lane == null ? ' · all lanes' : ' · lane ' + (row.lane + 1)) +
+        ' — ' + row.entry.name;
+      const remove = document.createElement('button');
+      remove.className = 'btn small danger';
+      remove.textContent = 'Remove';
+      remove.onclick = () => setSkinImage(row.slot, row.lane, null);
+      div.append(img, label, remove);
+      box.appendChild(div);
+    }
+  }
+
+  function colorCell(label, value, onInput) {
+    const cell = document.createElement('label');
+    cell.className = 'color-cell';
+    const input = document.createElement('input');
+    input.type = 'color';
+    input.value = value;
+    input.title = label;
+    input.addEventListener('input', () => onInput(input.value));
+    const span = document.createElement('span');
+    span.textContent = label;
+    cell.append(input, span);
+    return cell;
+  }
+
+  function renderSkinEditor() {
+    if (!$('skin-preset-row')) return;
+    const s = state.settings;
+    const skin = s.activeSkin;
+    const keys = state.skinPreviewKeys;
+    // Preset buttons.
+    const presetRow = $('skin-preset-row');
+    presetRow.innerHTML = '';
+    for (const id of skinCore.PRESET_IDS) {
+      const b = document.createElement('button');
+      b.className = 'btn small' + (skin.basePreset === id && !s.activeCustomSkinId ? ' primary' : '');
+      b.textContent = skinCore.PRESETS[id].name;
+      b.onclick = () => applyPresetSkin(id);
+      presetRow.appendChild(b);
+    }
+    // Saved skins select.
+    const savedSel = $('skin-saved-select');
+    savedSel.innerHTML = '';
+    const unsaved = document.createElement('option');
+    unsaved.value = '';
+    unsaved.textContent = s.customSkins.length ? '— pick a saved skin —' : '(none saved yet)';
+    savedSel.appendChild(unsaved);
+    for (const entry of s.customSkins) {
+      const opt = document.createElement('option');
+      opt.value = entry.id;
+      opt.textContent = entry.skin.name;
+      savedSel.appendChild(opt);
+    }
+    savedSel.value = s.activeCustomSkinId || '';
+    const nameInput = $('skin-name');
+    if (document.activeElement !== nameInput) nameInput.value = skin.name;
+    $('skin-status').textContent = skinStatusText();
+    // 4K/7K editing toggle.
+    $('skin-keys-4').classList.toggle('active', keys === 4);
+    $('skin-keys-7').classList.toggle('active', keys === 7);
+    // Lane + receptor color grids for the editing key mode.
+    const laneGrid = $('skin-lane-colors');
+    laneGrid.innerHTML = '';
+    const laneList = keys === 7 ? skin.laneColors7 : skin.laneColors4;
+    laneList.forEach((c, lane) => {
+      laneGrid.appendChild(colorCell('Lane ' + (lane + 1), c, v => {
+        laneList[lane] = v;
+        if (skin.receptorFollowLane) renderSkinEditorLight();
+        skinChanged();
+      }));
+    });
+    $('skin-receptor-follow').checked = skin.receptorFollowLane;
+    const recGrid = $('skin-receptor-colors');
+    recGrid.innerHTML = '';
+    recGrid.style.display = skin.receptorFollowLane ? 'none' : '';
+    const recList = keys === 7 ? skin.receptorColors7 : skin.receptorColors4;
+    recList.forEach((c, lane) => {
+      recGrid.appendChild(colorCell('Receptor ' + (lane + 1), c, v => {
+        recList[lane] = v; skinChanged();
+      }));
+    });
+    // Shapes / playfield / effects controls.
+    const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
+    const setCheck = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
+    setVal('skin-note-shape', skin.noteShape);
+    setVal('skin-receptor-style', skin.receptorStyle);
+    setVal('skin-receptor-size', skin.receptorSize);
+    $('skin-receptor-size-val').textContent = Number(skin.receptorSize).toFixed(2) + 'x';
+    setVal('skin-pf-color', skin.playfield.color);
+    setVal('skin-pf-opacity', skin.playfield.opacity);
+    setCheck('skin-tint-alternate', skin.laneTint.alternate);
+    setVal('skin-tint-color', skin.laneTint.color);
+    setVal('skin-tint-opacity', skin.laneTint.opacity);
+    setCheck('skin-sep-show', skin.laneSeparators.show);
+    setVal('skin-sep-color', skin.laneSeparators.color);
+    setVal('skin-sep-opacity', skin.laneSeparators.opacity);
+    setCheck('skin-jline-show', skin.judgementLine.show);
+    setVal('skin-jline-style', skin.judgementLine.style);
+    setVal('skin-jline-color', skin.judgementLine.color);
+    setVal('skin-jline-opacity', skin.judgementLine.opacity);
+    const jGrid = $('skin-judgement-colors');
+    jGrid.innerHTML = '';
+    for (const name of skinCore.JUDGEMENT_NAMES) {
+      jGrid.appendChild(colorCell(name, skin.judgementColors[name], v => {
+        skin.judgementColors[name] = v; skinChanged();
+      }));
+    }
+    setVal('skin-combo-color', skin.comboColor);
+    setVal('skin-hit-effect', skin.hitEffect);
+    setVal('skin-hit-effect-mode', skin.hitEffectColorMode);
+    setVal('skin-hit-effect-color', skin.hitEffectColor);
+    renderSkinImageLaneOptions();
+    renderSkinImageList();
+  }
+  /* Re-render only grids that mirror other controls (color pickers
+   * keep focus/drag while the native picker is open). */
+  function renderSkinEditorLight() { /* preview redraw covers feedback */ }
+
+  function renderSkinImageLaneOptions() {
+    const slot = $('skin-image-slot').value;
+    const laneSel = $('skin-image-lane');
+    const prev = laneSel.value;
+    laneSel.innerHTML = '<option value="all">All lanes</option>';
+    if (slot === 'tap' || slot === 'receptor') {
+      for (let lane = 0; lane < 7; lane++) {
+        const opt = document.createElement('option');
+        opt.value = String(lane);
+        opt.textContent = 'Lane ' + (lane + 1) + ' only';
+        laneSel.appendChild(opt);
+      }
+    }
+    laneSel.value = [...laneSel.options].some(o => o.value === prev) ? prev : 'all';
+    laneSel.disabled = !(slot === 'tap' || slot === 'receptor');
+  }
+
+  function bindSkinEditor() {
+    const skin = () => activeSkin();
+    $('skin-saved-select').onchange = e => { if (e.target.value) loadSavedSkin(e.target.value); };
+    $('skin-name').addEventListener('input', e => {
+      skin().name = e.target.value.slice(0, 60) || skin().name;
+      $('skin-status').textContent = skinStatusText();
+      saveDataSoon();
+    });
+    $('skin-save').onclick = saveSkin;
+    $('skin-duplicate').onclick = duplicateSkin;
+    $('skin-delete').onclick = deleteSavedSkin;
+    $('skin-export').onclick = exportSkinFile;
+    $('skin-import').onclick = importSkinFile;
+    $('skin-reset').onclick = () => applyPresetSkin(skin().basePreset);
+    $('skin-keys-4').onclick = () => { state.skinPreviewKeys = 4; renderSkinEditor(); drawSettingsPreview(); };
+    $('skin-keys-7').onclick = () => { state.skinPreviewKeys = 7; renderSkinEditor(); drawSettingsPreview(); };
+    $('skin-receptor-follow').onchange = e => {
+      skin().receptorFollowLane = e.target.checked;
+      renderSkinEditor(); skinChanged();
+    };
+    const select = (id, apply) => { $(id).onchange = e => { apply(e.target.value); skinChanged(); }; };
+    const range = (id, apply) => { $(id).oninput = e => { apply(Number(e.target.value)); skinChanged(); }; };
+    const color = (id, apply) => { $(id).oninput = e => { apply(e.target.value); skinChanged(); }; };
+    const check = (id, apply) => { $(id).onchange = e => { apply(e.target.checked); skinChanged(); }; };
+    select('skin-note-shape', v => { skin().noteShape = v; });
+    select('skin-receptor-style', v => { skin().receptorStyle = v; });
+    range('skin-receptor-size', v => {
+      skin().receptorSize = v;
+      $('skin-receptor-size-val').textContent = v.toFixed(2) + 'x';
+    });
+    color('skin-pf-color', v => { skin().playfield.color = v; });
+    range('skin-pf-opacity', v => { skin().playfield.opacity = v; });
+    check('skin-tint-alternate', v => { skin().laneTint.alternate = v; });
+    color('skin-tint-color', v => { skin().laneTint.color = v; });
+    range('skin-tint-opacity', v => { skin().laneTint.opacity = v; });
+    check('skin-sep-show', v => { skin().laneSeparators.show = v; });
+    color('skin-sep-color', v => { skin().laneSeparators.color = v; });
+    range('skin-sep-opacity', v => { skin().laneSeparators.opacity = v; });
+    check('skin-jline-show', v => { skin().judgementLine.show = v; });
+    select('skin-jline-style', v => { skin().judgementLine.style = v; });
+    color('skin-jline-color', v => { skin().judgementLine.color = v; });
+    range('skin-jline-opacity', v => { skin().judgementLine.opacity = v; });
+    color('skin-combo-color', v => { skin().comboColor = v; });
+    select('skin-hit-effect', v => { skin().hitEffect = v; });
+    select('skin-hit-effect-mode', v => { skin().hitEffectColorMode = v; });
+    color('skin-hit-effect-color', v => { skin().hitEffectColor = v; });
+    $('skin-image-slot').onchange = renderSkinImageLaneOptions;
+    $('skin-image-pick').onclick = () => $('file-skin-image').click();
+    $('file-skin-image').addEventListener('change', e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (f) importSkinImageFile(f);
+    });
+    const drop = $('skin-image-drop');
+    drop.addEventListener('dragover', e => {
+      e.preventDefault(); e.stopPropagation();
+      drop.classList.add('dragover');
+    });
+    drop.addEventListener('dragleave', () => drop.classList.remove('dragover'));
+    drop.addEventListener('drop', e => {
+      e.preventDefault(); e.stopPropagation();
+      drop.classList.remove('dragover');
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) importSkinImageFile(f);
+    });
+    window.BF.skinRender.setOnImageReady(() => drawSettingsPreview());
+  }
+  window.BF.skinEditor = {
+    applyPreset: applyPresetSkin, loadSaved: loadSavedSkin, save: saveSkin,
+    duplicate: duplicateSkin, deleteSaved: deleteSavedSkin,
+    exportText: exportSkinText, importText: importSkinText,
+    reset: () => applyPresetSkin(activeSkin().basePreset),
+    setImage: setSkinImage, importImageFile: importSkinImageFile,
+    setPreviewKeys: keys => { state.skinPreviewKeys = keys === 7 ? 7 : 4; renderSkinEditor(); drawSettingsPreview(); },
+    render: renderSkinEditor
+  };
+
+  /* Mini highway preview: draws the active skin exactly as gameplay
+   * does (shapes, images, playfield, receptors, judgement/combo
+   * colors, hit effect) for the 4K/7K mode being edited. */
   function drawSettingsPreview() {
     const cv = $('settings-preview-canvas');
     if (!cv) return;
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height, s = state.settings;
-    const theme = config.ACCENT_THEMES.find(t => t.id === s.skin) || config.ACCENT_THEMES[0];
+    const skin = s.activeSkin || skinCore.presetSkin(s.skin);
+    const theme = config.ACCENT_THEMES.find(t => t.id === skin.basePreset) || config.ACCENT_THEMES[0];
     const grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, theme.accent2); grad.addColorStop(0.55, theme.accent); grad.addColorStop(1, '#090614');
     if (s.bgBlur > 0) ctx.filter = 'blur(' + Math.min(16, s.bgBlur) + 'px)';
     ctx.fillStyle = grad; ctx.fillRect(-20, -20, W + 40, H + 40);
     ctx.filter = 'none';
     ctx.fillStyle = 'rgba(5,3,14,' + s.bgDim + ')'; ctx.fillRect(0, 0, W, H);
-    const keys = 4;
-    const laneW = Math.min(58 * s.laneWidthScale, (W * 0.86) / keys);
+    const keys = state.skinPreviewKeys === 7 ? 7 : 4;
+    const laneW = Math.min((keys === 7 ? 38 : 58) * s.laneWidthScale, (W * 0.92) / keys);
     const fieldW = laneW * keys, fieldX = (W - fieldW) / 2;
     const receptorY = H * 0.86;
-    const colors = window.BF.game.SKIN_COLORS[s.skin] || window.BF.game.SKIN_COLORS['seoul-neon'];
+    const laneColor = lane => skinCore.laneColor(skin, keys, lane);
+    if (skin.playfield.opacity > 0) {
+      ctx.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
+      ctx.fillRect(fieldX, 0, fieldW, receptorY + 30);
+    }
     for (let lane = 0; lane < keys; lane++) {
       const x = fieldX + lane * laneW;
-      ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)';
-      ctx.fillRect(x, 0, laneW, receptorY + 30);
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-      ctx.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 40);
+      if (skin.laneTint.alternate && lane % 2) {
+        ctx.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity);
+        ctx.fillRect(x, 0, laneW, receptorY + 30);
+      } else {
+        ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)';
+        ctx.fillRect(x, 0, laneW, receptorY + 30);
+      }
+      if (skin.laneSeparators.show) {
+        ctx.strokeStyle = skinCore.hexToRgba(skin.laneSeparators.color, skin.laneSeparators.opacity);
+        ctx.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 40);
+      }
     }
     const noteH = 16 * s.noteSize;
-    const demo = [[0, 0.14], [1, 0.26], [3, 0.58], [0, 0.68], [2, 0.78], [1, 0.92]];
+    const glow = s.effects !== 'off' && !s.reduceMotion;
+    const demo = keys === 7
+      ? [[0, 0.14], [2, 0.26], [6, 0.5], [1, 0.62], [4, 0.74], [3, 0.9]]
+      : [[0, 0.14], [1, 0.26], [3, 0.58], [0, 0.68], [2, 0.78], [1, 0.92]];
+    // One demo hold so head/body/tail styling is visible.
+    const holdLane = keys === 7 ? 5 : 2;
+    const holdTop = receptorY * 0.30, holdBottom = receptorY * 0.52;
+    window.BF.skinRender.drawHoldBody(ctx, skin, {
+      x: fieldX + holdLane * laneW + 4, w: laneW - 8,
+      topY: holdTop, bottomY: holdBottom,
+      color: laneColor(holdLane), lane: holdLane, holding: false
+    });
+    window.BF.skinRender.drawNote(ctx, skin, {
+      x: fieldX + holdLane * laneW + 4, y: holdTop, w: laneW - 8, h: noteH,
+      color: laneColor(holdLane), lane: holdLane, slot: 'holdTail', glow
+    });
+    window.BF.skinRender.drawNote(ctx, skin, {
+      x: fieldX + holdLane * laneW + 4, y: holdBottom, w: laneW - 8, h: noteH,
+      color: laneColor(holdLane), lane: holdLane, slot: 'holdHead', glow
+    });
     for (const [lane, frac] of demo) {
-      const x = fieldX + lane * laneW + 4, w = laneW - 8;
-      const y = receptorY * frac;
-      ctx.fillStyle = colors[lane % colors.length];
-      if (s.effects !== 'off' && !s.reduceMotion) {
-        ctx.shadowColor = colors[lane % colors.length]; ctx.shadowBlur = 12;
-      }
-      ctx.beginPath(); ctx.roundRect(x, y - noteH / 2, w, noteH, 7); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.beginPath(); ctx.roundRect(x + 3, y - noteH / 2 + 2, w - 6, 4, 2); ctx.fill();
+      window.BF.skinRender.drawNote(ctx, skin, {
+        x: fieldX + lane * laneW + 4, y: receptorY * frac, w: laneW - 8, h: noteH,
+        color: laneColor(lane), lane, slot: 'tap', glow
+      });
     }
     if (s.laneCover > 0) {
       const coverH = receptorY * s.laneCover;
       const cg = ctx.createLinearGradient(0, 0, 0, coverH);
-      cg.addColorStop(0, 'rgba(8,5,20,0.98)'); cg.addColorStop(1, 'rgba(8,5,20,0)');
+      cg.addColorStop(0, 'rgba(8,5,20,0.98)');
+      cg.addColorStop(1, 'rgba(8,5,20,0)');
       ctx.fillStyle = cg; ctx.fillRect(fieldX - 4, 0, fieldW + 8, coverH);
     }
+    // Hit-effect sample on lane 2's receptor.
+    const fxLane = Math.min(1, keys - 1);
+    const fxColor = skinCore.hitEffectColor(skin, keys, fxLane);
+    if (glow && skin.hitEffect === 'ring') {
+      ctx.strokeStyle = skinCore.hexToRgba(fxColor, 0.8); ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(fieldX + fxLane * laneW + laneW / 2, receptorY, laneW * 0.45, 18, 0, 0, Math.PI * 2);
+      ctx.stroke(); ctx.lineWidth = 1;
+    } else if (glow && skin.hitEffect === 'flash') {
+      ctx.fillStyle = skinCore.hexToRgba(fxColor, 0.3);
+      ctx.fillRect(fieldX + fxLane * laneW, receptorY - 56, laneW, 88);
+    } else if (glow && skin.hitEffect === 'burst') {
+      ctx.fillStyle = fxColor;
+      for (let i = 0; i < 8; i++) {
+        const a = i / 8 * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(fieldX + fxLane * laneW + laneW / 2 + Math.cos(a) * laneW * 0.42,
+          receptorY + Math.sin(a) * 20 - 8, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (skin.judgementLine.show) {
+      ctx.save();
+      ctx.strokeStyle = skinCore.hexToRgba(skin.judgementLine.color, skin.judgementLine.opacity);
+      ctx.lineWidth = 2;
+      if (skin.judgementLine.style === 'dashed') ctx.setLineDash([8, 6]);
+      if (skin.judgementLine.style === 'glow') {
+        ctx.shadowColor = skin.judgementLine.color; ctx.shadowBlur = 10;
+      }
+      ctx.beginPath(); ctx.moveTo(fieldX, receptorY); ctx.lineTo(fieldX + fieldW, receptorY); ctx.stroke();
+      ctx.restore();
+    }
+    const binds = keys === 7 ? s.keybinds7 : s.keybinds4;
     for (let lane = 0; lane < keys; lane++) {
       const x = fieldX + lane * laneW + 4, w = laneW - 8;
-      ctx.strokeStyle = colors[lane % colors.length]; ctx.lineWidth = 2;
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath(); ctx.roundRect(x, receptorY - noteH / 2, w, noteH, 7); ctx.fill(); ctx.stroke();
+      window.BF.skinRender.drawReceptor(ctx, skin, {
+        x, y: receptorY, w, h: noteH,
+        color: skinCore.receptorColor(skin, keys, lane), lane,
+        down: lane === fxLane, pulse: lane === fxLane ? 0.7 : 0
+      });
       ctx.fillStyle = 'rgba(255,255,255,0.8)';
       ctx.font = '700 11px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(window.BF.game.keyLabel(s.keybinds4[lane]), x + w / 2, receptorY + 28);
+      ctx.fillText(window.BF.game.keyLabel(binds[lane]), x + w / 2, receptorY + 28);
     }
     if (s.showCombo) {
-      ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+      ctx.fillStyle = skin.comboColor; ctx.textAlign = 'center';
       ctx.font = '900 ' + Math.round(34 * s.comboSize) + 'px "Segoe UI", sans-serif';
       ctx.fillText('128', W / 2, H * s.judgementY - 34);
       ctx.font = '700 10px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
       ctx.fillText('COMBO', W / 2, H * s.judgementY - 20);
     }
-    ctx.fillStyle = '#ffd166'; ctx.textAlign = 'center';
+    ctx.fillStyle = skin.judgementColors.Perfect; ctx.textAlign = 'center';
     ctx.font = '900 ' + Math.round(22 * s.judgementSize) + 'px "Segoe UI", sans-serif';
     ctx.fillText('PERFECT', W / 2, H * s.judgementY + 14);
     if (s.showEarlyLate) {
@@ -1308,6 +1821,8 @@
     range('set-judgement-size', 'judgementSize');
     range('set-lane-cover', 'laneCover');
     select('set-countdown', 'countdownMs', Number);
+    select('set-countin', 'countInBeats', Number);
+    range('set-countin-vol', 'countInVolume');
     check('set-earlylate', 'showEarlyLate');
     check('set-hiterror', 'showHitError');
     check('set-showcombo', 'showCombo');
@@ -1328,8 +1843,11 @@
     // Graphics
     $('set-skin').innerHTML = config.ACCENT_THEMES.map(t =>
       '<option value="' + t.id + '">' + t.name + '</option>').join('');
-    select('set-skin', 'skin');
-    $('set-skin').addEventListener('change', renderSkinSwatches);
+    $('set-skin').onchange = e => applyPresetSkin(e.target.value);
+    $('btn-customize-skin').onclick = () => {
+      document.querySelector('[data-tab="skin"]').click();
+    };
+    bindSkinEditor();
     $('ed-accent').innerHTML = $('set-skin').innerHTML;
     select('set-effects', 'effects');
     range('set-bgdim', 'bgDim');
@@ -1454,6 +1972,10 @@
       '<p><b>Judgements:</b> Marvelous ±25ms · Perfect ±50 · Great ±100 · Good ±150 · Bad ±200 · Miss beyond that.</p>' +
       '<p><b>During a stage:</b> Esc (or your pause key) pause · quick-restart key restarts · F11 fullscreen. Pause/restart keys are remappable in Settings → Controls.</p>' +
       '<p><b>Volume in game:</b> [ ] music · ; \' hit sound — or use the sliders in the pause menu. Changes save automatically.</p>' +
+      '<p><b>Count-in:</b> metronome clicks on the beat before the song starts ' +
+      '(Settings → Gameplay: Off / 2 / 4 / 8 beats + volume).</p>' +
+      '<p><b>Skin:</b> Settings → Skin customizes notes, receptors, colors, ' +
+      'playfield, hit effects and custom PNG images; save and share skins as files.</p>' +
       '<p><b>Song select:</b> ↑ ↓ choose a beatmap set, ← → switch difficulty, Enter plays. Previews start at the chorus/highlight.</p>' +
       '<p><b>Mapping:</b> “Map a K-pop song” → attach your audio → set BPM/offset → mark sections ' +
       '(Intro/Verse/Chorus…), add fanchant lines, auto-chart a draft, then refine. ' +

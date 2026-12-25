@@ -84,12 +84,14 @@
 <main id="screen-settings" class="screen">
   <h1>Settings</h1>
   <p class="sub">Saved automatically and applied instantly. The preview on the right
-     mirrors your skin, note size, lane width, cover and judgement height.</p>
+     mirrors your skin, note size, lane width, cover and judgement height.
+     Customize notes/receptors/colors/images in the 🎨 Skin tab.</p>
   <div class="settings-layout">
     <div class="settings-main">
       <div class="settings-tabs" role="tablist" aria-label="Settings tabs">
         <button class="settings-tab active" data-tab="gameplay" role="tab">🎮 Gameplay</button>
         <button class="settings-tab" data-tab="graphics" role="tab">✨ Graphics &amp; Effects</button>
+        <button class="settings-tab" data-tab="skin" role="tab">🎨 Skin</button>
         <button class="settings-tab" data-tab="audio" role="tab">🔊 Audio</button>
         <button class="settings-tab" data-tab="controls" role="tab">⌨️ Controls</button>
         <button class="settings-tab" data-tab="general" role="tab">⚙️ General</button>
@@ -130,6 +132,15 @@
             <option value="0">Skip</option><option value="1000">1 second</option>
             <option value="1800">Default (1.8s)</option><option value="2500">2.5 seconds</option>
           </select></label>
+        <label class="row"><span>Count-in beats (metronome before song)</span>
+          <select id="set-countin">
+            <option value="0">Off</option><option value="2">2 beats</option>
+            <option value="4">4 beats</option><option value="8">8 beats</option>
+          </select></label>
+        <label class="row"><span>Count-in volume <b id="set-countin-vol-val"></b></span>
+          <input type="range" id="set-countin-vol" min="0" max="1" step="0.05"></label>
+        <p class="hint">Count-in clicks land on the chart's beat grid at its BPM,
+           so the last click flows straight into the first downbeat.</p>
         <label class="row check"><input type="checkbox" id="set-earlylate"> Early / late indicator</label>
         <label class="row check"><input type="checkbox" id="set-hiterror"> Hit-error bar</label>
         <label class="row check"><input type="checkbox" id="set-showcombo"> Combo counter</label>
@@ -142,6 +153,7 @@
         <label class="row"><span>Stage skin / accent</span>
           <select id="set-skin"></select></label>
         <div id="skin-swatches" class="skin-swatches"></div>
+        <div class="btn-row"><button id="btn-customize-skin" class="btn small primary">🎨 Customize skin — notes, receptors, colors, images…</button></div>
         <label class="row"><span>Effects intensity</span>
           <select id="set-effects">
             <option value="off">Off</option><option value="low">Low</option>
@@ -161,6 +173,128 @@
         <label class="row check"><input type="checkbox" id="set-fullscreen"> Fullscreen</label>
         <label class="row check"><input type="checkbox" id="set-reduce-motion"> Reduce motion
           <span class="hint">(no shake, particles or pop animations)</span></label>
+      </section>
+
+
+      <section class="card settings-panel" data-panel="skin">
+        <h3>Skin editor — customize the hit screen</h3>
+        <p class="hint">Everything applies instantly and saves automatically.
+           Start from a preset, tweak anything, then save it as your own skin
+           or export it to share. Custom images are PNG files.</p>
+
+        <h4 class="skin-h">Presets &amp; saved skins</h4>
+        <div id="skin-preset-row" class="btn-row wrap"></div>
+        <label class="row"><span>Saved skin</span>
+          <select id="skin-saved-select"></select></label>
+        <label class="row"><span>Skin name</span>
+          <input id="skin-name" type="text" maxlength="60" placeholder="My skin"></label>
+        <div class="btn-row wrap">
+          <button id="skin-save" class="btn small primary">💾 Save skin</button>
+          <button id="skin-duplicate" class="btn small">Duplicate</button>
+          <button id="skin-delete" class="btn small danger">Delete saved</button>
+          <button id="skin-export" class="btn small">Export…</button>
+          <button id="skin-import" class="btn small">Import…</button>
+          <button id="skin-reset" class="btn small">Reset to preset</button>
+        </div>
+        <p class="hint" id="skin-status"></p>
+
+        <h4 class="skin-h">Lane colors</h4>
+        <div class="btn-row">
+          <span class="hint">Editing:</span>
+          <button id="skin-keys-4" class="btn small tool active">4K</button>
+          <button id="skin-keys-7" class="btn small tool">7K</button>
+          <span class="hint">4K and 7K have separate color sets.</span>
+        </div>
+        <div id="skin-lane-colors" class="color-grid"></div>
+        <label class="row check"><input type="checkbox" id="skin-receptor-follow">
+          Receptor colors follow lane colors</label>
+        <div id="skin-receptor-colors" class="color-grid"></div>
+
+        <h4 class="skin-h">Notes &amp; receptors</h4>
+        <label class="row"><span>Note shape</span>
+          <select id="skin-note-shape">
+            <option value="rounded">Rounded bar</option>
+            <option value="bar">Thin bar</option>
+            <option value="circle">Circle</option>
+            <option value="diamond">Diamond</option>
+            <option value="arrow">Arrow</option>
+          </select></label>
+        <label class="row"><span>Receptor style</span>
+          <select id="skin-receptor-style">
+            <option value="outline">Outline</option>
+            <option value="filled">Filled</option>
+            <option value="ring">Ring</option>
+            <option value="bar">Bar</option>
+          </select></label>
+        <label class="row"><span>Receptor size <b id="skin-receptor-size-val"></b></span>
+          <input type="range" id="skin-receptor-size" min="0.6" max="1.8" step="0.05"></label>
+        <p class="hint">Note size and lane width live in Graphics &amp; Effects.</p>
+
+        <h4 class="skin-h">Playfield</h4>
+        <label class="row"><span>Playfield background</span>
+          <span class="color-pair"><input type="color" id="skin-pf-color">
+          <input type="range" id="skin-pf-opacity" min="0" max="1" step="0.05" title="Opacity"></span></label>
+        <label class="row check"><input type="checkbox" id="skin-tint-alternate">
+          Alternate lane tint</label>
+        <label class="row"><span>Lane tint</span>
+          <span class="color-pair"><input type="color" id="skin-tint-color">
+          <input type="range" id="skin-tint-opacity" min="0" max="0.6" step="0.01" title="Opacity"></span></label>
+        <label class="row check"><input type="checkbox" id="skin-sep-show">
+          Lane separator lines</label>
+        <label class="row"><span>Separator color</span>
+          <span class="color-pair"><input type="color" id="skin-sep-color">
+          <input type="range" id="skin-sep-opacity" min="0" max="1" step="0.05" title="Opacity"></span></label>
+        <label class="row check"><input type="checkbox" id="skin-jline-show">
+          Judgement line</label>
+        <label class="row"><span>Judgement line style</span>
+          <select id="skin-jline-style">
+            <option value="solid">Solid</option>
+            <option value="glow">Glow</option>
+            <option value="dashed">Dashed</option>
+          </select></label>
+        <label class="row"><span>Judgement line color</span>
+          <span class="color-pair"><input type="color" id="skin-jline-color">
+          <input type="range" id="skin-jline-opacity" min="0" max="1" step="0.05" title="Opacity"></span></label>
+
+        <h4 class="skin-h">Judgements, combo &amp; hit effects</h4>
+        <div id="skin-judgement-colors" class="color-grid"></div>
+        <label class="row"><span>Combo color</span>
+          <input type="color" id="skin-combo-color"></label>
+        <label class="row"><span>Hit effect</span>
+          <select id="skin-hit-effect">
+            <option value="burst">Burst particles</option>
+            <option value="ring">Ring</option>
+            <option value="flash">Lane flash</option>
+            <option value="off">Off</option>
+          </select></label>
+        <label class="row"><span>Hit effect color</span>
+          <select id="skin-hit-effect-mode">
+            <option value="lane">Follow lane color</option>
+            <option value="fixed">Fixed color</option>
+          </select></label>
+        <label class="row"><span>Fixed effect color</span>
+          <input type="color" id="skin-hit-effect-color"></label>
+
+        <h4 class="skin-h">Custom images (PNG)</h4>
+        <label class="row"><span>Element</span>
+          <select id="skin-image-slot">
+            <option value="tap">Tap note</option>
+            <option value="holdHead">Hold head</option>
+            <option value="holdBody">Hold body</option>
+            <option value="holdTail">Hold tail</option>
+            <option value="receptor">Receptor</option>
+          </select></label>
+        <label class="row"><span>Applies to</span>
+          <select id="skin-image-lane">
+            <option value="all">All lanes</option>
+          </select></label>
+        <div id="skin-image-drop" class="skin-drop">
+          Drop a PNG here, or
+          <button id="skin-image-pick" class="btn small">Choose PNG…</button>
+          <span class="hint">Max 2 MB, up to 1024×1024. Transparent PNGs work best.
+          Tap notes and receptors can be set per lane.</span>
+        </div>
+        <div id="skin-image-list" class="skin-image-list"></div>
       </section>
 
       <section class="card settings-panel" data-panel="audio">
@@ -213,9 +347,11 @@
           <button id="btn-import-settings" class="btn small">Import settings…</button>
           <button id="btn-reset-settings" class="btn small danger">Reset all settings</button>
         </div>
-        <p class="hint">What's new in 1.3.0: modernized song select with grouped beatmap sets,
-          a big detail panel, highlight previews that start at the chorus,
-          a clearer stage start, and in-game volume sliders + hotkeys.
+        <p class="hint">What's new in 1.4.0: a full skin editor (Settings → Skin) —
+          per-lane note/receptor colors for 4K and 7K, note shapes, receptors,
+          playfield, judgement/combo colors, hit effects, custom PNG images,
+          and saveable/shareable skins — plus a metronome count-in that clicks
+          on the beat before the song starts (Settings → Gameplay).
           Your maps, scores and settings are kept across updates.</p>
       </section>
     </div>
@@ -223,8 +359,9 @@
     <aside class="settings-preview card">
       <h3>Live preview</h3>
       <canvas id="settings-preview-canvas" width="300" height="420"></canvas>
-      <p class="hint">Skin, note size, lane width, lane cover, background
-         dim/blur and judgement height update as you tweak.</p>
+      <p class="hint">Your skin (colors, shapes, images, effects), note size,
+         lane width, lane cover, background dim/blur and judgement height
+         update as you tweak.</p>
     </aside>
   </div>
 </main>
@@ -395,9 +532,12 @@
 <div id="toast" hidden></div>
 <input type="file" id="file-audio" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" hidden>
 <input type="file" id="file-bg" accept="image/*" hidden>
+<input type="file" id="file-skin-image" accept="image/png,.png" hidden>
+<input type="file" id="file-skin-json" accept=".json,application/json" hidden>
 <input type="file" id="file-map" accept=".biasbeat,.biasbeatset,.osz,.qp,.json,.osu,.qua,audio/*,.mp3,.ogg,.wav,.m4a,.flac" multiple hidden>
 
 <script src="core/config.js"></script>
+<script src="core/skin.js"></script>
 <script src="core/logic.js"></script>
 <script src="core/parsers.js"></script>
 <script src="core/fileImport.js"></script>
@@ -408,6 +548,7 @@
 <script src="core/tutorials.js"></script>
 <script src="renderer/storage.js"></script>
 <script src="renderer/audio.js"></script>
+<script src="renderer/skinRender.js"></script>
 <script src="renderer/game.js"></script>
 <script src="renderer/editor.js"></script>
 <script src="renderer/app.js"></script>

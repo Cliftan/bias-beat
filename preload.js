@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('biasBeatAPI', {
   setAutoCheckUpdates: (on) => ipcRenderer.invoke('update:set-auto-check', !!on),
   exportSettings: (content) => ipcRenderer.invoke('settings:export', content),
   importSettings: () => ipcRenderer.invoke('settings:import'),
+  exportSkin: (fileName, content) => ipcRenderer.invoke('skin:export', fileName, content),
+  importSkin: () => ipcRenderer.invoke('skin:import'),
   appInfo: () => ipcRenderer.invoke('app:info'),
   // v1.1: OS-opened files + auto-update status. Main reads the files;
   // the renderer only receives names/contents, never filesystem paths.

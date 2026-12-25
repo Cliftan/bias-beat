@@ -519,6 +519,113 @@ function runSmoke(window) {
         window.BF.showScreen('stage'); window.BF.renderSongList();
         await sleep(200);
 
+
+        // --- v1.4 skin editor + count-in ---
+        document.querySelector('#nav-settings').click();
+        document.querySelector('[data-tab="skin"]').click();
+        await sleep(300);
+        out.skinPanelActive = document.querySelector('.settings-panel.active').dataset.panel === 'skin';
+        out.skinPresetButtons = document.querySelectorAll('#skin-preset-row button').length;
+        out.skinLaneColorInputs = document.querySelectorAll('#skin-lane-colors input[type="color"]').length;
+        const lane0 = document.querySelector('#skin-lane-colors input[type="color"]');
+        lane0.value = '#00ff00';
+        lane0.dispatchEvent(new Event('input', { bubbles: true }));
+        const shapeSel = document.querySelector('#skin-note-shape');
+        shapeSel.value = 'diamond';
+        shapeSel.dispatchEvent(new Event('change', { bubbles: true }));
+        const recSel = document.querySelector('#skin-receptor-style');
+        recSel.value = 'ring';
+        recSel.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(150);
+        out.skinEdited = window.BF.state.settings.activeSkin.laneColors4[0] === '#00ff00' &&
+          window.BF.state.settings.activeSkin.noteShape === 'diamond' &&
+          window.BF.state.settings.activeSkin.receptorStyle === 'ring';
+        // 7K editing shows 7 lane pickers.
+        document.querySelector('#skin-keys-7').click();
+        await sleep(150);
+        out.skin7kPickers = document.querySelectorAll('#skin-lane-colors input[type="color"]').length === 7;
+        document.querySelector('#skin-keys-4').click();
+        // Import a generated PNG as the tap-note image.
+        const pngDataUrl = (() => {
+          const c = document.createElement('canvas'); c.width = 64; c.height = 32;
+          const g = c.getContext('2d');
+          g.fillStyle = '#ff00ff'; g.beginPath(); g.arc(32, 16, 14, 0, Math.PI * 2); g.fill();
+          return c.toDataURL('image/png');
+        })();
+        const pngBlob = new Blob([Uint8Array.from(atob(pngDataUrl.split(',')[1]),
+          ch => ch.charCodeAt(0))], { type: 'image/png' });
+        document.querySelector('#skin-image-slot').value = 'tap';
+        const imgOk = await window.BF.skinEditor.importImageFile(
+          new File([pngBlob], 'smoke-note.png', { type: 'image/png' }));
+        await sleep(200);
+        out.skinImageImported = imgOk === true &&
+          !!window.BF.state.settings.activeSkin.images.tap &&
+          document.querySelectorAll('.skin-image-row').length === 1;
+        // Save as named skin, persist, export -> reset -> import.
+        document.querySelector('#skin-name').value = 'Garish Smoke';
+        document.querySelector('#skin-save').click();
+        await sleep(200);
+        out.skinSaved = window.BF.state.settings.customSkins.length === 1 &&
+          !!window.BF.state.settings.activeCustomSkinId;
+        await window.BF.saveData();
+        const persistedSkin = await window.biasBeatAPI.loadData();
+        out.skinPersisted = persistedSkin.settings.activeSkin.laneColors4[0] === '#00ff00' &&
+          persistedSkin.settings.activeSkin.noteShape === 'diamond' &&
+          !!persistedSkin.settings.activeSkin.images.tap &&
+          persistedSkin.settings.customSkins.length === 1;
+        const exported = window.BF.skinEditor.exportText();
+        window.BF.skinEditor.reset();
+        await sleep(150);
+        out.skinReset = window.BF.state.settings.activeSkin.laneColors4[0] !== '#00ff00' &&
+          !window.BF.state.settings.activeSkin.images.tap;
+        window.BF.skinEditor.importText(exported);
+        await sleep(200);
+        out.skinExportImport = window.BF.state.settings.activeSkin.name === 'Garish Smoke' &&
+          window.BF.state.settings.activeSkin.laneColors4[0] === '#00ff00' &&
+          !!window.BF.state.settings.activeSkin.images.tap &&
+          window.BF.state.settings.customSkins.length === 2;
+        // Garish it up for the screenshots + gameplay render check.
+        const garish = window.BF.state.settings.activeSkin;
+        garish.laneColors4 = ['#00ff00', '#ff00ff', '#ffff00', '#00ffff'];
+        garish.laneColors7 = ['#00ff00', '#ff00ff', '#ffff00', '#00ffff', '#ff6600', '#6600ff', '#ffffff'];
+        garish.playfield = { color: '#220044', opacity: 0.55 };
+        garish.judgementLine = { show: true, style: 'glow', color: '#ffff00', opacity: 0.9 };
+        garish.comboColor = '#00ff00';
+        garish.hitEffect = 'ring';
+        window.BF.state.settings.effects = 'high';
+        window.BF.skinEditor.render();
+        window.BF.drawSettingsPreview();
+
+        // Count-in: clicks on the grid, scheduled, restart replays, Off disables.
+        window.BF.state.settings.countInBeats = 4;
+        window.BF.state.settings.countdownMs = 0;
+        const earlyMap = window.BF.state.customMaps.find(m => m.id === 'smoke-early');
+        await window.BF.startGame(earlyMap, {});
+        await sleep(700);
+        const clicks = window.BF.game.countIn();
+        out.countInSchedule = clicks.length === 4 &&
+          clicks.map(c => c.songMs).join(',') === '-2000,-1500,-1000,-500' &&
+          clicks[3].accent === 'final' && window.BF.game.leadInMs() >= 2300;
+        out.countInScheduled = window.BF.audio.countInState().total === 4 &&
+          window.BF.audio.countInState().scheduled >= 1;
+        out.countInGameplaySkin = document.querySelector('#screen-game').classList.contains('active');
+        window.BF.game.restart();
+        await sleep(700);
+        out.countInRestartReplays = window.BF.game.countIn().length === 4 &&
+          window.BF.audio.countInState().scheduled >= 1;
+        window.BF.game.quit();
+        await sleep(250);
+        window.BF.state.settings.countInBeats = 0;
+        await window.BF.startGame(earlyMap, {});
+        await sleep(400);
+        out.countInOff = window.BF.game.countIn().length === 0 &&
+          window.BF.audio.countInState().total === 0;
+        window.BF.game.quit();
+        await sleep(250);
+        window.BF.state.settings.countInBeats = 4;
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(200);
+
         // --- gameplay + editor regression ---
         const map = window.BF.state.maps[0];
         window.BF.startGame(map, {});
@@ -558,6 +665,11 @@ function runSmoke(window) {
         fs.writeFileSync(pngPath.replace(/\.png$/, '-settings-graphics.png'),
           (await window.webContents.capturePage()).toPNG());
         await window.webContents.executeJavaScript(
+          "document.querySelector('[data-tab=skin]').click();");
+        await wait(600);
+        fs.writeFileSync(pngPath.replace(/\.png$/, '-settings-skin.png'),
+          (await window.webContents.capturePage()).toPNG());
+        await window.webContents.executeJavaScript(
           "window.BF.showScreen('stage'); window.BF.renderSongList();");
         await wait(400);
         await window.webContents.executeJavaScript('window.BF.showDropOverlay(true);');
@@ -566,8 +678,8 @@ function runSmoke(window) {
           (await window.webContents.capturePage()).toPNG());
         await window.webContents.executeJavaScript('window.BF.showDropOverlay(false);');
         await window.webContents.executeJavaScript(
-          "window.BF.startGame(window.BF.state.maps[1], {});");
-        await wait(5200);
+          "window.BF.startGame(window.BF.state.maps.find(m => m.id === 'builtin-neon-comeback') || window.BF.state.maps[1], {});");
+        await wait(6500);
         fs.writeFileSync(pngPath.replace(/\.png$/, '-game.png'),
           (await window.webContents.capturePage()).toPNG());
         await window.webContents.executeJavaScript('window.BF.game.quit();');
@@ -583,15 +695,21 @@ function runSmoke(window) {
         checks.audioOnlyEditor && checks.audioOnlyTitle === 'Solo Song' &&
         checks.lonePromptShown && checks.loneImported && checks.packageImported &&
         checks.dropOverlayShown && checks.dropOverlayHidden &&
-        checks.settingsActive && checks.settingsTabs === 5 && checks.settingsPreview &&
+        checks.settingsActive && checks.settingsTabs === 6 && checks.settingsPreview &&
         checks.libraryButton && checks.calibrationButton && checks.noNavFullscreen &&
         checks.settingsFullscreenToggle &&
-        checks.settingsPanels === 'gameplay,graphics,audio,controls,general' &&
+        checks.settingsPanels === 'gameplay,graphics,skin,audio,controls,general' &&
         checks.settingsApplied && checks.settingsPersisted &&
         checks.setGrouped && checks.difficultyRows === 2 && checks.detailPanel &&
         checks.previewHighlight && checks.previewUi && checks.difficultyNav &&
         checks.setNav && checks.leadInCoversFirstNote && checks.volumeHotkeys &&
-        checks.pauseSlidersShown && checks.pauseSlidersPersist;
+        checks.pauseSlidersShown && checks.pauseSlidersPersist &&
+        checks.skinPanelActive && checks.skinPresetButtons === 7 &&
+        checks.skinLaneColorInputs === 4 && checks.skinEdited && checks.skin7kPickers &&
+        checks.skinImageImported && checks.skinSaved && checks.skinPersisted &&
+        checks.skinReset && checks.skinExportImport && checks.countInSchedule &&
+        checks.countInScheduled && checks.countInGameplaySkin &&
+        checks.countInRestartReplays && checks.countInOff;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {
@@ -729,7 +847,30 @@ ipcMain.handle('settings:import', async () => {
   });
   if (result.canceled || !result.filePaths.length) return null;
   const stat = await fs.promises.stat(result.filePaths[0]);
-  if (stat.size > 1024 * 1024) throw new Error('Settings file is too large.');
+  if (stat.size > 12 * 1024 * 1024) throw new Error('Settings file is too large.');
+  return fs.promises.readFile(result.filePaths[0], 'utf8');
+});
+/* Skin export/import: JSON with embedded PNG data URLs, size-capped
+ * in the renderer (core/skin.js) and again here. */
+ipcMain.handle('skin:export', async (_e, fileName, content) => {
+  const text = String(content || '');
+  if (text.length > 10 * 1024 * 1024) throw new Error('Skin is too large to export.');
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: sanitizeFileName(fileName || 'skin.biasbeat-skin.json'),
+    filters: [{ name: config.APP_NAME + ' skin', extensions: ['json'] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  await fs.promises.writeFile(result.filePath, text, 'utf8');
+  return result.filePath;
+});
+ipcMain.handle('skin:import', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: config.APP_NAME + ' skin', extensions: ['json'] }]
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  const stat = await fs.promises.stat(result.filePaths[0]);
+  if (stat.size > 10 * 1024 * 1024) throw new Error('Skin file is too large.');
   return fs.promises.readFile(result.filePaths[0], 'utf8');
 });
 ipcMain.handle('app:info', () => ({

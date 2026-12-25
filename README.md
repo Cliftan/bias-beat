@@ -88,10 +88,23 @@ chart and song onto the window together and they pair automatically).
 - **Volume in game**: `[` `]` music · `;` `'` hit sound, or the
   sliders in the pause menu — applied live and saved.
 - Mods: rate 0.80x–1.25x, Mirror, Random, No-fail.
-- **Tabbed Settings** (Gameplay / Graphics & Effects / Audio / Controls /
-  General) with a live preview: scroll speed, audio offset with a
-  tap-along calibration tool, lane cover, countdown, effects intensity
-  (particles/glow/shake), skins, background dim/blur, note/lane sizing,
+- **Count-in**: metronome clicks on the beat grid before the song
+  starts (default 4; Off/2/4/8 + volume in Settings → Gameplay),
+  lined up with the chart's BPM/offset so the last click flows into
+  the first downbeat. The READY card counts down in sync.
+- **Skin editor** (Settings → 🎨 Skin): per-lane note/receptor colors
+  (separate 4K/7K sets), note shapes (rounded/bar/circle/diamond/
+  arrow), receptor styles + size, playfield background, lane tint,
+  separators, judgement line, judgement/combo colors, hit effects
+  (burst/ring/flash/off), and custom PNG images for tap notes, hold
+  head/body/tail and receptors (all lanes or per lane). Start from
+  the 7 preset skins, save named skins, and export/import
+  `.biasbeat-skin.json` files (images embedded) to share.
+- **Tabbed Settings** (Gameplay / Graphics & Effects / Skin / Audio /
+  Controls / General) with a live preview: scroll speed, audio offset
+  with a tap-along calibration tool, lane cover, countdown, count-in,
+  effects intensity (particles/glow/shake), background dim/blur,
+  note/lane sizing,
   UI scale, FPS counter, fullscreen (also F11), reduce motion,
   master/music/hit-sound/preview volumes, hit-sound styles, mute on
   focus loss, remappable lane + pause/restart keys, settings

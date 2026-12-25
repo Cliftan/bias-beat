@@ -1,0 +1,193 @@
+/* Skin rendering (v1.4): shared canvas drawing for notes, hold
+ * bodies and receptors, used by gameplay, the settings live preview
+ * and the map editor so a custom skin looks the same everywhere.
+ * Custom PNG images are decoded once and cached by data URL —
+ * never per frame. Shape sprites are drawn directly (cheap paths);
+ * glow uses shadowBlur only when effects allow it. */
+(function () {
+  'use strict';
+  const skinCore = window.BF.skin;
+
+  const imageCache = new Map(); // dataUrl -> {img, ready}
+  let onImageReady = null;
+  function setOnImageReady(cb) { onImageReady = cb; }
+
+  function getImage(entry) {
+    if (!entry || !entry.dataUrl) return null;
+    let rec = imageCache.get(entry.dataUrl);
+    if (!rec) {
+      const img = new Image();
+      rec = { img, ready: false };
+      img.onload = () => { rec.ready = true; if (onImageReady) onImageReady(); };
+      img.onerror = () => { rec.ready = false; rec.failed = true; };
+      img.src = entry.dataUrl;
+      imageCache.set(entry.dataUrl, rec);
+      // Bound the cache; skins hold at most a handful of images.
+      if (imageCache.size > 64) {
+        const first = imageCache.keys().next().value;
+        if (first !== entry.dataUrl) imageCache.delete(first);
+      }
+    }
+    return rec.ready ? rec.img : null;
+  }
+  /* Kick off decoding for every image in a skin (on apply/import). */
+  function preloadSkinImages(skin) {
+    const images = (skin && skin.images) || {};
+    const all = skinCore.IMAGE_SLOTS.map(s => images[s])
+      .concat(images.tapByLane || [], images.receptorByLane || []);
+    for (const entry of all) if (entry) getImage(entry);
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, Math.abs(h) / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function shapePath(ctx, shape, x, y, w, h) {
+    const cx = x + w / 2, cy = y + h / 2;
+    if (shape === 'bar') {
+      const bh = Math.max(4, h * 0.42);
+      roundRectPath(ctx, x, cy - bh / 2, w, bh, bh / 2);
+    } else if (shape === 'circle') {
+      const rx = Math.min(w / 2, h * 1.05);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, h / 2, 0, 0, Math.PI * 2);
+    } else if (shape === 'diamond') {
+      ctx.beginPath();
+      ctx.moveTo(cx, y);
+      ctx.lineTo(x + w, cy);
+      ctx.lineTo(cx, y + h);
+      ctx.lineTo(x, cy);
+      ctx.closePath();
+    } else if (shape === 'arrow') {
+      // Downward chevron/arrowhead pointing at the receptor.
+      const notch = h * 0.38;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(cx, y + notch);
+      ctx.lineTo(x + w, y);
+      ctx.lineTo(x + w, y + h - notch);
+      ctx.lineTo(cx, y + h);
+      ctx.lineTo(x, y + h - notch);
+      ctx.closePath();
+    } else { // rounded (default, pre-v1.4 look)
+      roundRectPath(ctx, x, y, w, h, Math.min(9, h / 2));
+    }
+  }
+
+  /* Draw one note head/tail/tap. opts: {x, y (center), w, h, color,
+   * lane, slot: 'tap'|'holdHead'|'holdTail', glow, alpha, highlight}
+   * A custom image for the slot (per-lane first) replaces the shape. */
+  function drawNote(ctx, skin, opts) {
+    const { x, y, w, h, color, lane, slot } = opts;
+    const img = getImage(skinCore.imageFor(skin, slot || 'tap', lane));
+    ctx.save();
+    if (opts.alpha != null) ctx.globalAlpha = opts.alpha;
+    if (opts.glow) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
+    if (img) {
+      ctx.drawImage(img, x, y - h / 2, w, h);
+    } else {
+      ctx.fillStyle = color;
+      shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      if (opts.highlight !== false && skin.noteShape === 'rounded') {
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        roundRectPath(ctx, x + 4, y - h / 2 + 3, w - 8, 5, 3);
+        ctx.fill();
+      } else if (opts.highlight !== false && skin.noteShape !== 'bar') {
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        shapePath(ctx, skin.noteShape, x + w * 0.18, y - h * 0.34, w * 0.64, h * 0.34);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /* Hold body between tailY (top) and headY (bottom), centered in
+   * the lane. Custom image stretches; otherwise a translucent bar
+   * in the lane color (brighter while holding). */
+  function drawHoldBody(ctx, skin, opts) {
+    const { x, w, topY, bottomY, color, holding, broken } = opts;
+    const height = Math.max(0, bottomY - topY);
+    if (height <= 0) return;
+    const img = broken ? null : getImage(skinCore.imageFor(skin, 'holdBody', opts.lane));
+    ctx.save();
+    if (img) {
+      ctx.globalAlpha = holding ? 1 : 0.8;
+      ctx.drawImage(img, x + w * 0.14, topY, w * 0.72, height);
+    } else {
+      ctx.fillStyle = skinCore.hexToRgba(color, holding ? 0.8 : 0.47);
+      roundRectPath(ctx, x + w * 0.22, topY, w * 0.56, height, 8);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* Receptor at lane x, center y. opts: {x, y, w, h, color, lane,
+   * down, pulse (0..1 count-in/hit pulse)} */
+  function drawReceptor(ctx, skin, opts) {
+    const { x, y, w, color, lane, down } = opts;
+    const h = opts.h * (skin.receptorSize || 1);
+    const img = getImage(skinCore.imageFor(skin, 'receptor', lane));
+    ctx.save();
+    if (opts.pulse > 0) {
+      ctx.strokeStyle = skinCore.hexToRgba(color, 0.55 * opts.pulse);
+      ctx.lineWidth = 3;
+      const grow = (1 - opts.pulse) * 10;
+      roundRectPath(ctx, x - grow, y - h / 2 - grow, w + grow * 2, h + grow * 2, 12);
+      ctx.stroke();
+    }
+    if (img) {
+      if (down) { ctx.shadowColor = color; ctx.shadowBlur = 16; }
+      ctx.drawImage(img, x, y - h / 2, w, h);
+      ctx.restore();
+      return;
+    }
+    const style = skin.receptorStyle;
+    if (style === 'ring') {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = down ? 5 : 3;
+      ctx.fillStyle = down ? skinCore.hexToRgba(color, 0.4) : 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y, Math.min(w / 2, h * 1.05), h / 2, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    } else if (style === 'bar') {
+      const bh = Math.max(4, h * 0.3);
+      ctx.fillStyle = down ? color : skinCore.hexToRgba(color, 0.55);
+      roundRectPath(ctx, x, y - bh / 2, w, bh, bh / 2);
+      ctx.fill();
+      ctx.strokeStyle = skinCore.hexToRgba(color, 0.9);
+      ctx.lineWidth = 1.5;
+      roundRectPath(ctx, x, y - h / 2, w, h, 9);
+      ctx.stroke();
+    } else if (style === 'filled') {
+      ctx.fillStyle = down ? color : skinCore.hexToRgba(color, 0.45);
+      shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = down ? 3 : 1.5;
+      shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
+      ctx.stroke();
+    } else { // outline (pre-v1.4 look)
+      ctx.strokeStyle = color;
+      ctx.lineWidth = down ? 4 : 2;
+      ctx.fillStyle = down ? skinCore.hexToRgba(color, 0.33) : 'rgba(0,0,0,0.35)';
+      roundRectPath(ctx, x, y - h / 2, w, h, 9);
+      ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  window.BF = window.BF || {};
+  window.BF.skinRender = {
+    drawNote, drawHoldBody, drawReceptor,
+    getImage, preloadSkinImages, setOnImageReady, roundRectPath
+  };
+})();
