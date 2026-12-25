@@ -36,10 +36,36 @@ Original I AM findings:
   * Difficulty = more layers followed (vocal -> +drums -> +16ths),
     not the same chart sped up.
 
+Tiers (v2.2): Debut / Spotlight / Comeback (+ Encore = Comeback
+params). Spotlight is the middle tier, added 2026-12-24 at Clifton's
+request so sets are not just easy/hard. Corpus rationale: human
+Normal diffs measured 4.1-5.1 NPS with chords on ~33% of hit times
+at the top of that band (I AM Normal/Hard) and LN share in the
+24-37% range (STYLE) — Spotlight sits at the low end of human
+Normal: ~4.0-4.4 NPS, ~20% chord hit-times (between Debut ~10%
+and Comeback ~34%), ~32% LN (between 28% and 36%), 16ths allowed
+but penalised (short bursts, max 6 consecutive slots) instead of
+Debut's near-ban or Comeback's free streams. Game rating target
+~5.0-6.0 (aim ~5.5), vs Debut ~3.5 and Comeback ~7.5. Low-BPM
+songs get a slightly stronger BPM compensation so a 95 BPM song
+does not collapse toward Debut density. Calibrated 2026-12-24 on
+LOVE DIVE (118 BPM), Super (137), Girls Never Die (95); see TIERS.
+
 This generator: band-separated onset features per 16th slot, section-
 shaped density targets, motif repetition via bar self-similarity,
 contour/hand/balance-aware lane assignment, accent chords, sustain-
 based LN conversion. Personal charting tool; not shipped in the game.
+
+CLI (single chart; no args = legacy rebuild of the 6 starter sets):
+  python3 tools/flow-chart.py --tier spotlight --audio song.mp3 \
+      --bpm 118 --offset-ms 366 --title "LOVE DIVE" --artist IVE \
+      --sections "0:Intro,8502:Verse,41044:Chorus" \
+      --out "IVE - LOVE DIVE _Spotlight_.biasbeat"
+  ...or inherit bpm/offset/sections/title/artist/duration from an
+  existing chart of the same song:
+  python3 tools/flow-chart.py --tier spotlight --audio song.mp3 \
+      --meta-from "IVE - LOVE DIVE _Comeback_.biasbeat" --out out.biasbeat
+Prints notes/NPS/LN%/chord%/game-rating for the generated chart.
 """
 import subprocess, json, zipfile, os, math, collections, sys
 import numpy as np
@@ -90,12 +116,33 @@ class Audio:
         i0=np.searchsorted(self.times,t0); i1=np.searchsorted(self.times,t1)
         return float(arr[i0:i1].mean()) if i1>i0 else 0.0
 
-SECTION_NPB = {  # notes per beat (incl. chord notes), debut/comeback
-    'intro':(0.85,1.25),'verse':(1.15,1.75),'pre':(1.05,1.65),
-    'chorus':(1.55,2.35),'post':(1.45,2.2),'bridge':(0.85,1.35),
-    'breakdown':(0.7,1.1),'build':(1.2,1.9),'rap':(1.35,2.1),
-    'dance':(1.4,2.2),'drop':(1.5,2.3),'outro':(0.8,1.2),'final':(1.65,2.5),
+SECTION_NPB = {  # notes per beat (incl. chord notes): debut/spotlight/comeback
+    # spotlight column ~= midpoint of debut and effective comeback
+    # (comeback column x1.15 via TIERS npb_mult), tuned 2026-12-24.
+    'intro':(0.85,1.15,1.25),'verse':(1.15,1.60,1.75),'pre':(1.05,1.50,1.65),
+    'chorus':(1.55,2.15,2.35),'post':(1.45,2.00,2.2),'bridge':(0.85,1.20,1.35),
+    'breakdown':(0.7,1.00,1.1),'build':(1.2,1.70,1.9),'rap':(1.35,1.90,2.1),
+    'dance':(1.4,2.00,2.2),'drop':(1.5,2.10,2.3),'outro':(0.8,1.10,1.2),
+    'final':(1.65,2.30,2.5),
 }
+# Per-tier parameters. debut/comeback values reproduce v2.1 exactly;
+# encore is an alias for comeback. spotlight is the middle tier:
+# human-Normal-low density, selective 16ths, ~20% chords, ~32% LN.
+TIERS = {
+    'debut': dict(npb_col=0, npb_mult=1.0, bpm_ref=122, bpm_lo=0.60, bpm_hi=1.12,
+                  sixteenth_penalty=0.85, min_gap=2, max_run=99,
+                  chord_target=0.10, chord_beats_only=True, chord_fl_min=0.35,
+                  ln_target=0.28, ln_cap_steps=3, ln_min_steps=2),
+    'spotlight': dict(npb_col=1, npb_mult=0.95, bpm_ref=126, bpm_lo=0.62, bpm_hi=1.22,
+                  sixteenth_penalty=0.35, min_gap=1, max_run=6,
+                  chord_target=0.20, chord_beats_only=False, chord_fl_min=0.28,
+                  ln_target=0.32, ln_cap_steps=2, ln_min_steps=1),
+    'comeback': dict(npb_col=2, npb_mult=1.15, bpm_ref=122, bpm_lo=0.60, bpm_hi=1.12,
+                  sixteenth_penalty=0.02, min_gap=1, max_run=12,
+                  chord_target=0.34, chord_beats_only=False, chord_fl_min=0.35,
+                  ln_target=0.36, ln_cap_steps=2, ln_min_steps=1),
+}
+TIERS['encore'] = TIERS['comeback']
 LAYER = {  # low/mid/high weights by section kind
     'verse':(0.7,1.2,0.5),'pre':(0.8,1.1,0.6),'chorus':(1.1,1.1,0.7),
     'post':(1.0,1.0,0.8),'rap':(1.2,0.8,0.9),'dance':(1.3,0.7,0.9),
@@ -115,11 +162,12 @@ def section_kind(label):
 
 def chart_song(audio_path, meta, difficulty, swing_ms=0):
     """meta: existing chart dict (bpm/offsetMs/sections/durationMs/keys).
-    difficulty: 'debut' | 'comeback' | 'encore'. Returns notes list."""
+    difficulty: 'debut' | 'spotlight' | 'comeback' | 'encore'.
+    Returns notes list."""
+    tier = TIERS[difficulty.lower()]
     au = Audio(audio_path)
     bpm, offset, keys = meta['bpm'], meta['offsetMs'], meta['keys']
     beat = 60000/bpm; step = beat/4
-    hard = difficulty != 'debut'
     sections = sorted(meta.get('sections') or [{'time':0,'label':'Verse'}], key=lambda s:s['time'])
     def kind_at(t):
         k='intro'
@@ -143,8 +191,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         phase=i%4
         accent = [1.0,0.25,0.55,0.3][phase] + (0.35 if i%16==0 else 0)
         score = onset*1.6 + accent*0.55
-        if not hard and phase%2==1: score -= 0.85   # debut: 16ths are rare grace
-        if hard and phase%2==1: score -= 0.02
+        if phase%2==1: score -= tier['sixteenth_penalty']  # debut: 16ths are rare grace; spotlight: selective bursts
         slots.append(dict(i=i,t=t,kind=kind,score=score,fl=fl,fm=fm,fh=fh,
                           onset=onset,rms=au.mean_at(au.rms,t,t+step),
                           contour=au.at(au.contour,t,(0,80)),
@@ -169,7 +216,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
     template_slots={}  # template id -> set of in-bar positions
     for bi,bar in enumerate(bars):
         kind=bar[0]['kind']
-        npb = SECTION_NPB[kind][1 if hard else 0]*(1.15 if hard else 1.0)*float(np.clip(122/bpm,0.60,1.12))  # cap NPS at high BPM
+        npb = SECTION_NPB[kind][tier['npb_col']]*tier['npb_mult']*float(np.clip(tier['bpm_ref']/bpm,tier['bpm_lo'],tier['bpm_hi']))  # cap NPS at high BPM
         energy = np.mean([s['rms'] for s in bar])
         target = npb*4*float(np.clip(0.72+energy*0.55,0.72,1.22))
         # phrase-end breathing: last bar of 4-bar phrase slightly lighter
@@ -183,17 +230,17 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
             if bi%4==3 and pos>=14: sc-=0.35  # breathing room
             cand.append((sc,pos,s))
         cand.sort(key=lambda x:-x[0])
-        chosen=[]; min_gap = 1 if hard else 2
+        chosen=[]; min_gap = tier['min_gap']
         for sc,pos,s in cand:
             if len(chosen)>=k_notes: break
             if any(abs(pos-c)<min_gap for c in chosen): continue
-            # limit 16th runs on hard: max 6 consecutive slots
+            # limit consecutive-slot runs (spotlight bursts stay short)
             run=1; p=pos-1
             cs=set(chosen)
             while p in cs: run+=1; p-=1
             p=pos+1
             while p in cs: run+=1; p+=1
-            if hard and run>12: continue
+            if run>tier['max_run']: continue
             chosen.append(pos); selected[s['i']]=s
         if tid not in template_slots:
             template_slots[tid]=set(chosen)
@@ -242,7 +289,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         if pos not in template_lanes[tid]: template_lanes[tid][pos]=best
         prev2,prev=prev,note
     # --- chords on true accents
-    chord_target = 0.34 if hard else 0.10   # fraction of hit times doubled
+    chord_target = tier['chord_target']   # fraction of hit times doubled
     accents=sorted(notes,key=lambda n:-(n['_slot']['fl']*1.4+n['_slot']['onset']
                     +(0.8 if n['_slot']['i']%16==0 else 0.4 if n['_slot']['i']%4==0 else -0.6)))
     want=int(len(notes)*chord_target/(1-chord_target*0)) # approx additions
@@ -253,8 +300,8 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         if added>=want: break
         s=n['_slot']
         if s['i']%2==1: continue                    # accents on beat/eighth
-        if not hard and s['i']%4!=0: continue       # debut: beats only
-        if s['fl']<0.35 and s['i']%16!=0: continue  # needs low-end weight
+        if tier['chord_beats_only'] and s['i']%4!=0: continue  # debut: beats only
+        if s['fl']<tier['chord_fl_min'] and s['i']%16!=0: continue  # needs low-end weight
         # partner lane: opposite hand, balanced, no fast jack
         cands=sorted(range(keys),key=lambda l:(hand(l)==hand(n['lane']),lane_count[l]))
         for lane in cands:
@@ -265,7 +312,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
             added+=1; break
     notes.sort(key=lambda n:(n['time'],n['lane']))
     # --- LN conversion on sustained energy
-    ln_target = 0.36 if hard else 0.28
+    ln_target = tier['ln_target']
     by_lane=collections.defaultdict(list)
     for n in notes: by_lane[n['lane']].append(n)
     sustain_rank=sorted(notes,key=lambda n:-n['_slot']['sustain'])
@@ -276,8 +323,8 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         idx=lane_notes.index(n)
         next_t=lane_notes[idx+1]['time'] if idx+1<len(lane_notes) else n['time']+beat*2
         max_dur=next_t-n['time']-step*0.9
-        cap_steps=2 if hard else 3          # short LNs: <=0.5 / <=0.75 beat
-        min_steps=1 if hard else 2
+        cap_steps=tier['ln_cap_steps']      # short LNs: <=0.5 beat (debut <=0.75)
+        min_steps=tier['ln_min_steps']
         # prefer release landing on beat/eighth (even 16th phase)
         dur=None
         for cand_steps in range(cap_steps,min_steps-1,-1):
@@ -319,11 +366,14 @@ def rebuild():
         out={}
         for name,data in charts:
             m=data['map']
-            diff='debut' if m['difficultyName'].lower().startswith('debut') else \
-                 'encore' if 'encore' in m['difficultyName'].lower() else 'comeback'
+            dn=m['difficultyName'].lower()
+            diff='debut' if dn.startswith('debut') else \
+                 'spotlight' if 'spotlight' in dn else \
+                 'encore' if 'encore' in dn else 'comeback'
             notes=chart_song(f'{HOME}/workspace/user/files/{mp3}',m,diff,swing)
             m=dict(m); m['notes']=notes; m['creator']='Cliftan'
-            m['tags']=sorted(set((m.get('tags') or [])+['flow-v2.1']))
+            m['tags']=sorted(set((m.get('tags') or [])+
+                                 ['flow-v2.2' if diff=='spotlight' else 'flow-v2.1']))
             if m.get('audio',{}).get('type')=='file':
                 m['audio']={'type':'file','fileName':audio_name}
             data=dict(data); data['map']=m
@@ -342,5 +392,87 @@ def rebuild():
             zo.writestr('manifest.json',json.dumps(manifest,indent=2))
         os.replace(tmp,pkg_path)
 
+def chart_stats(notes, duration_ms):
+    """Same formula as the game (src/core/logic.js difficulty())."""
+    if not notes: return dict(notes=0,nps=0,ln_pct=0,chord_pct=0,rating=0)
+    span_ms=max(1000,(duration_ms or notes[-1]['time'])-notes[0]['time'])
+    nps=len(notes)/(span_ms/1000)
+    times=collections.Counter(n['time'] for n in notes)
+    chord_ratio=sum(c-1 for c in times.values() if c>1)/len(notes)
+    chord_pct=100*sum(1 for c in times.values() if c>1)/len(times)
+    ln_pct=100*sum(1 for n in notes if n.get('endTime'))/len(notes)
+    rating=min(12,max(0,nps*1.15+chord_ratio*2.2+(ln_pct/100)*0.8))
+    return dict(notes=len(notes),nps=round(nps,2),ln_pct=round(ln_pct,1),
+                chord_pct=round(chord_pct,1),rating=round(rating,2))
+
+def probe_duration_ms(path):
+    out=subprocess.run(['ffprobe','-v','error','-show_entries','format=duration',
+                        '-of','csv=p=0',path],capture_output=True,text=True,check=True).stdout
+    return round(float(out.strip())*1000)
+
+def parse_sections(spec):
+    """'0:Intro,8502:Verse' or a JSON list of {time,label}."""
+    spec=spec.strip()
+    if spec.startswith('['): return json.loads(spec)
+    sections=[]
+    for part in spec.split(','):
+        t,label=part.split(':',1)
+        sections.append({'time':int(t),'label':label.strip()})
+    return sections
+
+def cli(argv):
+    import argparse, uuid
+    ap=argparse.ArgumentParser(description='Generate one Bias Beat chart (flow v2.2). '
+                               'No arguments = legacy rebuild of the 6 starter sets.')
+    ap.add_argument('--tier',required=True,choices=sorted(TIERS),
+                    help='debut | spotlight | comeback | encore')
+    ap.add_argument('--audio',required=True,help='audio file path (mp3/ogg/wav/m4a)')
+    ap.add_argument('--out',required=True,help='output .biasbeat chart path')
+    ap.add_argument('--meta-from',help='existing .biasbeat chart to inherit '
+                    'bpm/offset/sections/title/artist/duration/keys from')
+    ap.add_argument('--bpm',type=float); ap.add_argument('--offset-ms',type=int)
+    ap.add_argument('--duration-ms',type=int); ap.add_argument('--keys',type=int)
+    ap.add_argument('--title'); ap.add_argument('--artist')
+    ap.add_argument('--sections',help='"0:Intro,8502:Verse,..." or JSON list')
+    ap.add_argument('--swing-ms',type=int,default=0)
+    ap.add_argument('--creator',default='Cliftan'); ap.add_argument('--genre',default='K-Pop')
+    ap.add_argument('--audio-file-name',help='fileName stored in chart '
+                    '(default: basename of --audio)')
+    a=ap.parse_args(argv)
+    meta={}
+    if a.meta_from:
+        with open(a.meta_from) as f: meta=dict(json.load(f)['map'])
+    for key,val in [('bpm',a.bpm),('offsetMs',a.offset_ms),('durationMs',a.duration_ms),
+                    ('keys',a.keys),('title',a.title),('artist',a.artist)]:
+        if val is not None: meta[key]=val
+    if a.sections: meta['sections']=parse_sections(a.sections)
+    missing=[k for k in ('bpm','offsetMs','title','artist') if meta.get(k) is None]
+    if missing: ap.error('missing %s (pass flags or --meta-from)'%', '.join(missing))
+    meta.setdefault('keys',4)
+    if not meta.get('durationMs'): meta['durationMs']=probe_duration_ms(a.audio)
+    meta.setdefault('sections',[{'time':0,'label':'Verse'}])
+    notes=chart_song(a.audio,meta,a.tier,a.swing_ms)
+    chart={'format':'biasbeat-map','version':1,'exportedBy':'Bias Beat','map':{
+        'id':'map-'+uuid.uuid4().hex[:12],
+        'title':meta['title'],'artist':meta['artist'],'creator':a.creator,
+        'difficultyName':a.tier.capitalize(),'genre':meta.get('genre',a.genre),
+        'tags':sorted(set((meta.get('tags') or [])+
+                          ['flow-v2.2' if a.tier=='spotlight' else 'flow-v2.1',
+                           'onset-charted'])),
+        'keys':meta['keys'],'bpm':meta['bpm'],'offsetMs':meta['offsetMs'],
+        'durationMs':meta['durationMs'],
+        'audio':{'type':'file','fileName':a.audio_file_name or os.path.basename(a.audio)},
+        'sections':meta['sections'],'lyrics':meta.get('lyrics',[]),
+        'source':'custom','notes':notes}}
+    if meta.get('background'): chart['map']['background']=meta['background']
+    if meta.get('accentTheme'): chart['map']['accentTheme']=meta['accentTheme']
+    with open(a.out,'w') as f: json.dump(chart,f,indent=2)
+    st=chart_stats(notes,meta['durationMs'])
+    print(f"{a.out}: {a.tier} {st['notes']} notes, {st['nps']} NPS, "
+          f"LN {st['ln_pct']}%, chords {st['chord_pct']}% of hit times, "
+          f"rating {st['rating']}")
+    return st
+
 if __name__=='__main__':
-    rebuild()
+    if len(sys.argv)>1: cli(sys.argv[1:])
+    else: rebuild()
