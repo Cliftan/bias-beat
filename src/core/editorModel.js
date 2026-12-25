@@ -25,19 +25,68 @@
     return false;
   }
 
-  function createEditorState(initialNotes) {
+  function createEditorState(initialNotes, initialTiming) {
     let notes = logic.sortNotes((initialNotes || []).map(n => Object.assign({}, n)));
+    // Timing (BPM + first-beat offset) rides along in undo snapshots so
+    // offset adjustments undo/redo together with note edits.
+    let timing = {
+      bpm: initialTiming && Number(initialTiming.bpm) > 0 ? Number(initialTiming.bpm) : 120,
+      offsetMs: initialTiming ? Math.round(Number(initialTiming.offsetMs) || 0) : 0
+    };
     const undoStack = [];
     const redoStack = [];
-    function snapshot() { return notes.map(n => Object.assign({}, n)); }
-    function commit(next) {
-      undoStack.push(snapshot());
+    function snapshot() {
+      return { notes: notes.map(n => Object.assign({}, n)), timing: Object.assign({}, timing) };
+    }
+    function restore(snap) {
+      // Tolerate legacy plain-array snapshots.
+      if (Array.isArray(snap)) { notes = snap; return; }
+      notes = snap.notes;
+      if (snap.timing) timing = Object.assign({}, snap.timing);
+    }
+    function pushUndo(snap) {
+      undoStack.push(snap || snapshot());
       if (undoStack.length > 200) undoStack.shift();
       redoStack.length = 0;
+    }
+    function commit(next) {
+      pushUndo();
       notes = logic.sortNotes(next);
     }
     return {
       get notes() { return notes; },
+      get bpm() { return timing.bpm; },
+      get offsetMs() { return timing.offsetMs; },
+      /* Record current state as an undo point without changing it
+       * (e.g. at the start of an offset drag, or before applying a
+       * typed BPM/offset whose previous values are passed in). */
+      pushHistory(prevTiming) {
+        const snap = snapshot();
+        if (prevTiming) snap.timing = {
+          bpm: Number(prevTiming.bpm) > 0 ? Number(prevTiming.bpm) : timing.bpm,
+          offsetMs: Math.round(Number(prevTiming.offsetMs) || 0)
+        };
+        pushUndo(snap);
+      },
+      /* Live timing change with no history entry (dragging); pair with
+       * pushHistory() at drag start so one undo restores the start. */
+      setTimingLive(next) {
+        if (next && Number(next.bpm) > 0) timing.bpm = Number(next.bpm);
+        if (next && Number.isFinite(Number(next.offsetMs))) {
+          timing.offsetMs = Math.round(Number(next.offsetMs));
+        }
+      },
+      /* Timing change as a single undoable step. Returns false if
+       * nothing actually changed. */
+      setTiming(next) {
+        const bpm = next && Number(next.bpm) > 0 ? Number(next.bpm) : timing.bpm;
+        const offsetMs = next && Number.isFinite(Number(next.offsetMs))
+          ? Math.round(Number(next.offsetMs)) : timing.offsetMs;
+        if (bpm === timing.bpm && offsetMs === timing.offsetMs) return false;
+        pushUndo();
+        timing = { bpm, offsetMs };
+        return true;
+      },
       get canUndo() { return undoStack.length > 0; },
       get canRedo() { return redoStack.length > 0; },
       addNote(note) {
@@ -68,13 +117,13 @@
       undo() {
         if (!undoStack.length) return false;
         redoStack.push(snapshot());
-        notes = undoStack.pop();
+        restore(undoStack.pop());
         return true;
       },
       redo() {
         if (!redoStack.length) return false;
         undoStack.push(snapshot());
-        notes = redoStack.pop();
+        restore(redoStack.pop());
         return true;
       },
       findNote(timeMs, lane, toleranceMs) {

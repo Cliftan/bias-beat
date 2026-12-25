@@ -149,3 +149,27 @@ test('editor ops: add tap/hold, duplicate rejected, move, delete, undo/redo', ()
   assert.equal(ed.notes.length, 1);
   assert.equal(ed.notes[0].lane, 1);
 });
+
+test('editor timing: offset/BPM changes undo and redo with notes', () => {
+  const ed = createEditorState([{ time: 1000, lane: 0 }], { bpm: 120, offsetMs: 100 });
+  assert.equal(ed.offsetMs, 100);
+  assert.equal(ed.setTiming({ offsetMs: 268 }), true);
+  assert.equal(ed.offsetMs, 268);
+  assert.equal(ed.setTiming({ offsetMs: 268 }), false, 'no-op not recorded');
+  ed.addNote({ time: 2000, lane: 1 });
+  ed.undo(); // note
+  assert.equal(ed.notes.length, 1);
+  assert.equal(ed.offsetMs, 268);
+  ed.undo(); // offset
+  assert.equal(ed.offsetMs, 100);
+  ed.redo();
+  assert.equal(ed.offsetMs, 268);
+  // Drag pattern: pushHistory once, live changes, single undo restores.
+  ed.pushHistory();
+  ed.setTimingLive({ offsetMs: 300 });
+  ed.setTimingLive({ offsetMs: 340, bpm: 121 });
+  assert.equal(ed.offsetMs, 340);
+  ed.undo();
+  assert.equal(ed.offsetMs, 268);
+  assert.equal(ed.bpm, 120);
+});

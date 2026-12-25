@@ -13,7 +13,8 @@
     map: null, state: null, tool: 'place',
     viewTimeMs: 0, pxPerMs: 0.22, playing: false,
     audioBuffer: null, peaks: null, raf: 0,
-    drag: null, selectedIndex: -1, autosaveTimer: null
+    drag: null, selectedIndex: -1, autosaveTimer: null,
+    taps: [], formTimingBefore: null
   };
 
   const $ = id => document.getElementById(id);
@@ -49,10 +50,14 @@
   async function open(map) {
     stopPreview();
     E.map = map;
-    E.state = window.BF.editorModel.createEditorState(map.notes);
+    E.state = window.BF.editorModel.createEditorState(map.notes,
+      { bpm: map.bpm, offsetMs: map.offsetMs });
     E.viewTimeMs = 0;
     E.selectedIndex = -1;
+    E.taps = [];
     fillForm();
+    updateFirstBeatInfo();
+    updateTapInfo();
     window.BF.showScreen('editor');
     await loadAudio();
     draw();
@@ -96,6 +101,128 @@
     E.map.accentTheme = $('ed-accent').value;
     E.map.notes = E.state.notes;
     $('ed-heading').textContent = 'Map Editor — ' + E.map.title;
+    if (E.state) E.state.setTimingLive({ bpm: E.map.bpm, offsetMs: E.map.offsetMs });
+    updateFirstBeatInfo();
+  }
+
+  /* ---------- first beat / offset tools ---------- */
+  function updateFirstBeatInfo() {
+    const el = $('ed-firstbeat-info');
+    if (!el || !E.map) return;
+    const beatMs = Math.round(60000 / E.map.bpm);
+    const phase = logic.normalizeChartOffset(E.map.offsetMs, E.map.bpm);
+    el.textContent = 'First beat at ' + phase + ' ms into the song' +
+      ' (one beat = ' + beatMs + ' ms at ' + E.map.bpm + ' BPM' +
+      (E.map.offsetMs !== phase ? ', raw offset ' + E.map.offsetMs + ' ms' : '') + ').';
+  }
+  function syncTimingToMap() {
+    E.map.bpm = E.state.bpm;
+    E.map.offsetMs = E.state.offsetMs;
+    $('ed-bpm').value = E.map.bpm;
+    $('ed-offset').value = E.map.offsetMs;
+    updateFirstBeatInfo();
+  }
+  function restartPreviewForGrid() {
+    // Metronome clicks are scheduled from offset/BPM at preview start,
+    // so restart at the same position to hear the new grid alignment.
+    if (E.playing) { stopPreview(true); startPreview(); }
+  }
+  /* One undoable timing change. Notes never move — only the grid. */
+  function applyTiming(next, message) {
+    if (!E.state.setTiming(next)) {
+      if (message) window.BF.toast(message + ' (already there)');
+      return false;
+    }
+    syncTimingToMap();
+    draw(); updateStats(); scheduleAutosave();
+    restartPreviewForGrid();
+    if (message) window.BF.toast(message + ' — Ctrl+Z to undo.');
+    return true;
+  }
+  function nudgeOffset(deltaMs) {
+    readForm();
+    applyTiming({ offsetMs: E.map.offsetMs + deltaMs },
+      'First beat ' + (deltaMs > 0 ? '+' : '') + deltaMs + ' ms → ' +
+      logic.normalizeChartOffset(E.map.offsetMs + deltaMs, E.map.bpm) + ' ms');
+  }
+  function setFirstBeatHere() {
+    readForm();
+    const at = Math.round(E.playing ? window.BF.audio.audiblePositionMs() : E.viewTimeMs);
+    applyTiming({ offsetMs: at },
+      'First beat set at playhead ' + logic.formatTime(at) +
+      ' (' + logic.normalizeChartOffset(at, E.map.bpm) + ' ms phase)');
+  }
+  function autoDetectOffset() {
+    readForm();
+    if (!E.audioBuffer) {
+      window.BF.toast('Attach the song file first — auto-detect listens to the audio.');
+      return;
+    }
+    const buf = E.audioBuffer;
+    const mono = new Float32Array(buf.length);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const data = buf.getChannelData(ch);
+      for (let i = 0; i < buf.length; i++) mono[i] += data[i] / buf.numberOfChannels;
+    }
+    const result = logic.detectBeatPhase(mono, buf.sampleRate, E.map.bpm);
+    if (!result) {
+      window.BF.toast('Auto-detect could not find a clear beat grid — try Tap along.');
+      return;
+    }
+    applyTiming({ offsetMs: result.offsetMs },
+      'Auto-detect: first beat at ' + result.offsetMs + ' ms' +
+      (result.confidence >= 2 ? ' (clear grid)' : ' (weak grid — check with metronome)'));
+  }
+  function updateTapInfo() {
+    const info = $('ed-tap-info');
+    if (!info) return;
+    const applyBtn = $('ed-tap-apply'), clearBtn = $('ed-tap-clear');
+    if (!E.taps.length) {
+      info.textContent = 'Or drag the gold bar line / waveform up-down to shift the grid. ' +
+        'Notes stay put — only the beat grid moves. Turn on Metronome + Preview to hear ' +
+        'alignment while you adjust. Ctrl+Z undoes.';
+      if (applyBtn) applyBtn.disabled = true;
+      if (clearBtn) clearBtn.disabled = true;
+      return;
+    }
+    if (clearBtn) clearBtn.disabled = false;
+    const est = E.map && logic.offsetFromTaps(E.taps, E.map.bpm);
+    if (!est) {
+      info.textContent = 'Tap along: ' + E.taps.length + ' tap' + (E.taps.length === 1 ? '' : 's') +
+        ' — keep tapping on each beat (need at least 4).';
+      if (applyBtn) applyBtn.disabled = true;
+      return;
+    }
+    info.textContent = 'Tap along: ' + est.taps + ' taps → first beat ' + est.offsetMs + ' ms' +
+      (est.consistent && est.bpm ? ', BPM ≈ ' + est.bpm : '') +
+      ' (±' + est.spreadMs + ' ms). Apply when ready, or keep tapping.';
+    if (applyBtn) applyBtn.disabled = false;
+  }
+  function tapBeat() {
+    if (!E.map) return;
+    if (!E.playing) {
+      startPreview();
+      window.BF.toast('Tap along: tap 👆 (or press T) on each beat, at least 4 times.');
+      return;
+    }
+    E.taps.push(Math.round(window.BF.audio.audiblePositionMs()));
+    if (E.taps.length > 32) E.taps.shift();
+    updateTapInfo();
+  }
+  function applyTaps() {
+    readForm();
+    const est = logic.offsetFromTaps(E.taps, E.map.bpm);
+    if (!est) return;
+    const next = { offsetMs: est.offsetMs };
+    let msg = 'Tap along: first beat at ' + est.offsetMs + ' ms';
+    if (est.consistent && est.bpm && Math.abs(est.bpm - E.map.bpm) > 0.05) {
+      next.bpm = est.bpm;
+      msg += ', BPM set to ' + est.bpm;
+    }
+    if (applyTiming(next, msg)) {
+      E.taps = [];
+      updateTapInfo();
+    }
   }
 
   async function loadAudio() {
@@ -277,6 +404,14 @@
       if (isBar) {
         ctx.fillStyle = 'rgba(255,209,102,0.85)';
         ctx.fillText('bar ' + (s / (divisor * 4) + 1), g.fieldX - 10, y + 4);
+        // Draggable first-beat handle on every bar line (left gutter):
+        // drag up/down to shift the whole grid, notes stay put.
+        ctx.save();
+        ctx.translate(g.fieldX - 84, y);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = E.drag && E.drag.kind === 'offset' ? '#ffe29a' : '#ffd166';
+        ctx.fillRect(-6, -6, 12, 12);
+        ctx.restore();
       }
     }
 
@@ -406,6 +541,21 @@
     const { x, y } = pointerPos(e);
     const lane = xToLane(x);
     const time = snap(yToTime(y));
+    // First-beat drag: gold handle gutter, waveform strip, or Alt+drag
+    // anywhere. Dragging moves the beat grid; notes keep absolute times.
+    const g = geometry();
+    const waveX = g.fieldX + g.fieldW + 18;
+    const onHandle = x >= g.fieldX - 104 && x < g.fieldX - 64;
+    const onWaveform = x >= waveX && x <= waveX + 64;
+    if (e.button === 0 && (onHandle || onWaveform || e.altKey)) {
+      readForm();
+      E.drag = {
+        kind: 'offset', startY: y, startOffset: E.map.offsetMs,
+        startViewTime: E.viewTimeMs, moved: false, historyPushed: false
+      };
+      canvas().style.cursor = 'ns-resize';
+      return;
+    }
     if (lane === -1) { seek(Math.max(0, yToTime(y))); return; }
     const tolerance = Math.max(60, 14 / E.pxPerMs);
     const hitIndex = E.state.findNote(yToTime(y), lane, tolerance);
@@ -429,7 +579,20 @@
   function onPointerMove(e) {
     if (!E.drag || !E.map) return;
     const { x, y } = pointerPos(e);
-    if (E.drag.kind === 'place') {
+    if (E.drag.kind === 'offset') {
+      // Dragging down moves bar lines later in the song (offset grows).
+      const deltaMs = Math.round((y - E.drag.startY) / E.pxPerMs);
+      if (deltaMs !== 0 && !E.drag.historyPushed) {
+        E.state.pushHistory({ bpm: E.map.bpm, offsetMs: E.drag.startOffset });
+        E.drag.historyPushed = true;
+      }
+      E.drag.moved = deltaMs !== 0;
+      E.map.offsetMs = E.drag.startOffset + deltaMs;
+      E.state.setTimingLive({ offsetMs: E.map.offsetMs });
+      $('ed-offset').value = E.map.offsetMs;
+      updateFirstBeatInfo();
+      draw();
+    } else if (E.drag.kind === 'place') {
       E.drag.currentTime = snap(yToTime(y));
       draw();
     } else if (E.drag.kind === 'move') {
@@ -452,7 +615,19 @@
     if (!E.drag || !E.map) return;
     const drag = E.drag;
     E.drag = null;
-    if (drag.kind === 'place') {
+    canvas().style.cursor = '';
+    if (drag.kind === 'offset') {
+      if (drag.moved) {
+        updateStats(); scheduleAutosave(); restartPreviewForGrid();
+        window.BF.toast('First beat at ' +
+          logic.normalizeChartOffset(E.map.offsetMs, E.map.bpm) +
+          ' ms — Ctrl+Z to undo.');
+      } else {
+        // Plain click on waveform/gutter still seeks, as before.
+        seek(Math.max(0, yToTime(pointerPos(e).y)));
+      }
+      draw();
+    } else if (drag.kind === 'place') {
       const note = { time: drag.startTime, lane: drag.lane };
       if (drag.currentTime > drag.startTime + 40) note.endTime = drag.currentTime;
       if (E.state.addNote(note)) afterEdit();
@@ -488,8 +663,16 @@
     });
     $('ed-zoom').oninput = e => { E.pxPerMs = Number(e.target.value); draw(); };
     $('ed-snap').onchange = draw;
-    $('ed-undo').onclick = () => { if (E.state.undo()) { E.selectedIndex = -1; afterEdit(); } };
-    $('ed-redo').onclick = () => { if (E.state.redo()) { E.selectedIndex = -1; afterEdit(); } };
+    $('ed-undo').onclick = () => { if (E.state.undo()) { E.selectedIndex = -1; syncTimingToMap(); afterEdit(); restartPreviewForGrid(); } };
+    $('ed-redo').onclick = () => { if (E.state.redo()) { E.selectedIndex = -1; syncTimingToMap(); afterEdit(); restartPreviewForGrid(); } };
+    document.querySelectorAll('[data-nudge]').forEach(btn => {
+      btn.onclick = () => nudgeOffset(Number(btn.dataset.nudge));
+    });
+    $('ed-set-firstbeat').onclick = setFirstBeatHere;
+    $('ed-autodetect').onclick = autoDetectOffset;
+    $('ed-tap').onclick = tapBeat;
+    $('ed-tap-apply').onclick = applyTaps;
+    $('ed-tap-clear').onclick = () => { E.taps = []; updateTapInfo(); };
     $('ed-play').onclick = () => { if (E.playing) stopPreview(true); else startPreview(); draw(); };
     $('ed-stop').onclick = () => { stopPreview(false); seek(0); };
     $('ed-metronome').onchange = () => { if (E.playing) { stopPreview(true); startPreview(); } };
@@ -498,6 +681,20 @@
     const formIds = ['ed-title', 'ed-artist', 'ed-creator', 'ed-diffname', 'ed-genre',
       'ed-bpm', 'ed-offset', 'ed-tags', 'ed-accent'];
     for (const id of formIds) {
+      if (id === 'ed-bpm' || id === 'ed-offset') {
+        $(id).addEventListener('focus', () => {
+          E.formTimingBefore = { bpm: E.map.bpm, offsetMs: E.map.offsetMs };
+        });
+        $(id).addEventListener('change', () => {
+          readForm();
+          const prev = E.formTimingBefore;
+          E.formTimingBefore = null;
+          if (prev && (prev.bpm !== E.map.bpm || prev.offsetMs !== E.map.offsetMs)) {
+            E.state.pushHistory(prev);
+            updateStats(); restartPreviewForGrid();
+          }
+        });
+      }
       $(id).addEventListener('input', () => { readForm(); draw(); scheduleAutosave(); });
       // Select-all on focus so numbers are easy to retype.
       $(id).addEventListener('focus', e => e.target.select && e.target.select());
@@ -628,10 +825,18 @@
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.code === 'Space') { e.preventDefault(); if (E.playing) stopPreview(true); else startPreview(); }
-      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); if (E.state.undo()) afterEdit(); }
-      else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ'))) {
-        e.preventDefault(); if (E.state.redo()) afterEdit();
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey) {
+        e.preventDefault();
+        if (E.state.undo()) { syncTimingToMap(); afterEdit(); restartPreviewForGrid(); }
       }
+      else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ'))) {
+        e.preventDefault();
+        if (E.state.redo()) { syncTimingToMap(); afterEdit(); restartPreviewForGrid(); }
+      }
+      else if (e.code === 'KeyB') setFirstBeatHere();
+      else if (e.code === 'KeyT') tapBeat();
+      else if (e.code === 'Comma') nudgeOffset(e.shiftKey ? -10 : -1);
+      else if (e.code === 'Period') nudgeOffset(e.shiftKey ? 10 : 1);
       else if (e.code === 'Delete' || e.code === 'Backspace') {
         if (E.selectedIndex >= 0 && E.state.removeNoteAt(E.selectedIndex)) { E.selectedIndex = -1; afterEdit(); }
       }
@@ -650,6 +855,12 @@
     stopPreview: () => stopPreview(false),
     onReturnFromTestPlay: () => { draw(); updateStats(); },
     currentMap: () => E.map,
-    frameStats: () => previewLoop.stats()
+    frameStats: () => previewLoop.stats(),
+    _test: {
+      state: () => E.state, seek, nudgeOffset, setFirstBeatHere,
+      autoDetectOffset, tapBeat, applyTaps,
+      setTaps: taps => { E.taps = taps.slice(); updateTapInfo(); },
+      setViewTime: ms => { E.viewTimeMs = ms; draw(); }
+    }
   };
 })();

@@ -309,3 +309,39 @@ test('fps cap: merge validation, restart boundary, effective cap', () => {
   assert.equal(logic.fpsCapLabel('display'), 'Display (vsync)');
   assert.equal(logic.fpsCapLabel('240'), '240 FPS');
 });
+
+test('offsetFromTaps: phase, BPM estimate, wrap-around, too few taps', () => {
+  // 120 BPM (500ms beats), first beat at 268ms, slight human jitter.
+  const taps = [268, 770, 1265, 1771, 2266, 2769];
+  const r = logic.offsetFromTaps(taps, 120);
+  assert.ok(Math.abs(r.offsetMs - 268) <= 4, 'phase ' + r.offsetMs);
+  assert.equal(r.consistent, true);
+  assert.ok(Math.abs(r.bpm - 120) < 1, 'bpm ' + r.bpm);
+  // Phase near 0: taps straddle the wrap, must not average to ~250.
+  const wrap = logic.offsetFromTaps([495, 1002, 1498, 2001, 2497], 120);
+  assert.ok(wrap.offsetMs <= 8 || wrap.offsetMs >= 492, 'wrap phase ' + wrap.offsetMs);
+  assert.equal(logic.offsetFromTaps([0, 500, 1000], 120), null);
+  // Inconsistent intervals: phase still returned, no BPM claim.
+  const messy = logic.offsetFromTaps([100, 700, 1150, 1900, 2300], 120);
+  assert.equal(messy.consistent, false);
+  assert.equal(messy.bpm, null);
+});
+
+test('detectBeatPhase: finds grid phase of a click track', () => {
+  const sr = 44100, bpm = 100, beatMs = 600, phase = 268;
+  const dur = 30, samples = new Float32Array(sr * dur);
+  for (let t = phase; t < dur * 1000; t += beatMs) {
+    const start = Math.round(t / 1000 * sr);
+    const bar = Math.round((t - phase) / beatMs) % 4 === 0;
+    for (let i = 0; i < sr * 0.03 && start + i < samples.length; i++) {
+      samples[start + i] += (bar ? 0.9 : 0.6) * Math.sin(i / sr * 2 * Math.PI * 180) *
+        Math.exp(-i / (sr * 0.008));
+    }
+  }
+  const r = logic.detectBeatPhase(samples, sr, bpm);
+  assert.ok(r, 'result');
+  assert.ok(Math.abs(r.offsetMs - phase) <= 15, 'phase ' + r.offsetMs + ' vs ' + phase);
+  assert.ok(r.confidence > 1.3, 'confidence ' + r.confidence);
+  assert.equal(logic.detectBeatPhase(new Float32Array(sr), sr, bpm), null, 'too short');
+  assert.equal(logic.detectBeatPhase(new Float32Array(sr * 10), sr, bpm), null, 'silence');
+});

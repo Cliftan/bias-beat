@@ -378,3 +378,7 @@ input[type="color"] { width: 46px; height: 34px; padding: 2px; border: 1px solid
   background: repeating-conic-gradient(rgba(255,255,255,.14) 0% 25%, transparent 0% 50%) 0 0/12px 12px;
   border-radius: 6px; }
 .skin-image-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* First-beat / offset tools (editor) */
+.nudge-row .btn { flex: 1; padding-left: 4px; padding-right: 4px; }
+#ed-firstbeat-info { color: var(--gold, #ffd166); font-weight: 600; }

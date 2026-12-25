@@ -2186,7 +2186,6 @@
     };
   }
 
-  /* ---------- help ---------- */
   /* ---------- init ---------- */
   async function init() {
     document.title = config.APP_NAME;
