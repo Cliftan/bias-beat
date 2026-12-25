@@ -123,6 +123,23 @@ test('difficulty rating increases with density', () => {
   assert.ok(logic.difficulty(dense).rating > logic.difficulty(sparse).rating);
 });
 
+test('standardized difficulty formula fixture (must match library _rating)', () => {
+  // Same fixture + expected value as bias-beat-library test_rating_fixture.
+  const notes = [];
+  for (let i = 0; i < 200; i++) {
+    const n = { time: 1000 + i * 250, lane: i % 4 };
+    if (i % 5 === 0) n.endTime = n.time + 400;
+    notes.push(n);
+    if (i % 10 === 0) notes.push({ time: 1000 + i * 250, lane: (i + 1) % 4 });
+  }
+  // durationMs must NOT affect rating (span is first-to-last note).
+  assert.equal(logic.difficulty({ notes, durationMs: 999999 }).rating, 5.01);
+  assert.equal(logic.difficulty({ notes, durationMs: 1000 }).rating, 5.01);
+  const sparse = [];
+  for (let i = 0; i < 60; i++) sparse.push({ time: i * 1000, lane: i % 4 });
+  assert.equal(logic.difficulty({ notes: sparse }).rating, 1.12);
+});
+
 
 test('settings v1.2: defaults preserve v1.1 behaviour', () => {
   const s = logic.mergeSettings(null);

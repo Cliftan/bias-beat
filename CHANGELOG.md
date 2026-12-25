@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.8 — 2026-12-24
+
+- **Standardized difficulty ratings.** One shared formula in the game
+  and the beatmap library (average + peak density, chords, holds,
+  fast streams, jacks), so a chart shows the same star rating in
+  both. Sparse vocal-flow charts no longer rate below their tier.
+
 ## v1.4.3 — 2026-12-24
 
 - **Settings always save before the game closes.** Every setting —

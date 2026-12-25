@@ -100,24 +100,49 @@
     return errors;
   }
 
-  /* Difficulty estimate: notes/sec weighted by chords and holds.
-   * Returns {rating (0-10ish), label index into config labels}. */
+  /* Difficulty estimate — STANDARDIZED formula, identical in the game
+   * (here) and the beatmap library (parsing.py _rating). Keep in sync;
+   * fixture tests on both sides assert the same outputs.
+   *   rating = 0.90*avgNPS + 0.20*peak10sNPS + 1.00*chordRatio
+   *          + 0.30*holdRatio + 0.60*fastRatio + 1.50*jackRatio
+   * Span is first-to-last note (not song duration) on both sides.
+   * Peak density + fast-stream share keep sparse vocal-flow charts
+   * (few chords/holds, complex singles) from rating below their tier,
+   * which the old avg-NPS-only formula did. Calibrated 2026-12-24
+   * across Clifton's 24 sets: Debut ~3.0-3.9, Spotlight ~5.0-5.9,
+   * Comeback ~6.8-8.0, Encore 7K ~8.0. */
   function difficulty(map) {
-    const notes = map.notes || [];
+    const notes = [...(map.notes || [])].sort((a, b) => a.time - b.time);
     if (!notes.length) return { rating: 0, nps: 0 };
-    const spanMs = Math.max(1000, (map.durationMs || notes[notes.length - 1].time) - notes[0].time);
+    const spanMs = Math.max(1000, notes[notes.length - 1].time - notes[0].time);
     const nps = notes.length / (spanMs / 1000);
+    let peak = 0, j = 0;
+    for (let i = 0; i < notes.length; i++) {
+      while (notes[i].time - notes[j].time >= 10000) j++;
+      if (i - j + 1 > peak) peak = i - j + 1;
+    }
+    const peakNps = peak / 10;
     const times = new Map();
-    let holds = 0;
+    let holds = 0, jacks = 0;
+    const lastInLane = {};
     for (const n of notes) {
       times.set(n.time, (times.get(n.time) || 0) + 1);
       if (n.endTime != null) holds++;
+      if (lastInLane[n.lane] != null && n.time - lastInLane[n.lane] < 200) jacks++;
+      lastInLane[n.lane] = n.time;
     }
     let chordNotes = 0;
     for (const c of times.values()) if (c > 1) chordNotes += c - 1;
+    const hitTimes = [...times.keys()].sort((a, b) => a - b);
+    let fast = 0;
+    for (let i = 1; i < hitTimes.length; i++) if (hitTimes[i] - hitTimes[i - 1] <= 160) fast++;
     const chordRatio = chordNotes / notes.length;
     const holdRatio = holds / notes.length;
-    const rating = clamp(nps * 1.15 + chordRatio * 2.2 + holdRatio * 0.8, 0, 12);
+    const fastRatio = fast / Math.max(1, hitTimes.length - 1);
+    const jackRatio = jacks / notes.length;
+    const rating = clamp(
+      nps * 0.90 + peakNps * 0.20 + chordRatio * 1.00 +
+      holdRatio * 0.30 + fastRatio * 0.60 + jackRatio * 1.50, 0, 12);
     return { rating: Math.round(rating * 100) / 100, nps: Math.round(nps * 100) / 100, chordRatio, holdRatio };
   }
 

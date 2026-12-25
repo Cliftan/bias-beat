@@ -723,7 +723,10 @@ function runSmoke(window) {
           m.title = 'Smoke Set Song'; m.artist = 'Smoke Artist'; m.creator = 'Smoke Mapper';
           m.difficultyName = diffName; m.durationMs = 180000; m.bpm = 120;
           m.sections = [{ time: 0, label: 'Intro' }, { time: 60000, label: 'Chorus' }];
-          m.notes = Array.from({ length: n }, (_, i) => ({ time: 1000 + i * 500, lane: i % 4 }));
+          // Comeback denser per second so its standardized rating sorts
+          // above Debut (equal spacing would rate both the same).
+          m.notes = Array.from({ length: n }, (_, i) => ({
+            time: 1000 + i * (diffName === 'Comeback' ? 250 : 500), lane: i % 4 }));
           window.BF.state.customMaps.push(m);
         }
         window.BF.state.selectedId = 'smoke-set-debut';
