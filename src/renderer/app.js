@@ -24,6 +24,7 @@
     previewStats: { decodes: 0, cacheHits: 0, preloads: 0,
       lastLatencyMs: null, lastDecodeMs: null, lastSource: null },
     skinPreviewKeys: 4,
+    appliedFpsCap: 'display', // cap main.js launched Chromium with
     bgCache: {}
   };
   window.BF.state = state;
@@ -1224,7 +1225,9 @@
     set('set-note-size', s.noteSize);
     set('set-lane-width', s.laneWidthScale);
     set('set-ui-scale', s.uiScale);
+    set('set-fps-cap', s.fpsCap);
     check('set-fps', s.showFps);
+    updateFpsCapUi();
     check('set-fullscreen', s.fullscreen);
     check('set-reduce-motion', s.reduceMotion);
     set('set-master-vol', s.masterVolume);
@@ -1244,6 +1247,22 @@
     renderSettingsLabels();
     applySettingsGlobal();
   }
+  /* FPS cap: crossing display<->uncapped needs a relaunch (Chromium
+   * switches are read at startup); uncapped-to-uncapped is live. */
+  function updateFpsCapUi() {
+    const row = $('fps-cap-restart-row');
+    if (!row) return;
+    const selected = state.settings.fpsCap;
+    const applied = state.appliedFpsCap;
+    const needs = !!window.biasBeatAPI && logic.fpsCapNeedsRestart(selected, applied);
+    row.hidden = !needs;
+    if (needs) {
+      $('fps-cap-restart-note').textContent =
+        'Currently running at ' + logic.fpsCapLabel(applied) +
+        '; ' + logic.fpsCapLabel(selected) + ' applies after restart.';
+    }
+  }
+  window.BF.updateFpsCapUi = updateFpsCapUi;
   function renderSettingsLabels() {
     const s = state.settings;
     const text = (id, v) => { const el = $(id); if (el) el.textContent = v; };
@@ -1863,7 +1882,7 @@
     }
     if (s.showFps) {
       ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
-      ctx.font = '600 11px Consolas, monospace'; ctx.fillText('60 FPS', W - 12, 18);
+      ctx.font = '600 11px Consolas, monospace'; ctx.fillText('FPS cap: ' + logic.fpsCapLabel(s.fpsCap).replace(' (vsync)', ''), W - 12, 18);
     }
   }
   window.BF.drawSettingsPreview = drawSettingsPreview;
@@ -2043,6 +2062,21 @@
     range('set-note-size', 'noteSize');
     range('set-lane-width', 'laneWidthScale');
     range('set-ui-scale', 'uiScale');
+    $('set-fps-cap').onchange = e => {
+      s().fpsCap = e.target.value;
+      changed();
+      updateFpsCapUi();
+      if (logic.fpsCapNeedsRestart(s().fpsCap, state.appliedFpsCap)) {
+        toast('FPS cap saved — restart Bias Beat to apply ' +
+          logic.fpsCapLabel(s().fpsCap) + '.');
+      }
+    };
+    $('btn-fps-restart').onclick = async () => {
+      await flushSave();
+      if (window.biasBeatAPI && window.biasBeatAPI.relaunchApp) {
+        await window.biasBeatAPI.relaunchApp();
+      }
+    };
     check('set-fps', 'showFps');
     check('set-reduce-motion', 'reduceMotion');
     $('set-fullscreen').onchange = async e => {
@@ -2191,6 +2225,12 @@
       }
     } catch (e) { /* first run */ }
 
+    if (window.biasBeatAPI && window.biasBeatAPI.appInfo) {
+      try {
+        const info = await window.biasBeatAPI.appInfo();
+        if (info && info.appliedFpsCap) state.appliedFpsCap = info.appliedFpsCap;
+      } catch (e) { /* display default */ }
+    }
     window.BF.editor.init();
     bindSettings();
     renderSettings();

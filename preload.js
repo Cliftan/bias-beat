@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('biasBeatAPI', {
   exportSkin: (fileName, content) => ipcRenderer.invoke('skin:export', fileName, content),
   importSkin: () => ipcRenderer.invoke('skin:import'),
   appInfo: () => ipcRenderer.invoke('app:info'),
+  relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
   // v1.1: OS-opened files + auto-update status. Main reads the files;
   // the renderer only receives names/contents, never filesystem paths.
   rendererReady: () => ipcRenderer.invoke('renderer:ready'),

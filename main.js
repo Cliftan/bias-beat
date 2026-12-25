@@ -44,6 +44,30 @@ function getDataStore() {
   return dataStore;
 }
 
+/* FPS cap (v1.4.5): rAF is vsync-capped unless Chromium launches
+ * without the frame-rate limit / GPU vsync. The persisted setting
+ * must be read synchronously here, before app ready; changing it
+ * across the display<->uncapped boundary needs a relaunch (the
+ * renderer prompts). Software pacing in frameLoop.js enforces the
+ * exact cap; judgement stays on the audio clock either way. */
+const FPS_CAP_OPTIONS = ['display', '120', '240', '360', 'unlimited'];
+function readPersistedFpsCap() {
+  for (const file of [dataFile(), dataFile() + '.bak']) {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const cap = data && data.settings && String(data.settings.fpsCap);
+      if (FPS_CAP_OPTIONS.includes(cap)) return cap;
+    } catch { /* missing/corrupt: try backup, then default */ }
+  }
+  return 'display';
+}
+const appliedFpsCap = FPS_CAP_OPTIONS.includes(process.env.BIASBEAT_FPS_CAP)
+  ? process.env.BIASBEAT_FPS_CAP : readPersistedFpsCap();
+if (appliedFpsCap !== 'display') {
+  app.commandLine.appendSwitch('disable-frame-rate-limit');
+  app.commandLine.appendSwitch('disable-gpu-vsync');
+}
+
 function sanitizeFileName(name) {
   const base = path.basename(String(name || 'file')).replace(/[^\w.\- ]+/g, '_').slice(0, 120);
   return base || 'file';
@@ -249,10 +273,92 @@ function createWindow() {
     win.webContents.send('app:flush-save');
   });
   win.on('closed', () => { win = null; rendererReady = false; });
-  if (process.env.BIASBEAT_SMOKE_PERSIST) runPersistSmoke(win);
+  if (process.env.BIASBEAT_SMOKE_FPS) runFpsSmoke(win);
+  else if (process.env.BIASBEAT_SMOKE_PERSIST) runPersistSmoke(win);
   else if (process.env.BIASBEAT_SMOKE) runSmoke(win);
 }
 
+
+
+/* FPS smoke (dev only): BIASBEAT_SMOKE=1 BIASBEAT_SMOKE_FPS=1
+ * BIASBEAT_FPS_CAP=360 BIASBEAT_USER_DATA=<seeded profile>
+ * Starts Tutorial 1 and measures real frame intervals at the launch
+ * cap, then live-switches caps (uncapped-to-uncapped is software
+ * paced) and paused (must drop to display rate). Prints JSON. */
+function runFpsSmoke(window) {
+  const errors = [];
+  window.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 3) errors.push(message);
+  });
+  window.webContents.once('did-finish-load', async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    try {
+      await wait(1500);
+      const measure = async (label, setup, ms) => {
+        await window.webContents.executeJavaScript(setup);
+        const before = await window.webContents.executeJavaScript(
+          'window.BF.game.frameStats().frames');
+        const t0 = Date.now();
+        await wait(ms);
+        const stats = await window.webContents.executeJavaScript(
+          '({stats: window.BF.game.frameStats(), fpsValue: window.BF.game.fpsValue(), ' +
+          'applied: window.BF.state.appliedFpsCap, selected: window.BF.state.settings.fpsCap})');
+        const secs = (Date.now() - t0) / 1000;
+        return { label, fps: Math.round((stats.stats.frames - before) / secs),
+          avgIntervalMs: stats.stats.avgIntervalMs, fpsCounter: stats.fpsValue,
+          applied: stats.applied, selected: stats.selected };
+      };
+      // Pacing proof independent of canvas draw cost: trivial frame
+      // callback paced at each cap (switches applied at launch).
+      const loopResults = await window.webContents.executeJavaScript(`(async () => {
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        const out = [];
+        for (const cap of ['120', '240', '360', 'unlimited', 'display']) {
+          let frames = 0;
+          const cv = document.createElement('canvas');
+          cv.width = 64; cv.height = 64;
+          cv.style.cssText = 'position:fixed;left:0;top:0;z-index:99';
+          document.body.appendChild(cv);
+          const cx = cv.getContext('2d');
+          const loop = window.BF.frameLoop.createLoop({
+            // Dirty a tiny canvas each frame: with nothing to present
+            // Chromium throttles rAF to vsync even when uncapped.
+            onFrame: () => { frames++; cx.fillStyle = frames % 2 ? '#f0f' : '#0ff';
+              cx.fillRect(0, 0, 64, 64); },
+            getCap: () => cap });
+          loop.start();
+          await sleep(2000);
+          loop.stop();
+          cv.remove();
+          out.push({ cap, fps: Math.round(frames / 2),
+            avgIntervalMs: loop.stats().avgIntervalMs });
+        }
+        return out;
+      })()`);
+      await window.webContents.executeJavaScript(`(() => {
+        const map = window.BF.state.maps.find(m => m.id === 'tutorial-1');
+        window.BF.state.settings.showFps = true;
+        window.BF.game.start(map, {});
+      })()`);
+      await wait(800);
+      const results = [];
+      results.push(await measure('launch-cap', 'void 0', 2500));
+      results.push(await measure('live-120',
+        "window.BF.state.settings.fpsCap = '120'", 2000));
+      results.push(await measure('live-360',
+        "window.BF.state.settings.fpsCap = '360'", 2000));
+      results.push(await measure('live-unlimited',
+        "window.BF.state.settings.fpsCap = 'unlimited'", 2000));
+      results.push(await measure('paused',
+        'window.BF.game.pause()', 2000));
+      console.log('FPS-SMOKE ' + JSON.stringify({ loopResults, results, errors }));
+      app.exit(errors.length ? 1 : 0);
+    } catch (err) {
+      console.error('FPS-SMOKE FAIL ' + (err && err.stack || err));
+      app.exit(1);
+    }
+  });
+}
 
 /* Persistence smoke (dev only): BIASBEAT_SMOKE=persist
  * BIASBEAT_SMOKE_PERSIST=write-close|write-kill|read
@@ -546,6 +652,24 @@ function runSmoke(window) {
           !document.querySelector('#topbar #set-fullscreen');
         out.settingsFullscreenToggle = !!document.querySelector(
           '.settings-panel[data-panel="graphics"] #set-fullscreen');
+        // FPS cap UI (v1.4.5): select exists in Graphics, choosing an
+        // uncapped value from a display launch shows restart prompt.
+        const fpsCapSel = document.querySelector(
+          '.settings-panel[data-panel="graphics"] #set-fps-cap');
+        out.fpsCapUi = !!fpsCapSel && fpsCapSel.options.length === 5 &&
+          window.BF.state.appliedFpsCap === 'display';
+        if (fpsCapSel) {
+          fpsCapSel.value = '240';
+          fpsCapSel.dispatchEvent(new Event('change', { bubbles: true }));
+          await sleep(150);
+          out.fpsCapRestartPrompt = !document.querySelector('#fps-cap-restart-row').hidden &&
+            window.BF.state.settings.fpsCap === '240';
+          fpsCapSel.value = 'display';
+          fpsCapSel.dispatchEvent(new Event('change', { bubbles: true }));
+          await sleep(150);
+          out.fpsCapPromptClears = document.querySelector('#fps-cap-restart-row').hidden &&
+            window.BF.state.settings.fpsCap === 'display';
+        }
         const tabPanels = [];
         for (const tab of document.querySelectorAll('.settings-tab')) {
           tab.click();
@@ -919,7 +1043,8 @@ function runSmoke(window) {
         checks.skinImageImported && checks.skinSaved && checks.skinPersisted &&
         checks.skinReset && checks.skinExportImport && checks.countInSchedule &&
         checks.countInScheduled && checks.countInGameplaySkin &&
-        checks.countInRestartReplays && checks.countInOff;
+        checks.countInRestartReplays && checks.countInOff &&
+        checks.fpsCapUi && checks.fpsCapRestartPrompt && checks.fpsCapPromptClears;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {
@@ -1080,8 +1205,16 @@ ipcMain.handle('skin:import', async () => {
 });
 ipcMain.handle('app:info', () => ({
   name: config.APP_NAME, userData: dataDir(), version: app.getVersion(),
-  packaged: app.isPackaged, updateState
+  packaged: app.isPackaged, updateState, appliedFpsCap
 }));
+/* Relaunch so a changed FPS cap's Chromium switches take effect.
+ * Renderer flushes its save first; drain the write queue here too. */
+ipcMain.handle('app:relaunch', async () => {
+  await getDataStore().flush();
+  app.relaunch(app.isPackaged ? undefined : { args: process.argv.slice(1) });
+  app.exit(0);
+  return true;
+});
 
 if (gotSingleInstanceLock) {
   app.whenReady().then(() => {

@@ -169,6 +169,22 @@
           <input type="range" id="set-lane-width" min="0.75" max="1.3" step="0.05"></label>
         <label class="row"><span>UI scale <b id="set-ui-scale-val"></b></span>
           <input type="range" id="set-ui-scale" min="0.85" max="1.25" step="0.05"></label>
+        <label class="row"><span>FPS cap (gameplay)</span>
+          <select id="set-fps-cap">
+            <option value="display">Display (vsync)</option>
+            <option value="120">120 FPS</option>
+            <option value="240">240 FPS</option>
+            <option value="360">360 FPS</option>
+            <option value="unlimited">Unlimited</option>
+          </select></label>
+        <p class="hint" id="fps-cap-hint">Caps above your display's refresh rate render
+           extra frames for smoother note motion and lower input-to-photon delay.
+           Menus don't render extra frames and paused gameplay is paced to 60 FPS. Higher caps use more
+           CPU/GPU and battery, and may show screen tearing.</p>
+        <div class="btn-row" id="fps-cap-restart-row" hidden>
+          <button id="btn-fps-restart" class="btn small primary">↻ Restart Bias Beat to apply FPS cap</button>
+          <span class="hint" id="fps-cap-restart-note"></span>
+        </div>
         <label class="row check"><input type="checkbox" id="set-fps"> FPS counter</label>
         <label class="row check"><input type="checkbox" id="set-fullscreen"> Fullscreen</label>
         <label class="row check"><input type="checkbox" id="set-reduce-motion"> Reduce motion
@@ -549,6 +565,7 @@
 <script src="renderer/storage.js"></script>
 <script src="renderer/audio.js"></script>
 <script src="renderer/skinRender.js"></script>
+<script src="renderer/frameLoop.js"></script>
 <script src="renderer/game.js"></script>
 <script src="renderer/editor.js"></script>
 <script src="renderer/app.js"></script>

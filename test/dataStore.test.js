@@ -80,7 +80,7 @@ test('full settings object survives save -> load -> merge unchanged', async t =>
     showCombo: false, comboSize: 1.4, judgementSize: 0.8,
     countdownMs: 2500, countInBeats: 8, countInVolume: 0.31,
     laneCover: 0.25, effects: 'high', noteSize: 1.3, laneWidthScale: 1.15,
-    showFps: true, fullscreen: true, reduceMotion: true, uiScale: 1.1,
+    showFps: true, fpsCap: '240', fullscreen: true, reduceMotion: true, uiScale: 1.1,
     noFail: true, rate: 1.1, mirror: true, random: true,
     autoCheckUpdates: false, pauseKey: 'KeyP', restartKey: 'KeyR',
     keybinds4: ['KeyA', 'KeyS', 'KeyK', 'KeyL'],

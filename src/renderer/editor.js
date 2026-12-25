@@ -176,6 +176,14 @@
     $('ed-redo').disabled = !E.state.canRedo;
   }
 
+  /* Preview frame pacing (v1.4.5): same FPS cap as gameplay. */
+  const previewLoop = window.BF.frameLoop.createLoop({
+    onFrame: previewFrame,
+    getCap: () => logic.effectiveFpsCap(
+      window.BF.state && window.BF.state.settings.fpsCap,
+      window.BF.state && window.BF.state.appliedFpsCap)
+  });
+
   /* ---------- preview transport ---------- */
   function startPreview() {
     readForm();
@@ -190,21 +198,20 @@
     else window.BF.audio.playProcedural(window.BF.trackFor(E.map), opts);
     E.playing = true;
     $('ed-play').textContent = '⏸ Pause';
-    cancelAnimationFrame(E.raf);
-    E.raf = requestAnimationFrame(previewFrame);
+    previewLoop.stop();
+    previewLoop.start();
   }
   function stopPreview(keepPosition) {
     if (E.playing && keepPosition) E.viewTimeMs = Math.max(0, window.BF.audio.audiblePositionMs());
     window.BF.audio.stop();
     E.playing = false;
-    cancelAnimationFrame(E.raf);
+    previewLoop.stop();
     const btn = $('ed-play');
     if (btn) btn.textContent = '▶ Preview';
     updateTimeLabel();
   }
   function previewFrame() {
     if (!E.playing) return;
-    E.raf = requestAnimationFrame(previewFrame);
     E.viewTimeMs = Math.max(0, window.BF.audio.audiblePositionMs());
     updateTimeLabel();
     draw();
@@ -642,6 +649,7 @@
     init, open, draw,
     stopPreview: () => stopPreview(false),
     onReturnFromTestPlay: () => { draw(); updateStats(); },
-    currentMap: () => E.map
+    currentMap: () => E.map,
+    frameStats: () => previewLoop.stats()
   };
 })();

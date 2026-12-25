@@ -287,3 +287,25 @@ test('volume hotkeys: mapping, reserved binds, clamping', () => {
   assert.equal(logic.stepVolume(0.02, -0.05), 0);
   assert.equal(logic.stepVolume(NaN, 0.05), 0.05);
 });
+
+test('fps cap: merge validation, restart boundary, effective cap', () => {
+  assert.equal(logic.mergeSettings(null).fpsCap, 'display');
+  assert.equal(logic.mergeSettings({ fpsCap: '360' }).fpsCap, '360');
+  assert.equal(logic.mergeSettings({ fpsCap: 240 }).fpsCap, '240');
+  assert.equal(logic.mergeSettings({ fpsCap: 'unlimited' }).fpsCap, 'unlimited');
+  assert.equal(logic.mergeSettings({ fpsCap: '9000' }).fpsCap, 'display');
+  assert.equal(logic.mergeSettings({ fpsCap: 'garbage' }).fpsCap, 'display');
+  // Restart only when crossing display <-> uncapped.
+  assert.equal(logic.fpsCapNeedsRestart('240', 'display'), true);
+  assert.equal(logic.fpsCapNeedsRestart('display', '240'), true);
+  assert.equal(logic.fpsCapNeedsRestart('360', '240'), false);
+  assert.equal(logic.fpsCapNeedsRestart('unlimited', '120'), false);
+  assert.equal(logic.fpsCapNeedsRestart('display', 'display'), false);
+  // Effective pacing cap before any restart.
+  assert.equal(logic.effectiveFpsCap('240', 'display'), 'display');
+  assert.equal(logic.effectiveFpsCap('display', '240'), '240');
+  assert.equal(logic.effectiveFpsCap('360', '240'), '360');
+  assert.equal(logic.effectiveFpsCap('unlimited', 'unlimited'), 'unlimited');
+  assert.equal(logic.fpsCapLabel('display'), 'Display (vsync)');
+  assert.equal(logic.fpsCapLabel('240'), '240 FPS');
+});

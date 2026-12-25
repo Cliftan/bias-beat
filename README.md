@@ -130,7 +130,9 @@ chart and song onto the window together and they pair automatically).
   with a tap-along calibration tool, lane cover, countdown, count-in,
   effects intensity (particles/glow/shake), background dim/blur,
   note/lane sizing,
-  UI scale, FPS counter, fullscreen (also F11), reduce motion,
+  UI scale, FPS cap (Display vsync / 120 / 240 / 360 / Unlimited —
+  above-refresh caps need a restart to apply), FPS counter,
+  fullscreen (also F11), reduce motion,
   master/music/hit-sound/preview volumes, hit-sound styles, mute on
   focus loss, remappable lane + pause/restart keys, settings
   export/import. Settings persist between sessions and across updates

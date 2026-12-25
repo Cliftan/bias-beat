@@ -27,8 +27,22 @@
     keysDown: new Set(), laneFlash: [], raf: 0, particles: [], hitFx: [], shakeUntil: 0,
     countInClicks: [],
     fpsFrames: 0, fpsValue: 0, fpsWindowStart: 0,
-    audioBuffer: null, bgImage: null, startedAt: 0
+    audioBuffer: null, bgImage: null, bgCache: null, fieldCache: null, noteDrawStart: 0, startedAt: 0
   };
+
+  /* Frame pacing (v1.4.5): uncapped caps pace via frameLoop; paused
+   * gameplay drops back to display rate so it never spins a core. */
+  const loop = window.BF.frameLoop.createLoop({
+    onFrame: () => {
+      const t0 = performance.now();
+      frame();
+      const dt = performance.now() - t0;
+      G.drawMsAvg = G.drawMsAvg ? G.drawMsAvg * 0.95 + dt * 0.05 : dt;
+    },
+    getCap: () => (G.paused || G.finished) ? '60' // vsync is off when uncapped; pace paused to 60
+      : logic.effectiveFpsCap(G.settings && G.settings.fpsCap,
+          window.BF.state && window.BF.state.appliedFpsCap)
+  });
 
   function canvas() { return document.getElementById('game-canvas'); }
 
@@ -82,7 +96,7 @@
     G.lastJudgement = null; G.lastErrorMs = null; G.errors = [];
     G.keysDown.clear(); G.particles = []; G.hitFx = []; G.shakeUntil = 0;
     G.laneFlash = new Array(map.keys).fill(0);
-    G.finished = false; G.paused = false;
+    G.finished = false; G.paused = false; G.noteDrawStart = 0; G.bgCache = null; G.fieldCache = null;
 
     window.BF.showScreen('game');
     document.getElementById('pause-overlay').hidden = true;
@@ -124,14 +138,14 @@
     if (G.audioBuffer) window.BF.audio.playBuffer(G.audioBuffer, playOpts);
     else window.BF.audio.playProcedural(window.BF.trackFor(map), playOpts);
     G.running = true;
-    cancelAnimationFrame(G.raf);
-    G.raf = requestAnimationFrame(frame);
+    loop.stop();
+    loop.start();
   }
 
   function stopAudio() { window.BF.audio.stop(); }
   function quit() {
     G.running = false;
-    cancelAnimationFrame(G.raf);
+    loop.stop();
     stopAudio();
     document.getElementById('pause-overlay').hidden = true;
     document.getElementById('fail-overlay').hidden = true;
@@ -145,7 +159,7 @@
   }
   function restart() {
     const map = G.map, returnTo = G.returnTo, testPlay = G.testPlay;
-    G.running = false; cancelAnimationFrame(G.raf); stopAudio();
+    G.running = false; loop.stop(); stopAudio();
     start(map, { returnTo, testPlay });
   }
   async function pause() {
@@ -283,6 +297,9 @@
 
   function update(pos) {
     for (const n of G.notes) {
+      // Notes are time-sorted: nothing beyond the hit window can
+      // miss or tick yet (holding notes started in the past).
+      if (n.time - pos > logic.HIT_WINDOW_MS && n.holdState !== 'holding') break;
       if (!n.judged && pos - n.time > logic.HIT_WINDOW_MS) {
         n.judged = true;
         if (n.endTime != null) n.holdState = 'missed';
@@ -316,7 +333,7 @@
     if (G.finished) return;
     G.finished = true;
     G.running = false;
-    cancelAnimationFrame(G.raf);
+    loop.stop();
     stopAudio();
     const acc = logic.accuracy(G.counts);
     const result = {
@@ -334,10 +351,94 @@
   /* ---------------- rendering ---------------- */
   function frame() {
     if (!G.running) return;
-    G.raf = requestAnimationFrame(frame);
     const pos = effectivePos(0);
     if (!G.paused && !G.finished) update(pos);
     draw(pos);
+  }
+
+  function backgroundLayer(W, H, dpr) {
+    const hue = G.map.hue != null ? G.map.hue : 320;
+    const key = [W, H, dpr, hue, G.settings.bgDim, G.settings.bgBlur,
+      G.bgImage ? G.bgImage.width + 'x' + G.bgImage.height : 'none'].join('|');
+    if (G.bgCache && G.bgCache.key === key && G.bgCache.img === G.bgImage) {
+      return G.bgCache.canvas;
+    }
+    const layer = document.createElement('canvas');
+    layer.width = Math.max(1, Math.round(W * dpr));
+    layer.height = Math.max(1, Math.round(H * dpr));
+    const c = layer.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (G.bgImage) {
+      const scale = Math.max(W / G.bgImage.width, H / G.bgImage.height);
+      const w = G.bgImage.width * scale, h = G.bgImage.height * scale;
+      if (G.settings.bgBlur > 0) c.filter = 'blur(' + G.settings.bgBlur + 'px)';
+      /* Focal point upper-center (50% 35%): group-photo faces survive
+       * the cover crop on non-16:9 windows. */
+      c.drawImage(G.bgImage, (W - w) / 2, (H - h) * 0.35, w, h);
+      c.filter = 'none';
+    } else {
+      const grad = c.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, 'hsl(' + hue + ',65%,18%)');
+      grad.addColorStop(0.6, 'hsl(' + ((hue + 40) % 360) + ',65%,24%)');
+      grad.addColorStop(1, '#090614');
+      c.fillStyle = grad; c.fillRect(0, 0, W, H);
+      // Lightstick dots in the "crowd" (static in the cached layer).
+      for (let i = 0; i < 90; i++) {
+        const x = ((i * 173) % W), y = H * 0.72 + ((i * 97) % (H * 0.26));
+        c.fillStyle = 'hsla(' + ((hue + i * 7) % 360) + ',95%,75%,0.18)';
+        c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2); c.fill();
+      }
+    }
+    c.fillStyle = 'rgba(5,3,14,' + G.settings.bgDim + ')';
+    c.fillRect(0, 0, W, H);
+    G.bgCache = { key, img: G.bgImage, canvas: layer };
+    return layer;
+  }
+
+  function fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin) {
+    const key = [W, H, dpr, fieldX, fieldW, laneW, receptorY, G.map.keys].join('|');
+    if (G.fieldCache && G.fieldCache.key === key && G.fieldCache.skin === skin) {
+      return G.fieldCache.canvas;
+    }
+    const layer = document.createElement('canvas');
+    layer.width = Math.max(1, Math.round(W * dpr));
+    layer.height = Math.max(1, Math.round(H * dpr));
+    const c = layer.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (skin.playfield.opacity > 0) {
+      c.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
+      c.fillRect(fieldX, 0, fieldW, receptorY + 40);
+    }
+    for (let lane = 0; lane < G.map.keys; lane++) {
+      const x = fieldX + lane * laneW;
+      if (skin.laneTint.alternate && lane % 2) {
+        c.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity);
+        c.fillRect(x, 0, laneW, receptorY + 40);
+      } else if (!skin.laneTint.alternate && skin.laneTint.opacity > 0) {
+        c.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity * 0.5);
+        c.fillRect(x, 0, laneW, receptorY + 40);
+      } else {
+        c.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
+        c.fillRect(x, 0, laneW, receptorY + 40);
+      }
+      if (skin.laneSeparators.show) {
+        c.strokeStyle = skinCore.hexToRgba(skin.laneSeparators.color, skin.laneSeparators.opacity);
+        c.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 50);
+      }
+    }
+    if (skin.judgementLine.show) {
+      c.save();
+      c.strokeStyle = skinCore.hexToRgba(skin.judgementLine.color, skin.judgementLine.opacity);
+      c.lineWidth = 2;
+      if (skin.judgementLine.style === 'dashed') c.setLineDash([10, 8]);
+      if (skin.judgementLine.style === 'glow') {
+        c.shadowColor = skin.judgementLine.color; c.shadowBlur = 12;
+      }
+      c.beginPath(); c.moveTo(fieldX, receptorY); c.lineTo(fieldX + fieldW, receptorY); c.stroke();
+      c.restore();
+    }
+    G.fieldCache = { key, skin, canvas: layer };
+    return layer;
   }
 
   function draw(pos) {
@@ -358,34 +459,11 @@
       G.fpsFrames = 0; G.fpsWindowStart = performance.now();
     }
 
-    // Background: per-map image or neon stage gradient, dimmed by setting.
-    if (G.bgImage) {
-      const scale = Math.max(W / G.bgImage.width, H / G.bgImage.height);
-      const w = G.bgImage.width * scale, h = G.bgImage.height * scale;
-      if (G.settings.bgBlur > 0) ctx.filter = 'blur(' + G.settings.bgBlur + 'px)';
-      /* Focal point upper-center (50% 35%): group-photo faces survive
-       * the cover crop on non-16:9 windows. */
-      ctx.drawImage(G.bgImage, (W - w) / 2, (H - h) * 0.35, w, h);
-      ctx.filter = 'none';
-    } else {
-      const hue = G.map.hue != null ? G.map.hue : 320;
-      const grad = ctx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, 'hsl(' + hue + ',65%,18%)');
-      grad.addColorStop(0.6, 'hsl(' + ((hue + 40) % 360) + ',65%,24%)');
-      grad.addColorStop(1, '#090614');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-      // Lightstick dots in the "crowd".
-      ctx.save();
-      for (let i = 0; i < 90; i++) {
-        const x = ((i * 173) % W), y = H * 0.72 + ((i * 97) % (H * 0.26));
-        const tw = G.settings.reduceMotion ? 0.7 : 0.35 + 0.65 * Math.abs(Math.sin(pos / 480 + i));
-        ctx.fillStyle = 'hsla(' + ((hue + i * 7) % 360) + ',95%,75%,' + (0.25 * tw) + ')';
-        ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-    }
-    ctx.fillStyle = 'rgba(5,3,14,' + G.settings.bgDim + ')';
-    ctx.fillRect(0, 0, W, H);
+    // Background: per-map image or neon stage gradient, dimmed by
+    // setting. Rendered once into an offscreen layer (photo scale +
+    // blur + dim, or gradient + lightstick dots) and blitted per
+    // frame — at 240-360 FPS the full redraw was the bottleneck.
+    ctx.drawImage(backgroundLayer(W, H, dpr), 0, 0, W, H);
 
     const keys = G.map.keys;
     const laneW = Math.min((keys === 7 ? 74 : 96) * (G.settings.laneWidthScale || 1), (W * 0.86) / keys);
@@ -431,30 +509,15 @@
       }
     }
 
-    // Playfield background + lanes (skin-customizable).
-    if (skin.playfield.opacity > 0) {
-      ctx.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
-      ctx.fillRect(fieldX, 0, fieldW, receptorY + 40);
-    }
-    for (let lane = 0; lane < keys; lane++) {
-      const x = fieldX + lane * laneW;
-      if (skin.laneTint.alternate && lane % 2) {
-        ctx.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity);
-        ctx.fillRect(x, 0, laneW, receptorY + 40);
-      } else if (!skin.laneTint.alternate && skin.laneTint.opacity > 0) {
-        ctx.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity * 0.5);
-        ctx.fillRect(x, 0, laneW, receptorY + 40);
-      } else {
-        ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
-        ctx.fillRect(x, 0, laneW, receptorY + 40);
-      }
-      if (G.keysDown.has(lane) && effectsLevel() !== 'off') {
-        ctx.fillStyle = skinCore.hexToRgba(laneColor(lane), 0.2);
-        ctx.fillRect(x, 0, laneW, receptorY + 40);
-      }
-      if (skin.laneSeparators.show) {
-        ctx.strokeStyle = skinCore.hexToRgba(skin.laneSeparators.color, skin.laneSeparators.opacity);
-        ctx.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 50);
+    // Playfield background + lanes (skin-customizable), cached as a
+    // static layer; only the key-down flash is dynamic.
+    ctx.drawImage(fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin), 0, 0, W, H);
+    if (effectsLevel() !== 'off') {
+      for (let lane = 0; lane < keys; lane++) {
+        if (G.keysDown.has(lane)) {
+          ctx.fillStyle = skinCore.hexToRgba(laneColor(lane), 0.2);
+          ctx.fillRect(fieldX + lane * laneW, 0, laneW, receptorY + 40);
+        }
       }
     }
     // Beat lines scrolling with the chart.
@@ -470,7 +533,13 @@
 
     // Notes.
     const noteH = 20 * (G.settings.noteSize || 1);
-    for (const n of G.notes) {
+    while (G.noteDrawStart < G.notes.length &&
+        ((G.notes[G.noteDrawStart].endTime != null
+          ? G.notes[G.noteDrawStart].endTime : G.notes[G.noteDrawStart].time) - pos) < -260) {
+      G.noteDrawStart++;
+    }
+    for (let ni = G.noteDrawStart; ni < G.notes.length; ni++) {
+      const n = G.notes[ni];
       const headDt = n.time - pos;
       const tailDt = (n.endTime != null ? n.endTime : n.time) - pos;
       if (headDt > approachMs) break;
@@ -499,7 +568,7 @@
         skinRender.drawNote(ctx, skin, {
           x, y, w, h: noteH, color, lane: n.lane,
           slot: n.endTime != null ? 'holdHead' : 'tap',
-          glow: effectsLevel() !== 'off'
+          glow: effectsLevel() === 'high'
         });
       }
     }
@@ -549,19 +618,6 @@
         }
       }
       ctx.lineWidth = 1;
-    }
-
-    // Judgement line (skin option).
-    if (skin.judgementLine.show) {
-      ctx.save();
-      ctx.strokeStyle = skinCore.hexToRgba(skin.judgementLine.color, skin.judgementLine.opacity);
-      ctx.lineWidth = 2;
-      if (skin.judgementLine.style === 'dashed') ctx.setLineDash([10, 8]);
-      if (skin.judgementLine.style === 'glow') {
-        ctx.shadowColor = skin.judgementLine.color; ctx.shadowBlur = 12;
-      }
-      ctx.beginPath(); ctx.moveTo(fieldX, receptorY); ctx.lineTo(fieldX + fieldW, receptorY); ctx.stroke();
-      ctx.restore();
     }
 
     // Receptors + key labels.
@@ -708,6 +764,9 @@
     leadInMs: () => G.leadInMs || 0,
     countIn: () => G.countInClicks.map(c => Object.assign({}, c)),
     positionMs: () => effectivePos(0),
+    frameStats: () => Object.assign(loop.stats(),
+      { drawMsAvg: Math.round((G.drawMsAvg || 0) * 100) / 100 }),
+    fpsValue: () => G.fpsValue,
     keyLabel, SKIN_COLORS
   };
   // Silence unused warning for config (kept for future branding hooks).

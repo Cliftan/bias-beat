@@ -248,6 +248,7 @@
     noteSize: 1,
     laneWidthScale: 1,
     showFps: false,
+    fpsCap: 'display', // display | 120 | 240 | 360 | unlimited (v1.4.5)
     fullscreen: false,
     reduceMotion: false,
     uiScale: 1,
@@ -267,6 +268,7 @@
   const EFFECT_LEVELS = ['off', 'low', 'high'];
   const COUNTDOWN_OPTIONS = [0, 1000, 1800, 2500];
   const COUNT_IN_OPTIONS = [0, 2, 4, 8];
+  const FPS_CAP_OPTIONS = ['display', '120', '240', '360', 'unlimited'];
 
   function num(v, fallback, lo, hi) {
     const n = Number(v);
@@ -322,6 +324,7 @@
     out.noteSize = num(src.noteSize, 1, 0.7, 1.45);
     out.laneWidthScale = num(src.laneWidthScale, 1, 0.75, 1.3);
     out.showFps = bool(src.showFps, false);
+    out.fpsCap = FPS_CAP_OPTIONS.includes(String(src.fpsCap)) ? String(src.fpsCap) : 'display';
     out.fullscreen = bool(src.fullscreen, false);
     out.reduceMotion = bool(src.reduceMotion, false);
     out.uiScale = num(src.uiScale, 1, 0.85, 1.25);
@@ -510,6 +513,33 @@
     };
   }
 
+
+  /* FPS cap (v1.4.5): 'display' keeps vsync; anything higher needs
+   * Chromium launched without vsync/frame-rate-limit, which main.js
+   * decides from the persisted setting before app ready. Crossing
+   * the display<->uncapped boundary therefore needs a restart, while
+   * switching between uncapped values is software-paced live. */
+  function fpsCapNeedsRestart(selected, applied) {
+    const sel = FPS_CAP_OPTIONS.includes(String(selected)) ? String(selected) : 'display';
+    const app = FPS_CAP_OPTIONS.includes(String(applied)) ? String(applied) : 'display';
+    return (sel === 'display') !== (app === 'display');
+  }
+  /* The cap the render loop should pace to right now, given what was
+   * applied at launch: a vsync launch can never exceed the display,
+   * and an uncapped launch keeps pacing to the launch cap until the
+   * player restarts back to display. */
+  function effectiveFpsCap(selected, applied) {
+    const sel = FPS_CAP_OPTIONS.includes(String(selected)) ? String(selected) : 'display';
+    const app = FPS_CAP_OPTIONS.includes(String(applied)) ? String(applied) : 'display';
+    if (app === 'display') return 'display';
+    if (sel === 'display') return app;
+    return sel;
+  }
+  function fpsCapLabel(cap) {
+    return cap === 'display' ? 'Display (vsync)'
+      : cap === 'unlimited' ? 'Unlimited' : String(cap) + ' FPS';
+  }
+
   /* In-game volume hotkeys: [ ] = music, ; ' = hit-sound. Returns
    * {kind:'music'|'sfx', delta} or null. A code the player bound to a
    * lane / pause / restart never doubles as a volume key. */
@@ -537,6 +567,7 @@
     effectivePositionMs, normalizeChartOffset,
     previewPointMs, leadInMs, countInSchedule, countInDisplay,
     volumeHotkey, stepVolume,
+    FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS
   };
 });
