@@ -315,12 +315,12 @@ function runSmoke(window) {
         out.audioOnlyTitle = window.BF.editor.currentMap().title;
         window.BF.showScreen('stage'); window.BF.renderSongList();
 
-        // Map alone: attach prompt appears; choose the built-in track.
+        // Map alone: attach prompt appears; choose the tutorial track.
         const lonePromise = window.BF.importFiles([{ name: 'lone.biasbeat', text: sampleMapText('Smoke Lone Stage') }]);
         await sleep(600);
         out.lonePromptShown = !document.querySelector('#modal').hidden;
         const builtinBtn = [...document.querySelectorAll('#modal-actions button')]
-          .find(b => /built-in/i.test(b.textContent));
+          .find(b => /tutorial track/i.test(b.textContent));
         if (builtinBtn) builtinBtn.click();
         const lone = await lonePromise;
         out.loneImported = lone.ok === true &&
@@ -443,7 +443,7 @@ function runSmoke(window) {
 
         // --- v1.3 song select / preview / volume ---
         // Two difficulties of one set group into a single list row.
-        const setBase = window.BF.newCustomMap({ type: 'builtin', trackId: 'neon-comeback' });
+        const setBase = window.BF.newCustomMap({ type: 'builtin', trackId: 'tutorial-1' });
         for (const [diffName, n] of [['Debut', 40], ['Comeback', 90]]) {
           const m = JSON.parse(JSON.stringify(setBase));
           m.id = 'smoke-set-' + diffName.toLowerCase();
@@ -678,13 +678,13 @@ function runSmoke(window) {
           (await window.webContents.capturePage()).toPNG());
         await window.webContents.executeJavaScript('window.BF.showDropOverlay(false);');
         await window.webContents.executeJavaScript(
-          "window.BF.startGame(window.BF.state.maps.find(m => m.id === 'builtin-neon-comeback') || window.BF.state.maps[1], {});");
+          "window.BF.startGame(window.BF.state.maps.find(m => m.id === 'tutorial-1') || window.BF.state.maps[0], {});");
         await wait(6500);
         fs.writeFileSync(pngPath.replace(/\.png$/, '-game.png'),
           (await window.webContents.capturePage()).toPNG());
         await window.webContents.executeJavaScript('window.BF.game.quit();');
       }
-      const ok = checks.songCards === 8 && checks.builtinCount === 5 && checks.tutorialCount === 3 &&
+      const ok = checks.songCards === 3 && checks.builtinCount === 0 && checks.tutorialCount === 3 &&
         checks.tutorialsFirst && checks.firstLaunchPromptShown && checks.tutorialBadge &&
         checks.tutorialPlayable && checks.tutorialPaused && checks.tutorialCompletionPersisted &&
         checks.nextTutorialOffered && checks.nextTutorialStarts && checks.tutorialCheckmark &&

@@ -4,7 +4,7 @@
  * drift from the music. Pause = ctx.suspend(), which freezes the audio
  * clock itself, so resume cannot desync. Custom audio is decoded once
  * (decodeAudioData) and played via BufferSource, so rate + seek + pause
- * all work. Built-in tracks are scheduled procedurally with lookahead. */
+ * all work. Tutorial tracks are scheduled procedurally with lookahead. */
 (function () {
   'use strict';
   const tracks = window.BF.tracks;
@@ -27,7 +27,7 @@
       this.originSongMs = 0;     // song position at originCtxTime
       this.originCtxTime = 0;
       this.scheduledUntilMs = 0;
-      this.track = null;         // built-in track def, or null for buffer
+      this.track = null;         // tutorial track def, or null for buffer
       this.bpm = 120;
       this.offsetMs = 0;
       this.metronome = false;

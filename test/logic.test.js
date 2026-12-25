@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const logic = require('../src/core/logic.js');
 const tracks = require('../src/core/tracks.js');
+const tutorials = require('../src/core/tutorials.js');
 
 test('judgement windows', () => {
   assert.equal(logic.judge(0).name, 'Marvelous');
@@ -68,29 +69,26 @@ test('autoChart 7K and low density', () => {
   assert.deepEqual(logic.validateChart({ keys: 7, bpm: 96, notes }), []);
 });
 
-test('built-in K-pop stages: 5 tracks, valid charts, synced to BPM grid', () => {
-  const maps = tracks.builtinMaps();
-  assert.equal(maps.length, 5);
-  assert.ok(maps.some(m => m.keys === 4) && maps.some(m => m.keys === 7));
-  const bpms = new Set(maps.map(m => m.bpm));
-  assert.ok(bpms.size >= 4, 'varied BPMs');
+test('default stages are only the 3 tutorials (no Stage Team built-ins)', () => {
+  assert.equal(tracks.builtinMaps, undefined);
+  assert.equal(tracks.TRACKS, undefined);
+  const maps = tutorials.tutorialMaps();
+  assert.equal(maps.length, 3);
+  assert.deepEqual(maps.map(m => m.id), ['tutorial-1', 'tutorial-2', 'tutorial-3']);
   for (const map of maps) {
-    assert.equal(map.genre, 'K-Pop');
-    assert.ok(map.notes.length > 40, map.title + ' has enough notes');
+    assert.equal(map.source, 'tutorial');
+    assert.notEqual(map.creator, 'Stage Team');
     assert.deepEqual(logic.validateChart(map), [], map.title + ' valid');
-    const stepMs = 60000 / map.bpm / 4;
-    for (const n of map.notes) {
-      assert.ok(Math.abs(n.time / stepMs - Math.round(n.time / stepMs)) < 0.02,
-        map.title + ' note off beat grid at ' + n.time);
-      assert.ok(n.time < map.durationMs, map.title + ' note within song');
-    }
-    assert.ok(map.sections.length >= 5, map.title + ' has section markers');
-    assert.ok(map.sections.some(s => s.label === 'Chorus'), map.title + ' has a chorus marker');
+    assert.ok(map.notes.every(n => n.time < map.durationMs), map.title + ' notes within song');
   }
+  // Legacy built-in track ids resolve to null (callers fall back to a
+  // tutorial track so old remixes still play).
+  assert.equal(tracks.trackById('neon-comeback'), null);
 });
 
+
 test('procedural music events land on 16th grid and cover drums/bass/melody', () => {
-  for (const track of tracks.TRACKS) {
+  for (const track of tutorials.TUTORIAL_TRACKS) {
     const events = tracks.musicEvents(track, 0, tracks.durationMs(track));
     const types = new Set(events.map(e => e.type));
     for (const t of ['kick', 'hat', 'bass', 'melody', 'pad']) assert.ok(types.has(t), track.title + ' has ' + t);

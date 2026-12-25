@@ -1,8 +1,8 @@
 # Bias Beat — K-Pop Rhythm & Map Editor
 
 A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
-focused on K-pop: learn with 3 guided tutorial stages, play built-in
-original K-pop-style stages, or map real songs yourself with the
+focused on K-pop: learn with 3 guided tutorial stages, then import
+and play your own beatmaps or map real songs yourself with the
 built-in beatmap editor.
 
 ## Download
@@ -46,10 +46,10 @@ current keybinds), finished tutorials earn a ✓ checkmark, and the
 results screen offers the next lesson. Fresh installs are offered
 Tutorial 1 on first launch (skippable).
 
-The 5 built-in tracks after the tutorials are original, procedurally
-generated K-pop-style songs with fictional titles/artists — a mix of
-bright girl-group synth-pop, hard-hitting boy-group hip-hop/EDM drop,
-cute bubblegum pop, retro funk/disco-pop, and soft R&B/ballad-pop.
+The tutorials are the only default stages — there are no other
+built-in songs. Everything else in stage select is maps you import
+(from the beatmap library, `.biasbeatset`/`.osz`/`.qp` packages) or
+create in the editor.
 
 ## Optional K-pop starter pack
 
@@ -129,7 +129,7 @@ chart and song onto the window together and they pair automatically).
 - Per-map background image + accent-color theme, tags, 4K/7K.
 - **Auto-chart** quick-start from BPM/density (editable afterwards),
   test-play from the editor, autosave drafts, duplicate/delete.
-- Custom maps appear in stage select next to the built-ins.
+- Custom maps appear in stage select next to the tutorials.
 
 ## Import / export
 
@@ -144,7 +144,7 @@ chart and song onto the window together and they pair automatically).
   (`.biasbeatset`, osu! `.osz`, Quaver `.qp` — charts import with the
   packaged song attached automatically), and song files
   (mp3/ogg/wav/m4a/flac). A lone map file has no audio, so after
-  importing you attach your song file (or preview over a built-in track).
+  importing you attach your song file (or preview over a tutorial track).
   Packages are safety-checked (size/entry limits, path traversal
   rejected, executables/scripts inside are ignored).
 
@@ -234,6 +234,6 @@ node tools/make-kpop-starter-pack.js
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Tutorial/built-in music is original and
+MIT — see [LICENSE](LICENSE). Tutorial music is original and
 procedurally generated; starter-pack charts are original note
 patterns. No copyrighted song audio, lyrics or artwork are included.

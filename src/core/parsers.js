@@ -28,7 +28,7 @@
       // Grid phase only: normalize by whole beats into [0, beatMs).
       offsetMs: logic.normalizeChartOffset(m.offsetMs, Number(m.bpm) || 120),
       durationMs: Number(m.durationMs) || 0,
-      audio: m.audio && typeof m.audio === 'object' ? m.audio : { type: 'builtin', trackId: 'neon-comeback' },
+      audio: m.audio && typeof m.audio === 'object' ? m.audio : { type: 'builtin', trackId: 'tutorial-1' },
       background: m.background || null, // {storedName} | {dataUrl} | null
       accentTheme: m.accentTheme || 'seoul-neon',
       sections: Array.isArray(m.sections)

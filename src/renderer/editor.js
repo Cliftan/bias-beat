@@ -81,7 +81,7 @@
     const a = E.map.audio || {};
     $('ed-audio-info').textContent = a.type === 'file'
       ? '🎵 ' + (a.fileName || 'attached song') + (E.map.durationMs ? ' · ' + logic.formatTime(E.map.durationMs) : '')
-      : 'Built-in stage track (original). Attach your own song file to map a real K-pop track.';
+      : 'Tutorial track (original lesson music). Attach your own song file to map a real K-pop track.';
   }
 
   function readForm() {
@@ -115,7 +115,7 @@
       // chart's own duration, no waveform until a song is attached.
       window.BF.toast('Attach your song file to hear this stage in the editor.');
     } else {
-      const track = (window.BF.trackFor ? window.BF.trackFor(E.map) : window.BF.tracks.trackById(E.map.audio && E.map.audio.trackId));
+      const track = window.BF.trackFor(E.map);
       E.map.durationMs = window.BF.tracks.durationMs(track);
       E.peaks = syntheticPeaks(track, 1400);
     }
@@ -187,7 +187,7 @@
       onEnded: () => { E.playing = false; $('ed-play').textContent = '▶ Preview'; }
     };
     if (E.audioBuffer) window.BF.audio.playBuffer(E.audioBuffer, opts);
-    else window.BF.audio.playProcedural(window.BF.tracks.trackById(E.map.audio.trackId), opts);
+    else window.BF.audio.playProcedural(window.BF.trackFor(E.map), opts);
     E.playing = true;
     $('ed-play').textContent = '⏸ Pause';
     cancelAnimationFrame(E.raf);
@@ -507,13 +507,13 @@
     };
 
     const trackSel = $('ed-builtin-track');
-    trackSel.innerHTML = '<option value="">Use built-in track…</option>' +
-      window.BF.tracks.TRACKS.map(t =>
+    trackSel.innerHTML = '<option value="">Use tutorial track…</option>' +
+      window.BF.tutorials.TUTORIAL_TRACKS.map(t =>
         '<option value="' + t.id + '">' + t.title + ' — ' + t.artist + ' (' + t.bpm + ' BPM)</option>').join('');
     trackSel.onchange = async () => {
       if (!trackSel.value) return;
       stopPreview(false);
-      const track = window.BF.tracks.trackById(trackSel.value);
+      const track = window.BF.tutorials.trackById(trackSel.value);
       E.map.audio = { type: 'builtin', trackId: track.id };
       E.map.bpm = track.bpm;
       $('ed-bpm').value = track.bpm;

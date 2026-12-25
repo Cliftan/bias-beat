@@ -122,7 +122,7 @@
       onEnded: () => { if (G.running && !G.finished) finish(); }
     };
     if (G.audioBuffer) window.BF.audio.playBuffer(G.audioBuffer, playOpts);
-    else window.BF.audio.playProcedural(window.BF.trackFor ? window.BF.trackFor(map) : window.BF.tracks.trackById(map.audio.trackId), playOpts);
+    else window.BF.audio.playProcedural(window.BF.trackFor(map), playOpts);
     G.running = true;
     cancelAnimationFrame(G.raf);
     G.raf = requestAnimationFrame(frame);

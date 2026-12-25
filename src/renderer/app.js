@@ -12,7 +12,7 @@
     customMaps: [],
     tutorialDone: {}, // tutorialId -> true
     seenTutorialPrompt: false,
-    maps: [],         // builtin + custom, rebuilt on render
+    maps: [],         // tutorials + custom, rebuilt on render
     selectedId: null, // selected difficulty (map id)
     selectedSetKey: null,
     visibleSets: [],
@@ -108,14 +108,17 @@
 
   /* ---------- maps ---------- */
   function allMaps() {
+    // Default stages are ONLY the 3 tutorials; everything else is
+    // the player's own imported/created maps.
     return window.BF.tutorials.tutorialMaps()
-      .concat(window.BF.tracks.builtinMaps())
       .concat(state.customMaps.map(m => window.BF.parsers.cleanMap(m)));
   }
   function isTutorial(map) { return !!(map && map.source === 'tutorial'); }
   function trackFor(map) {
     const id = map && map.audio && map.audio.trackId;
-    return window.BF.tutorials.trackById(id) || window.BF.tracks.trackById(id);
+    // Unknown/legacy track ids (e.g. remixes of removed built-ins)
+    // fall back to Tutorial 1's music so the map still plays.
+    return window.BF.tutorials.trackById(id) || window.BF.tutorials.TUTORIAL_TRACKS[0];
   }
   window.BF.trackFor = trackFor;
   function difficultyLabel(map) {
@@ -191,7 +194,6 @@
     const sortBy = $('sort-by').value;
     const maps = state.maps.filter(m => {
       if (keyFilter !== 'all' && m.keys !== Number(keyFilter)) return false;
-      if (sourceFilter === 'builtin' && m.source !== 'builtin') return false;
       if (sourceFilter === 'tutorial' && m.source !== 'tutorial') return false;
       if (sourceFilter === 'custom' && m.source !== 'custom') return false;
       if (query) {
@@ -246,8 +248,7 @@
         (map.source === 'tutorial'
           ? '<span class="badge mine">🎓 Tutorial</span>' +
             (state.tutorialDone[map.id] ? '<span class="badge">✓ Completed</span>' : '')
-          : map.source === 'builtin' ? '<span class="badge">Built-in</span>'
-            : '<span class="badge mine">My map</span>') +
+          : '<span class="badge mine">My map</span>') +
         '</div>' +
         (isSel && set.maps.length > 1
           ? '<div class="song-diff-chips">' + set.maps.map(m =>
@@ -665,7 +666,7 @@
       artist: fileName ? window.BF.fileImport.guessArtistFromFileName(fileName) : 'Unknown Artist', creator: 'Clifton',
       difficultyName: 'Comeback', genre: config.GENRE_DEFAULT,
       tags: ['k-pop'], keys: 4, bpm: 120, offsetMs: 0, durationMs: 0,
-      audio: audioRef || { type: 'builtin', trackId: window.BF.tracks.TRACKS[0].id },
+      audio: audioRef || { type: 'builtin', trackId: 'tutorial-1' },
       sections: [{ time: 0, label: 'Intro' }], lyrics: [], notes: [], source: 'custom'
     });
   }
@@ -678,7 +679,7 @@
       '<p class="hint">Tip: after attaching, set the BPM + offset, mark the Chorus section, ' +
       'then auto-chart for a first draft and refine it by hand.</p>',
       [{ label: 'Cancel', value: 'cancel' },
-       { label: 'Start from a built-in track', value: 'builtin' },
+       { label: 'Start from a tutorial track', value: 'builtin' },
        { label: 'Choose my song file…', value: 'file', primary: true }]);
     if (choice === 'builtin') {
       window.BF.editor.open(newCustomMap());
@@ -847,9 +848,9 @@
         (unpaired.length > 1 ? ', plus ' + (unpaired.length - 1) + ' more map(s) without a song' : '') + '.</p>' +
         '<p>Map files don\'t contain the song itself. Attach your audio file' +
         (first.audio && first.audio.fileName ? ' (<b>' + escapeHtml(first.audio.fileName) + '</b>)' : '') +
-        ', or preview over a built-in track.</p>',
+        ', or preview over a tutorial track.</p>',
         [{ label: 'Cancel import', value: 'cancel' },
-         { label: 'Use built-in track', value: 'builtin' },
+         { label: 'Use tutorial track', value: 'builtin' },
          { label: 'Attach my audio file…', value: 'file', primary: true }]);
       if (choice === 'cancel') {
         toast('Import cancelled — nothing was imported.');
@@ -880,7 +881,7 @@
         map.audio = await audioRefFor(audioItem);
         if (!map.durationMs && audioItem.durationMs) map.durationMs = audioItem.durationMs;
       } else if (useBuiltin) {
-        map.audio = { type: 'builtin', trackId: window.BF.tracks.TRACKS[0].id };
+        map.audio = { type: 'builtin', trackId: 'tutorial-1' };
       }
       map.source = 'custom';
       if (pair.map._background) {

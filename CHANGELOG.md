@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4.1 — 2026-12-24
+
+- **Only the 3 tutorial songs are default stages now.** The 5
+  original built-in stages (Bubble Heart, Lightstick Ocean, Neon
+  Comeback, Mirrorball Seoul, Encore Stage) are removed — a fresh
+  profile's stage select shows just the tutorials, plus any maps
+  you import or create. Your custom maps, remixes, scores and
+  settings are untouched; remixes of the removed stages still play
+  (over Tutorial 1's music). The editor's backing-track picker now
+  offers the tutorial tracks.
+
 ## v1.4.0 — 2026-12-24
 
 - **Skin editor** (Settings → 🎨 Skin): customize the whole hit

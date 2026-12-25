@@ -1,71 +1,18 @@
-/* Built-in ORIGINAL K-pop-style tracks, generated procedurally with
- * WebAudio. Fictional titles/artists only — no real songs, lyrics,
- * idol names or logos. Real K-pop songs enter via the editor/import
- * flow with the user's own audio files.
+/* Procedural music engine for the 3 tutorial stages (original,
+ * non-K-pop lesson tracks defined in tutorials.js), generated with
+ * WebAudio. There are no other built-in stages: real songs enter via
+ * the editor/import flow with the user's own audio files.
  *
  * Music is described as 16th-note step patterns so the audio scheduler
- * and the chart generator share the exact same beat grid: chart notes
- * always land on audible beats. */
+ * and the charts share the exact same beat grid: chart notes always
+ * land on audible beats. */
 (function (root, factory) {
-  const logic = (typeof module !== 'undefined' && module.exports)
-    ? require('./logic.js') : root.BF.logic;
-  const api = factory(logic);
+  const api = factory();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BF = root.BF || {};
   root.BF.tracks = api;
-})(typeof window !== 'undefined' ? window : globalThis, function (logic) {
+})(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
-
-  const MAJOR = [0, 2, 4, 5, 7, 9, 11];
-  const MINOR = [0, 2, 3, 5, 7, 8, 10];
-
-  // melody: 16 steps per bar, scale degree (0-13, wraps octaves) or null.
-  // chords: scale-degree root per bar (4-bar loop). style drives drums.
-  // A mix of everything: bright girl-group synth-pop, hard-hitting
-  // boy-group hip-hop/EDM drop, cute bubblegum, retro funk/disco-pop,
-  // softer R&B/ballad-pop. All fictional titles/artists.
-  const TRACKS = [
-    {
-      id: 'neon-comeback', title: 'Neon Comeback', artist: 'LUMINA', genre: 'K-Pop',
-      style: 'bright girl-group synth-pop', styleKey: 'bright', profile: 'standard',
-      bpm: 116, keys: 4, difficultyName: 'Debut', density: 0.36,
-      bars: 28, rootMidi: 60, scale: MAJOR, chords: [0, 4, 5, 3], wave: 'square', hue: 330,
-      melody: [7, null, 9, null, 11, null, 9, 7, 8, null, 7, null, 5, null, 4, null],
-      sections: ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Post-Chorus', 'Verse', 'Chorus', 'Bridge', 'Final Chorus', 'Outro']
-    },
-    {
-      id: 'encore-stage', title: 'Encore Stage', artist: 'NOCTURNE', genre: 'K-Pop',
-      style: 'hard-hitting boy-group hip-hop / EDM drop', styleKey: 'hard', profile: 'drop',
-      bpm: 142, keys: 7, difficultyName: 'Encore', density: 0.72,
-      bars: 32, rootMidi: 55, scale: MINOR, chords: [0, 0, 5, 6], wave: 'sawtooth', hue: 350,
-      melody: [7, 7, null, 10, 7, null, 12, 10, 9, null, 7, 9, 10, null, 14, 12],
-      sections: ['Intro', 'Rap', 'Pre-Chorus', 'Chorus', 'Post-Chorus', 'Rap', 'Chorus', 'Dance Break', 'Final Chorus', 'Outro']
-    },
-    {
-      id: 'bubble-heart', title: 'Bubble Heart', artist: 'PUDDING CLUB', genre: 'K-Pop',
-      style: 'cute bubblegum pop', styleKey: 'bubblegum', profile: 'bubblegum',
-      bpm: 108, keys: 4, difficultyName: 'Trainee', density: 0.24,
-      bars: 26, rootMidi: 64, scale: MAJOR, chords: [0, 5, 3, 4], wave: 'sine', hue: 315,
-      melody: [11, null, 9, null, 7, null, 9, null, 11, null, 12, null, 11, 9, 7, null],
-      sections: ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Post-Chorus', 'Verse', 'Chorus', 'Bridge', 'Final Chorus', 'Outro']
-    },
-    {
-      id: 'mirrorball-seoul', title: 'Mirrorball Seoul', artist: 'DISCO DAYDREAM', genre: 'K-Pop',
-      style: 'retro funk / disco-pop', styleKey: 'funk', profile: 'funk',
-      bpm: 122, keys: 7, difficultyName: 'Comeback', density: 0.52,
-      bars: 30, rootMidi: 57, scale: MINOR, chords: [0, 3, 5, 4], wave: 'square', hue: 265,
-      melody: [7, null, 10, null, 9, 7, null, 5, 7, null, 10, null, 12, 10, 9, null],
-      sections: ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Dance Break', 'Verse', 'Chorus', 'Bridge', 'Final Chorus', 'Outro']
-    },
-    {
-      id: 'lightstick-ocean', title: 'Lightstick Ocean', artist: 'AERIS', genre: 'K-Pop',
-      style: 'soft R&B / ballad-pop', styleKey: 'rnb', profile: 'ballad',
-      bpm: 96, keys: 4, difficultyName: 'Debut', density: 0.32,
-      bars: 26, rootMidi: 62, scale: MAJOR, chords: [0, 3, 4, 5], wave: 'sine', hue: 45,
-      melody: [7, null, null, 9, null, null, 11, null, 9, null, null, 8, 7, null, 5, null],
-      sections: ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Verse', 'Chorus', 'Bridge', 'Final Chorus', 'Outro']
-    }
-  ];
 
   function beatMs(track) { return 60000 / track.bpm; }
   function durationMs(track) { return Math.round(track.bars * 4 * beatMs(track) + beatMs(track) * 2); }
@@ -167,29 +114,10 @@
     }));
   }
 
-  function builtinMaps() {
-    return TRACKS.map(track => {
-      const dur = durationMs(track);
-      const notes = logic.autoChart({
-        bpm: track.bpm, offsetMs: 0, durationMs: dur,
-        keys: track.keys, density: track.density,
-        seed: logic.hashString(track.id), profile: track.profile
-      });
-      return {
-        id: 'builtin-' + track.id,
-        title: track.title, artist: track.artist, creator: 'Stage Team',
-        difficultyName: track.difficultyName, genre: track.genre,
-        tags: ['k-pop', track.style], keys: track.keys, bpm: track.bpm,
-        offsetMs: 0, durationMs: dur,
-        audio: { type: 'builtin', trackId: track.id },
-        background: null, accentTheme: 'seoul-neon', hue: track.hue,
-        sections: sectionMarkers(track), lyrics: [],
-        notes, source: 'builtin'
-      };
-    });
-  }
+  /* Legacy custom maps may reference removed built-in track ids;
+   * they resolve to null here and callers fall back to a tutorial
+   * track so old remixes still play instead of crashing. */
+  function trackById() { return null; }
 
-  function trackById(id) { return TRACKS.find(t => t.id === id) || TRACKS[0]; }
-
-  return { TRACKS, beatMs, durationMs, musicEvents, sectionMarkers, builtinMaps, trackById };
+  return { beatMs, durationMs, musicEvents, sectionMarkers, trackById };
 });
