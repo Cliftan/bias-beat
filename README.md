@@ -3,15 +3,23 @@
 A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
 focused on K-pop: learn with 3 guided tutorial stages, then import
 and play your own beatmaps or map real songs yourself with the
-built-in beatmap editor.
+built-in beatmap editor. Current release: **v1.4.4**.
+
+**[⬇ Download](https://github.com/Cliftan/bias-beat/releases/latest)** ·
+**[🎵 Beatmap Library](https://bias-beat-library.onrender.com)** ·
+**[👤 Clifton's portfolio](https://cliftan.github.io/)**
+
+![Bias Beat stage select — the 3 tutorial stages](docs/stage-select.jpg)
 
 ## Download
 
 **[⬇ Download the latest Windows installer](https://github.com/Cliftan/bias-beat/releases/latest)**
 (`BiasBeat-Setup-x.y.z.exe`), run it, and you're on stage. The installer
 is one-click and per-user (no admin needed, no setup screens), adds a
-desktop shortcut, and registers Bias Beat for `.biasbeat` / `.osu` /
-`.qua` beatmap files.
+desktop + Start Menu shortcuts, and registers Bias Beat for beatmap
+and package files (`.biasbeat`, `.biasbeatset`, `.osu`, `.osz`,
+`.qua`, `.qp`) and song files (`.mp3`, `.ogg`, `.wav`, `.m4a`) —
+double-clicking one launches the game and imports it.
 
 > Windows SmartScreen may warn because the app isn't code-signed yet:
 > **More info → Run anyway**.
@@ -30,6 +38,20 @@ the app. Your
 maps, scores, settings and attached song files live in
 `%APPDATA%\Bias Beat` and are **kept across updates** — no more
 re-downloading zips.
+
+## Beatmap library
+
+**[bias-beat-library.onrender.com](https://bias-beat-library.onrender.com)**
+is the companion beatmap library — browse and search community
+beatmap sets, preview songs before downloading (30-second highlight
+clips), and see each set's cover art, difficulties, star ratings and
+note counts. Create a free account to upload your own maps (single
+files, multiple files, or a whole zip bundle at once), favourite
+sets, and manage your uploads. Downloaded `.biasbeatset` packages
+open straight into the game. The library's **Download Game** button
+always points at the newest release here on GitHub. (It's on a free
+hosting tier, so the first load after a quiet spell can take a
+little while to wake up.)
 
 ## Tutorial stages (included)
 
@@ -115,7 +137,11 @@ chart and song onto the window together and they pair automatically).
   (saved on change and flushed on close, with a last-known-good
   backup), as do best scores/grades per stage.
 - Difficulty labels: Trainee → Debut → Comeback → Encore → World Tour,
-  with a numeric rating from note density/chords/holds.
+  with a numeric rating from note density/chords/holds. Library sets
+  typically ship three difficulties — Debut (~★3.5), Spotlight
+  (~★5–6) and Comeback (~★7.5) — so there's always a next step up.
+
+![Skin editor with live preview](docs/skin-editor.jpg)
 
 ## Map editor (osu!-style)
 
@@ -234,10 +260,13 @@ node tools/make-kpop-starter-pack.js
   with mid-song BPM changes will drift after the change.
 - Starter-pack charts are beat-grid starter patterns, not hand-mapped
   note-for-note to the vocals; offset may need a nudge per audio file.
-- No online multiplayer, accounts, or leaderboards.
+- No online multiplayer or leaderboards in the game itself (accounts
+  and uploads live on the [beatmap library](https://bias-beat-library.onrender.com)).
 
 ## License
 
 MIT — see [LICENSE](LICENSE). Tutorial music is original and
 procedurally generated; starter-pack charts are original note
 patterns. No copyrighted song audio, lyrics or artwork are included.
+
+Made by [Clifton Tan](https://cliftan.github.io/).
