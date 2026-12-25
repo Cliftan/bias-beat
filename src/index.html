@@ -27,14 +27,37 @@
 
 <!-- ============ SONG SELECT / STAGE ============ -->
 <main id="screen-stage" class="screen active">
-  <section class="stage-left">
-    <div class="hero">
-      <h1>Pick your stage</h1>
-      <p>New here? Start with the 3 guided tutorials. Then take on the original
-         K-pop-style stages — or map a real song yourself.</p>
+  <section class="stage-detail-column">
+    <div id="detail-card" class="detail-card"></div>
+    <div class="mods-card">
+      <h3>Stage mods</h3>
+      <div class="mods-grid">
+        <label class="row"><span>Rate</span>
+          <select id="mod-rate">
+            <option value="0.8">0.80x</option><option value="0.9">0.90x</option>
+            <option value="1" selected>1.00x</option><option value="1.1">1.10x</option>
+            <option value="1.25">1.25x</option>
+          </select>
+        </label>
+        <label class="row check"><input type="checkbox" id="mod-mirror"> Mirror lanes</label>
+        <label class="row check"><input type="checkbox" id="mod-random"> Random lanes</label>
+        <label class="row check"><input type="checkbox" id="mod-nofail"> No-fail (practice)</label>
+      </div>
+      <p class="hint">Keys: <b id="keys-hint">D F J K</b> · <span id="pause-hint">Esc pause · ` quick restart</span>
+        · [ ] music volume · ; ' hit-sound volume</p>
+    </div>
+  </section>
+
+  <section class="stage-browser">
+    <div class="stage-browser-head">
+      <div>
+        <h1>Pick your stage</h1>
+        <p class="hint" id="stage-count">Tutorials first, then originals and your maps.
+          ↑ ↓ choose a set · ← → difficulty · Enter play.</p>
+      </div>
       <div class="hero-actions">
-        <button id="btn-map-kpop" class="btn primary big">🎤 Map a K-pop song</button>
-        <button id="btn-import-map" class="btn">Import map / song (.biasbeat / .osu / .qua / audio)</button>
+        <button id="btn-map-kpop" class="btn primary">🎤 Map a K-pop song</button>
+        <button id="btn-import-map" class="btn">Import map / song</button>
       </div>
     </div>
     <div class="filters">
@@ -52,27 +75,9 @@
         <option value="best">Sort: Best score</option>
       </select>
     </div>
-    <div id="song-list" class="song-list"></div>
+    <div id="song-list" class="song-list" role="listbox" aria-label="Beatmap sets"></div>
     <p id="song-empty" class="empty-note" hidden>No stages match. Try a different search — or map the song yourself.</p>
   </section>
-
-  <aside class="stage-right">
-    <div id="detail-card" class="detail-card"></div>
-    <div class="mods-card">
-      <h3>Stage mods</h3>
-      <label class="row"><span>Rate</span>
-        <select id="mod-rate">
-          <option value="0.8">0.80x</option><option value="0.9">0.90x</option>
-          <option value="1" selected>1.00x</option><option value="1.1">1.10x</option>
-          <option value="1.25">1.25x</option>
-        </select>
-      </label>
-      <label class="row check"><input type="checkbox" id="mod-mirror"> Mirror lanes</label>
-      <label class="row check"><input type="checkbox" id="mod-random"> Random lanes</label>
-      <label class="row check"><input type="checkbox" id="mod-nofail"> No-fail (practice)</label>
-      <p class="hint">Keys: <b id="keys-hint">D F J K</b> · <span id="pause-hint">Esc pause · ` quick restart</span></p>
-    </div>
-  </aside>
 </main>
 
 <!-- ============ SETTINGS ============ -->
@@ -187,7 +192,7 @@
         <div class="keybind-row"><span>Restart</span><div id="keybind-restart" class="keybinds"></div></div>
         <p class="hint" id="keybind-warning"></p>
         <button id="btn-reset-keys" class="btn small">Reset keybinds</button>
-        <p class="hint">Esc always pauses too. F11 toggles fullscreen.</p>
+        <p class="hint">Esc always pauses too. F11 toggles fullscreen. In game, [ ] adjust music volume and ; ' adjust hit-sound volume (unless you bind those keys to lanes/pause/restart). The pause menu has volume sliders too.</p>
       </section>
 
       <section class="card settings-panel" data-panel="general">
@@ -208,9 +213,9 @@
           <button id="btn-import-settings" class="btn small">Import settings…</button>
           <button id="btn-reset-settings" class="btn small danger">Reset all settings</button>
         </div>
-        <p class="hint">What's new in 1.2.0: tabbed Settings — gameplay, graphics &amp; effects,
-          audio, controls and general — with offset calibration, effects intensity,
-          note/lane sizing, hit-sound styles and a live preview.
+        <p class="hint">What's new in 1.3.0: modernized song select with grouped beatmap sets,
+          a big detail panel, highlight previews that start at the chorus,
+          a clearer stage start, and in-game volume sliders + hotkeys.
           Your maps, scores and settings are kept across updates.</p>
       </section>
     </div>
@@ -327,6 +332,15 @@
   <div id="pause-overlay" class="overlay" hidden>
     <div class="overlay-card">
       <h2>Paused</h2>
+      <div class="pause-volumes">
+        <label class="row"><span>🎵 Music <b id="pause-music-val"></b></span>
+          <input type="range" id="pause-music-vol" min="0" max="1" step="0.05"></label>
+        <label class="row"><span>🔔 Hit sound <b id="pause-sfx-val"></b></span>
+          <input type="range" id="pause-sfx-vol" min="0" max="1" step="0.05"></label>
+        <label class="row"><span>🔊 Master <b id="pause-master-val"></b></span>
+          <input type="range" id="pause-master-vol" min="0" max="1" step="0.05"></label>
+        <p class="hint">Hotkeys in game: [ ] music · ; ' hit sound</p>
+      </div>
       <button id="pause-resume" class="btn primary big">Resume</button>
       <button id="pause-restart" class="btn big">Restart</button>
       <button id="pause-quit" class="btn big">Quit stage</button>

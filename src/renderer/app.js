@@ -13,8 +13,15 @@
     tutorialDone: {}, // tutorialId -> true
     seenTutorialPrompt: false,
     maps: [],         // builtin + custom, rebuilt on render
-    selectedId: null,
-    previewTimer: null
+    selectedId: null, // selected difficulty (map id)
+    selectedSetKey: null,
+    visibleSets: [],
+    previewTimer: null,
+    previewFadeTimer: null,
+    previewUiTimer: null,
+    previewToken: 0,
+    previewInfo: null,
+    bgCache: {}
   };
   window.BF.state = state;
 
@@ -121,63 +128,148 @@
   }
   function coverLetter(map) { return escapeHtml((map.title || '?').trim().charAt(0).toUpperCase()); }
 
+  /* ---------- song select: grouped beatmap sets ---------- */
+  function normKeyPart(v) { return String(v || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+  function audioKey(map) {
+    const a = map.audio || {};
+    return a.storedName || a.fileName || a.trackId || '';
+  }
+  function setKeyFor(map) {
+    if (isTutorial(map)) return 'tutorial:' + map.id;
+    return [normKeyPart(map.title), normKeyPart(map.artist),
+      normKeyPart(map.creator), normKeyPart(audioKey(map))].join('|');
+  }
+  function groupSets(maps) {
+    const byKey = new Map();
+    for (const map of maps) {
+      const key = setKeyFor(map);
+      if (!byKey.has(key)) byKey.set(key, { key, maps: [] });
+      byKey.get(key).maps.push(map);
+    }
+    const sets = [...byKey.values()];
+    for (const set of sets) {
+      set.maps.sort((a, b) => logic.difficulty(a).rating - logic.difficulty(b).rating ||
+        a.difficultyName.localeCompare(b.difficultyName));
+      set.rep = set.maps[0];
+      set.minRating = logic.difficulty(set.maps[0]).rating;
+      set.maxRating = logic.difficulty(set.maps[set.maps.length - 1]).rating;
+      set.best = set.maps.map(m => state.scores[m.id]).filter(Boolean)
+        .sort((a, b) => b.score - a.score)[0] || null;
+    }
+    return sets;
+  }
+  function selectedSet() {
+    // Selected difficulty is the source of truth; the cached key can
+    // lag after imports/results set selectedId directly.
+    return state.visibleSets.find(s => s.maps.some(m => m.id === state.selectedId)) ||
+      state.visibleSets.find(s => s.key === state.selectedSetKey) || null;
+  }
+  function selectDifficulty(map, opts) {
+    if (!map) return;
+    state.selectedId = map.id;
+    state.selectedSetKey = setKeyFor(map);
+    renderSongList();
+    if (!opts || opts.preview !== false) schedulePreview(map);
+    scrollSelectedIntoView();
+  }
+  function selectSet(set, opts) {
+    if (!set) return;
+    const keep = set.maps.find(m => m.id === state.selectedId);
+    selectDifficulty(keep || set.maps[0], opts);
+  }
+  function scrollSelectedIntoView() {
+    const el = document.querySelector('.song-card.selected');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  }
+
   function renderSongList() {
     state.maps = allMaps();
     const query = $('search').value.trim().toLowerCase();
     const keyFilter = $('filter-keys').value;
     const sourceFilter = $('filter-source').value;
     const sortBy = $('sort-by').value;
-    let maps = state.maps.filter(m => {
+    const maps = state.maps.filter(m => {
       if (keyFilter !== 'all' && m.keys !== Number(keyFilter)) return false;
       if (sourceFilter === 'builtin' && m.source !== 'builtin') return false;
       if (sourceFilter === 'tutorial' && m.source !== 'tutorial') return false;
       if (sourceFilter === 'custom' && m.source !== 'custom') return false;
       if (query) {
-        const hay = (m.title + ' ' + m.artist + ' ' + m.creator + ' ' + (m.tags || []).join(' ')).toLowerCase();
+        const hay = (m.title + ' ' + m.artist + ' ' + m.creator + ' ' +
+          m.difficultyName + ' ' + (m.tags || []).join(' ')).toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
     });
-    maps.sort((a, b) => {
-      const pin = (isTutorial(a) ? 0 : 1) - (isTutorial(b) ? 0 : 1);
+    const sets = groupSets(maps);
+    sets.sort((a, b) => {
+      const pin = (isTutorial(a.rep) ? 0 : 1) - (isTutorial(b.rep) ? 0 : 1);
       if (pin) return pin;
-      if (isTutorial(a) && isTutorial(b)) return a.tutorialOrder - b.tutorialOrder;
-      if (sortBy === 'title') return a.title.localeCompare(b.title);
-      if (sortBy === 'bpm') return a.bpm - b.bpm;
-      if (sortBy === 'best') return ((state.scores[b.id] || {}).score || 0) - ((state.scores[a.id] || {}).score || 0);
-      return logic.difficulty(a).rating - logic.difficulty(b).rating;
+      if (isTutorial(a.rep) && isTutorial(b.rep)) return a.rep.tutorialOrder - b.rep.tutorialOrder;
+      if (sortBy === 'title') return a.rep.title.localeCompare(b.rep.title);
+      if (sortBy === 'bpm') return a.rep.bpm - b.rep.bpm;
+      if (sortBy === 'best') return ((b.best || {}).score || 0) - ((a.best || {}).score || 0);
+      return a.minRating - b.minRating || a.rep.title.localeCompare(b.rep.title);
     });
+    state.visibleSets = sets;
+    if (!sets.some(s => s.maps.some(m => m.id === state.selectedId))) {
+      state.selectedId = sets.length ? sets[0].maps[0].id : null;
+    }
+    const sel = selectedSet();
+    state.selectedSetKey = sel ? sel.key : null;
+    const countEl = $('stage-count');
+    if (countEl) countEl.textContent = sets.length + ' beatmap set' + (sets.length === 1 ? '' : 's') +
+      ' · ' + maps.length + ' difficulties · ↑ ↓ choose a set · ← → difficulty · Enter play.';
     const list = $('song-list');
     list.innerHTML = '';
-    $('song-empty').hidden = maps.length > 0;
-    if (!maps.find(m => m.id === state.selectedId)) state.selectedId = maps.length ? maps[0].id : null;
-    for (const map of maps) {
-      const diff = difficultyLabel(map);
-      const best = state.scores[map.id];
+    $('song-empty').hidden = sets.length > 0;
+    for (const set of sets) {
+      const map = set.maps.find(m => m.id === state.selectedId) || set.rep;
+      const isSel = sel && set.key === sel.key;
       const card = document.createElement('div');
-      card.className = 'song-card' + (map.id === state.selectedId ? ' selected' : '');
+      card.className = 'song-card' + (isSel ? ' selected' : '');
+      card.dataset.setKey = set.key;
+      card.setAttribute('role', 'option');
+      card.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      const stars = set.maps.length > 1
+        ? '★' + set.minRating.toFixed(2) + '–' + set.maxRating.toFixed(2)
+        : '★' + set.minRating.toFixed(2);
       card.innerHTML =
-        '<div class="song-cover" style="' + coverStyle(map) + '">' + coverLetter(map) + '</div>' +
-        '<div><div class="song-title">' + escapeHtml(map.title) + '</div>' +
+        '<div class="song-cover" style="' + coverStyle(map) + '"><span>' + coverLetter(map) + '</span></div>' +
+        '<div class="song-main"><div class="song-title">' + escapeHtml(map.title) + '</div>' +
         '<div class="song-meta">' + escapeHtml(map.artist) + ' · mapped by ' + escapeHtml(map.creator) + '</div>' +
         '<div class="song-badges">' +
-        '<span class="badge diff">' + escapeHtml(map.difficultyName) + ' · ' + diff.rating.toFixed(2) + '</span>' +
-        '<span class="badge">' + diff.label + '</span>' +
-        '<span class="badge">' + map.keys + 'K</span>' +
+        '<span class="badge diff">' + stars + '</span>' +
+        '<span class="badge">' + set.maps.length + (set.maps.length === 1 ? ' difficulty' : ' difficulties') + '</span>' +
+        '<span class="badge">' + [...new Set(set.maps.map(m => m.keys + 'K'))].join(' / ') + '</span>' +
         '<span class="badge">' + Math.round(map.bpm) + ' BPM</span>' +
-        '<span class="badge">' + logic.formatTime(map.durationMs) + '</span>' +
         (map.source === 'tutorial'
           ? '<span class="badge mine">🎓 Tutorial</span>' +
             (state.tutorialDone[map.id] ? '<span class="badge">✓ Completed</span>' : '')
-          : map.source === 'builtin' ? '<span class="badge">Built-in stage</span>'
+          : map.source === 'builtin' ? '<span class="badge">Built-in</span>'
             : '<span class="badge mine">My map</span>') +
-        '</div></div>' +
-        '<div class="song-best">' + (best
-          ? '<div class="grade">' + best.grade + '</div>' + best.accuracy.toFixed(2) + '%'
-          : 'No score yet') + '</div>';
-      card.onclick = () => { state.selectedId = map.id; renderSongList(); preview(map); };
+        '</div>' +
+        (isSel && set.maps.length > 1
+          ? '<div class="song-diff-chips">' + set.maps.map(m =>
+              '<button class="diff-chip' + (m.id === state.selectedId ? ' active' : '') +
+              '" data-diff-id="' + escapeHtml(m.id) + '">' + escapeHtml(m.difficultyName) +
+              ' ★' + logic.difficulty(m).rating.toFixed(2) + '</button>').join('') + '</div>'
+          : '') +
+        '</div>' +
+        '<div class="song-best">' + (set.best
+          ? '<div class="grade">' + set.best.grade + '</div>' + set.best.accuracy.toFixed(2) + '%'
+          : '<div class="grade dim">—</div>No score') + '</div>';
+      card.onclick = () => selectSet(set);
       card.ondblclick = () => startGame(map, {});
+      card.querySelectorAll('.diff-chip').forEach(chip => {
+        chip.onclick = e => {
+          e.stopPropagation();
+          const diff = set.maps.find(m => m.id === chip.dataset.diffId);
+          if (diff) selectDifficulty(diff);
+        };
+        chip.ondblclick = e => e.stopPropagation();
+      });
       list.appendChild(card);
+      applyCoverBackground(card.querySelector('.song-cover'), map);
     }
     renderDetail();
     updateKeysHint();
@@ -186,29 +278,74 @@
 
   function selectedMap() { return state.maps.find(m => m.id === state.selectedId) || null; }
 
+  /* Per-map background art for covers/detail, cached as data URLs.
+   * Gradient + initial letter remains the fallback. */
+  function applyCoverBackground(el, map) {
+    if (!el || !map || !map.background) return;
+    const show = url => {
+      if (!url || !el.isConnected) return;
+      el.style.backgroundImage = 'linear-gradient(180deg,rgba(10,6,26,.08),rgba(10,6,26,.55)),url("' + url + '")';
+      el.classList.add('has-bg');
+    };
+    if (map.background.dataUrl) { show(map.background.dataUrl); return; }
+    const name = map.background.storedName;
+    if (!name) return;
+    if (state.bgCache[name]) { show(state.bgCache[name]); return; }
+    window.BF.storage.readFileBytes('background', map.background)
+      .then(bytes => {
+        const url = window.BF.storage.bytesToDataUrl(bytes, 'image/png');
+        state.bgCache[name] = url;
+        show(url);
+      })
+      .catch(() => { /* gradient fallback */ });
+  }
+
   function renderDetail() {
     const map = selectedMap();
+    const set = selectedSet();
     const el = $('detail-card');
-    if (!map) { el.innerHTML = '<p class="hint">No stage selected.</p>'; return; }
+    if (!map || !set) { el.innerHTML = '<p class="hint">No stage selected.</p>'; return; }
     const diff = difficultyLabel(map);
     const best = state.scores[map.id];
+    const preview = logic.previewPointMs(map, PREVIEW_CLIP_MS);
     el.innerHTML =
-      '<div class="detail-cover" style="' + coverStyle(map) + '">' + coverLetter(map) + '</div>' +
-      '<h2>' + escapeHtml(map.title) + '</h2>' +
-      '<div class="song-meta">' + escapeHtml(map.artist) + ' · ' + escapeHtml(map.genre || 'K-Pop') + '</div>' +
-      '<div class="detail-stats">' +
-      '<span>Difficulty <b>' + escapeHtml(map.difficultyName) + ' ' + diff.rating.toFixed(2) + '</b></span>' +
-      '<span>Level <b>' + diff.label + '</b></span>' +
-      '<span>Keys <b>' + map.keys + 'K</b></span>' +
-      '<span>BPM <b>' + Math.round(map.bpm) + '</b></span>' +
-      '<span>Length <b>' + logic.formatTime(map.durationMs) + '</b></span>' +
-      '<span>Notes <b>' + map.notes.length + '</b></span>' +
-      '<span>Mapper <b>' + escapeHtml(map.creator) + '</b></span>' +
-      '<span>Best <b>' + (best ? best.grade + ' · ' + best.accuracy.toFixed(2) + '% · ' + best.score.toLocaleString() : '—') + '</b></span>' +
+      '<div class="detail-cover" style="' + coverStyle(map) + '">' +
+        '<span class="detail-cover-letter">' + coverLetter(map) + '</span>' +
+        '<div class="detail-cover-shade"></div>' +
+        '<div class="detail-heading"><h2>' + escapeHtml(map.title) + '</h2>' +
+        '<div class="detail-artist">' + escapeHtml(map.artist) + '</div></div>' +
+        (set.best ? '<div class="detail-grade">' + set.best.grade + '</div>' : '') +
+      '</div>' +
+      '<div class="detail-meta">' +
+        '<span>🎧 ' + escapeHtml(map.genre || 'K-Pop') + '</span>' +
+        '<span>✏️ ' + escapeHtml(map.creator) + '</span>' +
+        '<span>♩ ' + Math.round(map.bpm) + ' BPM</span>' +
+        '<span>⏱ ' + logic.formatTime(map.durationMs) + '</span>' +
+        '<span>' + set.maps.length + (set.maps.length === 1 ? ' difficulty' : ' difficulties') + '</span>' +
+      '</div>' +
+      '<div class="preview-bar" id="preview-bar">' +
+        '<button class="preview-play" id="detail-preview" title="Play highlight preview">▶</button>' +
+        '<div class="preview-track"><div class="preview-fill" id="preview-fill"></div></div>' +
+        '<span class="preview-label" id="preview-label">♪ ' + escapeHtml(preview.label) +
+          ' · ' + logic.formatTime(preview.startMs) + '</span>' +
+      '</div>' +
+      '<div class="difficulty-list" role="listbox" aria-label="Difficulties">' +
+      set.maps.map(m => {
+        const d = difficultyLabel(m);
+        const b = state.scores[m.id];
+        return '<button class="difficulty-row' + (m.id === map.id ? ' active' : '') +
+          '" data-diff-id="' + escapeHtml(m.id) + '" role="option" aria-selected="' +
+          (m.id === map.id) + '">' +
+          '<span class="diff-name">' + escapeHtml(m.difficultyName) + '</span>' +
+          '<span class="diff-stars">★ ' + d.rating.toFixed(2) + '</span>' +
+          '<span class="diff-sub">' + m.keys + 'K · ' + d.label + ' · ' + m.notes.length + ' notes</span>' +
+          '<span class="diff-best">' + (b
+            ? '<b>' + b.grade + '</b> ' + b.accuracy.toFixed(2) + '% · ' + b.score.toLocaleString()
+            : 'No score yet') + '</span></button>';
+      }).join('') +
       '</div>' +
       '<button class="btn primary big play-btn" id="detail-play">▶ Take the stage</button>' +
-      '<div class="btn-row wrap">' +
-      '<button class="btn small" id="detail-preview">♪ Preview</button>' +
+      '<div class="btn-row wrap detail-actions">' +
       (map.source === 'custom'
         ? '<button class="btn small" id="detail-edit">✏️ Edit map</button>' +
           '<button class="btn small" id="detail-export-package">📦 Export package…</button>' +
@@ -220,9 +357,23 @@
         ? '<p class="hint">Guided lesson with on-screen prompts — no-fail is on, ' +
           'so just learn the ropes. ' +
           (state.tutorialDone[map.id] ? '✓ Completed — replay any time.' : 'Finish it to earn the checkmark.') + '</p>'
-        : '<p class="hint">Double-click a stage to play instantly.</p>');
+        : '<p class="hint">↑ ↓ sets · ← → difficulty · Enter or double-click to play.</p>');
+    applyCoverBackground(el.querySelector('.detail-cover'), map);
     $('detail-play').onclick = () => startGame(map, {});
-    $('detail-preview').onclick = () => preview(map);
+    $('detail-preview').onclick = () => {
+      if (state.previewInfo && state.previewInfo.mapId === map.id) stopPreview();
+      else preview(map);
+    };
+    el.querySelectorAll('.difficulty-row').forEach(row => {
+      row.onclick = () => {
+        const diffMap = set.maps.find(m => m.id === row.dataset.diffId);
+        if (diffMap && diffMap.id !== state.selectedId) selectDifficulty(diffMap);
+      };
+      row.ondblclick = () => {
+        const diffMap = set.maps.find(m => m.id === row.dataset.diffId);
+        if (diffMap) startGame(diffMap, {});
+      };
+    });
     const editBtn = $('detail-edit');
     if (editBtn) editBtn.onclick = () => window.BF.editor.open(window.BF.parsers.cleanMap(map));
     const remixBtn = $('detail-remix');
@@ -259,6 +410,7 @@
       await saveData();
       renderSongList();
     };
+    updatePreviewUi();
   }
 
   function updateKeysHint() {
@@ -270,29 +422,116 @@
       window.BF.game.keyLabel(state.settings.restartKey) + ' quick restart';
   }
 
-  /* ---------- preview ---------- */
+  /* ---------- highlight preview ---------- */
+  const PREVIEW_CLIP_MS = 15000;
+  let previewDebounce = null;
+  function schedulePreview(map) {
+    clearTimeout(previewDebounce);
+    previewDebounce = setTimeout(() => preview(map), 220);
+  }
   async function preview(map) {
-    stopPreview();
+    if (!map) return;
+    const token = ++state.previewToken;
+    clearTimeout(state.previewTimer);
+    clearTimeout(state.previewFadeTimer);
     try {
+      const point = logic.previewPointMs(map, PREVIEW_CLIP_MS);
       window.BF.audio.ensureCtx();
-      window.BF.audio.setVolumes(state.settings.previewVolume, state.settings.sfxVolume, state.settings.masterVolume);
+      window.BF.audio.setVolumes(0, state.settings.sfxVolume, state.settings.masterVolume);
       window.BF.audio.setHitsoundStyle(state.settings.hitsoundStyle);
-      const startFrom = Math.min(30000, (map.durationMs || 60000) * 0.35);
       if (map.audio && map.audio.type === 'file') {
         const bytes = await window.BF.storage.readFileBytes('audio', map.audio);
         const buffer = await window.BF.audio.decode(bytes);
-        window.BF.audio.playBuffer(buffer, { startFromMs: startFrom, bpm: map.bpm, offsetMs: map.offsetMs });
+        if (token !== state.previewToken) return; // selection moved on
+        window.BF.audio.playBuffer(buffer, { startFromMs: point.startMs, bpm: map.bpm, offsetMs: map.offsetMs });
       } else {
         window.BF.audio.playProcedural(trackFor(map),
-          { startFromMs: startFrom, bpm: map.bpm, offsetMs: map.offsetMs });
+          { startFromMs: point.startMs, bpm: map.bpm, offsetMs: map.offsetMs });
       }
-      state.previewTimer = setTimeout(stopPreview, 12000);
+      state.previewInfo = { mapId: map.id, startMs: point.startMs,
+        endMs: point.startMs + PREVIEW_CLIP_MS, label: point.label };
+      window.BF.audio.fadeMusicTo(state.settings.previewVolume, 0.7);
+      state.previewFadeTimer = setTimeout(() => {
+        if (token === state.previewToken) window.BF.audio.fadeMusicTo(0, 0.9);
+      }, PREVIEW_CLIP_MS - 900);
+      state.previewTimer = setTimeout(() => {
+        if (token === state.previewToken) stopPreview();
+      }, PREVIEW_CLIP_MS);
+      clearInterval(state.previewUiTimer);
+      state.previewUiTimer = setInterval(updatePreviewUi, 180);
+      updatePreviewUi();
     } catch (e) { /* preview is best-effort */ }
   }
-  function stopPreview() {
-    clearTimeout(state.previewTimer);
-    if (!window.BF.game.isRunning()) window.BF.audio.stop();
+  function updatePreviewUi() {
+    const fill = $('preview-fill');
+    const btn = $('detail-preview');
+    const label = $('preview-label');
+    const info = state.previewInfo;
+    const map = selectedMap();
+    const active = !!(info && map && info.mapId === map.id && window.BF.audio.isPlaying());
+    if (btn) btn.textContent = active ? '⏸' : '▶';
+    if (fill) {
+      const pct = active
+        ? logic.clamp((window.BF.audio.positionMs() - info.startMs) /
+            Math.max(1, info.endMs - info.startMs), 0, 1) * 100
+        : 0;
+      fill.style.width = pct.toFixed(1) + '%';
+    }
+    if (label && map) {
+      const point = active ? info : logic.previewPointMs(map, PREVIEW_CLIP_MS);
+      label.textContent = '♪ ' + point.label + ' · ' + logic.formatTime(point.startMs);
+    }
+    const bar = $('preview-bar');
+    if (bar) bar.classList.toggle('playing', active);
   }
+  function stopPreview() {
+    state.previewToken++;
+    clearTimeout(previewDebounce);
+    clearTimeout(state.previewTimer);
+    clearTimeout(state.previewFadeTimer);
+    clearInterval(state.previewUiTimer);
+    state.previewInfo = null;
+    if (!window.BF.game.isRunning()) window.BF.audio.stop();
+    updatePreviewUi();
+  }
+  window.BF.previewState = () => state.previewInfo;
+
+  /* ---------- in-game volume (pause sliders + hotkeys) ---------- */
+  const VOLUME_FIELDS = { music: 'musicVolume', sfx: 'sfxVolume', master: 'masterVolume' };
+  function syncVolumeUi() {
+    const s = state.settings;
+    const set = (id, v) => { const el = $(id); if (el) el.value = v; };
+    const text = (id, v) => { const el = $(id); if (el) el.textContent = Math.round(v * 100) + '%'; };
+    set('pause-music-vol', s.musicVolume); text('pause-music-val', s.musicVolume);
+    set('pause-sfx-vol', s.sfxVolume); text('pause-sfx-val', s.sfxVolume);
+    set('pause-master-vol', s.masterVolume); text('pause-master-val', s.masterVolume);
+    set('set-music-vol', s.musicVolume); text('set-music-vol-val', s.musicVolume);
+    set('set-sfx-vol', s.sfxVolume); text('set-sfx-vol-val', s.sfxVolume);
+    set('set-master-vol', s.masterVolume); text('set-master-vol-val', s.masterVolume);
+  }
+  function setVolume(kind, value, opts) {
+    const field = VOLUME_FIELDS[kind];
+    if (!field) return null;
+    state.settings[field] = logic.stepVolume(value, 0);
+    window.BF.audio.ensureCtx();
+    window.BF.audio.setVolumes(state.settings.musicVolume,
+      state.settings.sfxVolume, state.settings.masterVolume);
+    syncVolumeUi();
+    saveDataSoon();
+    if (!opts || opts.toast !== false) {
+      toast((kind === 'music' ? '🎵 Music' : kind === 'sfx' ? '🔔 Hit sound' : '🔊 Master') +
+        ' volume ' + Math.round(state.settings[field] * 100) + '%');
+    }
+    return state.settings[field];
+  }
+  function adjustVolume(kind, delta) {
+    const field = VOLUME_FIELDS[kind];
+    if (!field) return null;
+    return setVolume(kind, logic.stepVolume(state.settings[field], delta));
+  }
+  window.BF.setVolume = setVolume;
+  window.BF.adjustVolume = adjustVolume;
+  window.BF.syncVolumeUi = syncVolumeUi;
 
   /* ---------- export as packaged mapset (.biasbeatset) ---------- */
   async function exportPackage(map) {
@@ -1214,6 +1453,8 @@
       '<p><b>4K:</b> D F J K &nbsp;·&nbsp; <b>7K:</b> S D F Space J K L (remappable in Settings)</p>' +
       '<p><b>Judgements:</b> Marvelous ±25ms · Perfect ±50 · Great ±100 · Good ±150 · Bad ±200 · Miss beyond that.</p>' +
       '<p><b>During a stage:</b> Esc (or your pause key) pause · quick-restart key restarts · F11 fullscreen. Pause/restart keys are remappable in Settings → Controls.</p>' +
+      '<p><b>Volume in game:</b> [ ] music · ; \' hit sound — or use the sliders in the pause menu. Changes save automatically.</p>' +
+      '<p><b>Song select:</b> ↑ ↓ choose a beatmap set, ← → switch difficulty, Enter plays. Previews start at the chorus/highlight.</p>' +
       '<p><b>Mapping:</b> “Map a K-pop song” → attach your audio → set BPM/offset → mark sections ' +
       '(Intro/Verse/Chorus…), add fanchant lines, auto-chart a draft, then refine. ' +
       'Click = tap note, drag = hold, right-click = delete, Ctrl+Z = undo.</p>' +
@@ -1267,6 +1508,42 @@
     $('pause-quit').onclick = () => window.BF.game.quit();
     $('fail-retry').onclick = () => window.BF.game.restart();
     $('fail-quit').onclick = () => window.BF.game.quit();
+    // Pause-menu volume sliders: live-apply + persist (no toast spam).
+    for (const [id, kind] of [['pause-music-vol', 'music'],
+        ['pause-sfx-vol', 'sfx'], ['pause-master-vol', 'master']]) {
+      $(id).addEventListener('input', e => setVolume(kind, Number(e.target.value), { toast: false }));
+    }
+    syncVolumeUi();
+    // Song-select keyboard navigation.
+    window.addEventListener('keydown', e => {
+      if (!$('screen-stage').classList.contains('active')) return;
+      if (!$('modal').hidden || window.BF.game.isRunning()) return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const sets = state.visibleSets;
+      if (!sets.length) return;
+      const setIdx = Math.max(0, sets.findIndex(s2 => s2.key === state.selectedSetKey));
+      const set = sets[setIdx];
+      if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
+        e.preventDefault();
+        const next = sets[logic.clamp(setIdx + (e.code === 'ArrowDown' ? 1 : -1), 0, sets.length - 1)];
+        if (next && next.key !== set.key) selectSet(next);
+      } else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+        e.preventDefault();
+        const diffIdx = Math.max(0, set.maps.findIndex(m => m.id === state.selectedId));
+        const next = set.maps[logic.clamp(diffIdx + (e.code === 'ArrowRight' ? 1 : -1),
+          0, set.maps.length - 1)];
+        if (next && next.id !== state.selectedId) selectDifficulty(next);
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        const map = selectedMap();
+        if (map) startGame(map, {});
+      } else if (e.code === 'PageDown' || e.code === 'PageUp') {
+        e.preventDefault();
+        const next = sets[logic.clamp(setIdx + (e.code === 'PageDown' ? 5 : -5), 0, sets.length - 1)];
+        if (next && next.key !== set.key) selectSet(next);
+      }
+    });
 
     window.addEventListener('keydown', e => {
       if (e.code === 'F11') { e.preventDefault(); toggleFullscreen(); }

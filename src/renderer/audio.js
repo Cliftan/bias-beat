@@ -63,6 +63,15 @@
       if (master != null) this.masterVolume = master;
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
     }
+    /* Smooth music-gain ramp (preview fade in/out). */
+    fadeMusicTo(value, seconds) {
+      this.ensureCtx();
+      const t = this.ctx.currentTime;
+      const gain = this.musicGain.gain;
+      gain.cancelScheduledValues(t);
+      gain.setValueAtTime(gain.value, t);
+      gain.linearRampToValueAtTime(Math.max(0, Math.min(1, value)), t + Math.max(0.01, seconds || 0.5));
+    }
     setMuted(muted) {
       this.muted = !!muted;
       if (this.masterGain) this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;

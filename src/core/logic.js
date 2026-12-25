@@ -378,12 +378,90 @@
     return [...dup];
   }
 
+  /* Song-select preview point: prefer a labelled highlight section
+   * (final chorus / chorus / drop / dance break / kiai), scored by
+   * label weight plus actual note density in the following 15s so a
+   * sparse "chorus" doesn't beat a dense drop. Falls back to 25% in.
+   * Always leaves room for the preview clip when the song is long
+   * enough. Returns {startMs, label}. */
+  const PREVIEW_SECTION_WEIGHTS = [
+    [/final chorus/i, 100], [/post[- ]?chorus/i, 72],
+    [/pre[- ]?chorus/i, 40], [/chorus/i, 90], [/drop/i, 88],
+    [/dance break/i, 84], [/kiai|highlight|climax/i, 82],
+    [/build/i, 55], [/rap/i, 48], [/verse/i, 30], [/bridge/i, 22],
+    [/intro|outro/i, 4]
+  ];
+  function previewPointMs(map, clipMs) {
+    const duration = Math.max(0, Number(map && map.durationMs) || 0);
+    const clip = Math.max(1000, Number(clipMs) || 12000);
+    const latestStart = Math.max(0, duration - Math.min(clip, duration || clip));
+    const notes = (map && map.notes) || [];
+    let best = null;
+    for (const section of (map && map.sections) || []) {
+      const time = Number(section && section.time);
+      if (!Number.isFinite(time) || time < 0 || time > latestStart) continue;
+      const label = String(section.label || 'Section');
+      let weight = 18;
+      for (const [re, w] of PREVIEW_SECTION_WEIGHTS) {
+        if (re.test(label)) { weight = w; break; }
+      }
+      if (weight < 40) continue; // verses/intros aren't highlights
+      let density = 0;
+      for (const n of notes) {
+        if (n.time >= time && n.time < time + 15000) density++;
+        if (n.time >= time + 15000) break;
+      }
+      // Density can break ties / promote a drop, but label dominates;
+      // slight preference for the first big moment over a later repeat.
+      const score = weight + Math.min(24, density / 8) - (duration ? (time / duration) * 4 : 0);
+      if (!best || score > best.score) best = { startMs: Math.round(time), label, score };
+    }
+    if (best) return { startMs: best.startMs, label: best.label };
+    return { startMs: Math.round(Math.min(latestStart, duration * 0.25)), label: 'Preview' };
+  }
+
+  /* Gameplay lead-in: even with countdown set to Skip, start far
+   * enough before song time 0 that the first note is already visible
+   * near the top of the highway and readable. Approach window matches
+   * the renderer's 1900/scrollSpeed. Capped so a very slow scroll
+   * speed doesn't add a long silence. */
+  function leadInMs(opts) {
+    const o = opts || {};
+    const countdown = clamp(Number(o.countdownMs) || 0, 0, 5000);
+    const scroll = clamp(Number(o.scrollSpeed) || 1.15, 0.4, 2.8);
+    const approachMs = 1900 / scroll;
+    const firstNote = Number.isFinite(Number(o.firstNoteMs)) ? Number(o.firstNoteMs) : Infinity;
+    const readableStart = firstNote - approachMs * 0.92;
+    const needed = readableStart < 0 ? -readableStart : 0;
+    return Math.round(clamp(Math.max(countdown, needed, 650), 650, 3200));
+  }
+
+  /* In-game volume hotkeys: [ ] = music, ; ' = hit-sound. Returns
+   * {kind:'music'|'sfx', delta} or null. A code the player bound to a
+   * lane / pause / restart never doubles as a volume key. */
+  const VOLUME_HOTKEYS = {
+    BracketLeft: { kind: 'music', delta: -0.05 },
+    BracketRight: { kind: 'music', delta: 0.05 },
+    Semicolon: { kind: 'sfx', delta: -0.05 },
+    Quote: { kind: 'sfx', delta: 0.05 }
+  };
+  function volumeHotkey(code, reservedCodes) {
+    const hit = VOLUME_HOTKEYS[code];
+    if (!hit) return null;
+    if (Array.isArray(reservedCodes) && reservedCodes.includes(code)) return null;
+    return { kind: hit.kind, delta: hit.delta };
+  }
+  function stepVolume(current, delta) {
+    return Math.round(clamp((Number(current) || 0) + (Number(delta) || 0), 0, 1) * 100) / 100;
+  }
+
   return {
     JUDGEMENTS, HIT_WINDOW_MS, judge, accuracy, grade, clamp,
     hashString, mulberry32, sortNotes, validateChart, difficulty,
     snapTime, autoChart, applyMods, formatTime, uid,
     DEFAULT_SETTINGS, mergeSettings, calibrationOffset, duplicateBinds,
     effectivePositionMs, normalizeChartOffset,
+    previewPointMs, leadInMs, volumeHotkey, stepVolume,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS
   };
 });

@@ -241,3 +241,51 @@ test('normalizeChartOffset: whole-beat phase preserved', () => {
   assert.equal(logic.normalizeChartOffset(1500, 120), 0); // 3 beats
   assert.equal(logic.normalizeChartOffset(-100, 120), 400);
 });
+
+test('previewPointMs: highlight section beats intro/verse, density breaks ties', () => {
+  const notes = [];
+  for (let t = 60000; t < 75000; t += 250) notes.push({ time: t, lane: 0 });
+  const map = { durationMs: 180000, notes, sections: [
+    { time: 0, label: 'Intro' }, { time: 15000, label: 'Verse' },
+    { time: 45000, label: 'Pre-Chorus' }, { time: 60000, label: 'Chorus' },
+    { time: 120000, label: 'Bridge' }, { time: 150000, label: 'Final Chorus' }] };
+  // Final Chorus label wins despite the first chorus being denser.
+  assert.deepEqual(logic.previewPointMs(map), { startMs: 150000, label: 'Final Chorus' });
+  const noFinal = { ...map, sections: map.sections.slice(0, 5) };
+  assert.equal(logic.previewPointMs(noFinal).startMs, 60000);
+  // No highlight sections: 25% in, leaving room for the clip.
+  assert.deepEqual(logic.previewPointMs({ durationMs: 180000, notes: [], sections: [] }),
+    { startMs: 45000, label: 'Preview' });
+  assert.equal(logic.previewPointMs({ durationMs: 10000, notes: [], sections: [] }).startMs, 0);
+  // A chorus too close to the end to preview is skipped.
+  const late = { durationMs: 70000, notes: [], sections: [{ time: 65000, label: 'Chorus' }] };
+  assert.equal(logic.previewPointMs(late).label, 'Preview');
+});
+
+test('leadInMs: first note readable even with countdown skipped', () => {
+  // First note at 300ms, default scroll: approach ~1652ms, so the
+  // stage must start ~1.22s before song time 0.
+  const lead = logic.leadInMs({ countdownMs: 0, firstNoteMs: 300, scrollSpeed: 1.15 });
+  assert.ok(lead >= 1200 && lead <= 1300, 'lead ' + lead);
+  assert.ok(300 + lead <= 1900 / 1.15, 'first note inside approach window at stage start');
+  // Late first note: countdown setting rules, with a 650ms floor.
+  assert.equal(logic.leadInMs({ countdownMs: 1800, firstNoteMs: 8000, scrollSpeed: 1.15 }), 1800);
+  assert.equal(logic.leadInMs({ countdownMs: 0, firstNoteMs: 8000, scrollSpeed: 1.15 }), 650);
+  // Slow scroll speed is capped, fast scroll needs less lead-in.
+  assert.equal(logic.leadInMs({ countdownMs: 0, firstNoteMs: 0, scrollSpeed: 0.4 }), 3200);
+  assert.ok(logic.leadInMs({ countdownMs: 0, firstNoteMs: 0, scrollSpeed: 2.8 }) < 900);
+});
+
+test('volume hotkeys: mapping, reserved binds, clamping', () => {
+  assert.deepEqual(logic.volumeHotkey('BracketLeft', []), { kind: 'music', delta: -0.05 });
+  assert.deepEqual(logic.volumeHotkey('BracketRight', []), { kind: 'music', delta: 0.05 });
+  assert.deepEqual(logic.volumeHotkey('Semicolon', []), { kind: 'sfx', delta: -0.05 });
+  assert.deepEqual(logic.volumeHotkey('Quote', []), { kind: 'sfx', delta: 0.05 });
+  assert.equal(logic.volumeHotkey('KeyD', []), null);
+  // A lane/pause/restart bind on the same code wins over volume.
+  assert.equal(logic.volumeHotkey('BracketLeft', ['BracketLeft']), null);
+  assert.equal(logic.stepVolume(0.8, 0.05), 0.85);
+  assert.equal(logic.stepVolume(0.98, 0.05), 1);
+  assert.equal(logic.stepVolume(0.02, -0.05), 0);
+  assert.equal(logic.stepVolume(NaN, 0.05), 0.05);
+});

@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.3.0 — 2026-12-24
+
+- **Modernized song select** (osu!-inspired, original Bias Beat styling):
+  difficulties of the same song group into one beatmap set in a
+  scrollable list on the right, with a large detail panel on the left —
+  background art, title/artist/mapper/BPM/length, selectable difficulty
+  rows with stars, note counts and best score/grade/accuracy per
+  difficulty, mods, and Play/Edit actions. Search, 4K/7K + source
+  filters, sorting, tutorial pinning/checkmarks and custom maps all
+  carry over. Keyboard: ↑ ↓ sets, ← → difficulty, Enter plays;
+  double-click plays too.
+- **Highlight previews**: selecting a set previews from its chorus /
+  drop / dance-break section (scored by section label + note density;
+  otherwise ~25% in), with fade in/out and a progress bar showing the
+  section and timestamp.
+- **Clearer stage start**: the first notes are already visible during
+  the countdown/lead-in — even with countdown set to Skip, the stage
+  starts early enough for the first note to be readable, with a READY
+  title card and first-note timer.
+- **In-game volume controls**: music / hit-sound / master sliders in
+  the pause menu, plus hotkeys during gameplay — `[` `]` music,
+  `;` `'` hit sound (a lane/pause/restart bind on those keys wins).
+  Changes apply live and persist to Settings.
+
 ## v1.2.1 — 2026-12-24
 
 - **Timing fix: beatmaps felt off-beat.** The game now compensates

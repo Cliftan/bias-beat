@@ -82,6 +82,11 @@ chart and song onto the window together and they pair automatically).
 - Judgements: Marvelous ±25ms · Perfect ±50 · Great ±100 · Good ±150 ·
   Bad ±200 · Miss. Combo, accuracy, score, health bar, early/late readout.
 - `Esc` pause (remappable) · `` ` `` quick restart (remappable) · `F11` fullscreen
+- **Song select**: difficulties group into beatmap sets; big detail
+  panel (background art, difficulty rows, best scores), highlight
+  previews that start at the chorus, ↑ ↓ / ← → / Enter navigation.
+- **Volume in game**: `[` `]` music · `;` `'` hit sound, or the
+  sliders in the pause menu — applied live and saved.
 - Mods: rate 0.80x–1.25x, Mirror, Random, No-fail.
 - **Tabbed Settings** (Gameplay / Graphics & Effects / Audio / Controls /
   General) with a live preview: scroll speed, audio offset with a

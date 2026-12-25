@@ -98,9 +98,14 @@
     await loadBackground(map);
     const durationMs = G.audioBuffer ? G.audioBuffer.duration * 1000 : map.durationMs;
     G.durationMs = durationMs;
+    // Lead-in guarantees the first note is visible/readable at stage
+    // start, even when the countdown setting is Skip.
+    const firstNoteMs = G.notes.length ? G.notes[0].time : Infinity;
+    G.leadInMs = logic.leadInMs({ countdownMs: settings.countdownMs,
+      firstNoteMs, scrollSpeed: settings.scrollSpeed });
     const playOpts = {
       rate: settings.rate, bpm: map.bpm, offsetMs: map.offsetMs,
-      startFromMs: -(settings.countdownMs != null ? settings.countdownMs : 1800), durationMs,
+      startFromMs: -G.leadInMs, durationMs,
       onEnded: () => { if (G.running && !G.finished) finish(); }
     };
     if (G.audioBuffer) window.BF.audio.playBuffer(G.audioBuffer, playOpts);
@@ -134,6 +139,7 @@
     if (!G.running || G.paused || G.finished) return;
     G.paused = true;
     await window.BF.audio.pause();
+    if (window.BF.syncVolumeUi) window.BF.syncVolumeUi();
     document.getElementById('pause-overlay').hidden = false;
   }
   async function resume() {
@@ -197,6 +203,16 @@
     if (e.code === 'Escape' || e.code === G.settings.pauseKey) {
       e.preventDefault();
       if (G.paused) resume(); else pause();
+      return;
+    }
+    // Volume hotkeys work playing or paused; a lane/pause/restart
+    // bind on the same code always wins.
+    const reserved = [...G.settings.keybinds4, ...G.settings.keybinds7,
+      G.settings.pauseKey, G.settings.restartKey, 'Escape'];
+    const vol = logic.volumeHotkey(e.code, reserved);
+    if (vol && window.BF.adjustVolume) {
+      e.preventDefault();
+      window.BF.adjustVolume(vol.kind, vol.delta); // holding the key keeps stepping
       return;
     }
     if (G.paused || G.finished) return;
@@ -502,11 +518,20 @@
     ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 28, 62);
 
     if (pos < 0) {
+      // Ready state: title, countdown, and the first notes already
+      // falling into view so the start is never a surprise.
       ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = '800 30px "Segoe UI", sans-serif';
+      ctx.fillText(G.map.title, W / 2, H * 0.30);
+      ctx.font = '600 16px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillText(G.map.artist + ' · ' + G.map.difficultyName, W / 2, H * 0.30 + 26);
       ctx.fillStyle = '#fff'; ctx.font = '900 84px "Segoe UI", sans-serif';
       ctx.fillText(String(Math.max(1, Math.ceil(-pos / 1000))), W / 2, H * 0.45);
-      ctx.font = '600 18px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
-      ctx.fillText('Get ready…', W / 2, H * 0.45 + 44);
+      ctx.font = '700 18px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
+      const firstIn = G.notes.length ? Math.max(0, G.notes[0].time - pos) : 0;
+      ctx.fillText('READY — first note in ' + (firstIn / 1000).toFixed(1) + 's',
+        W / 2, H * 0.45 + 44);
     } else if (G.combo >= 2 && G.settings.showCombo) {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff'; ctx.font = '900 ' + Math.round(52 * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
@@ -587,6 +612,8 @@
     start, quit, restart, pause, resume,
     isRunning: () => G.running,
     isPaused: () => G.paused,
+    leadInMs: () => G.leadInMs || 0,
+    positionMs: () => effectivePos(0),
     keyLabel, SKIN_COLORS
   };
   // Silence unused warning for config (kept for future branding hooks).

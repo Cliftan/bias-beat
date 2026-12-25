@@ -440,6 +440,85 @@ function runSmoke(window) {
         window.BF.showScreen('stage'); window.BF.renderSongList();
         await sleep(200);
 
+
+        // --- v1.3 song select / preview / volume ---
+        // Two difficulties of one set group into a single list row.
+        const setBase = window.BF.newCustomMap({ type: 'builtin', trackId: 'neon-comeback' });
+        for (const [diffName, n] of [['Debut', 40], ['Comeback', 90]]) {
+          const m = JSON.parse(JSON.stringify(setBase));
+          m.id = 'smoke-set-' + diffName.toLowerCase();
+          m.title = 'Smoke Set Song'; m.artist = 'Smoke Artist'; m.creator = 'Smoke Mapper';
+          m.difficultyName = diffName; m.durationMs = 180000; m.bpm = 120;
+          m.sections = [{ time: 0, label: 'Intro' }, { time: 60000, label: 'Chorus' }];
+          m.notes = Array.from({ length: n }, (_, i) => ({ time: 1000 + i * 500, lane: i % 4 }));
+          window.BF.state.customMaps.push(m);
+        }
+        window.BF.state.selectedId = 'smoke-set-debut';
+        window.BF.renderSongList();
+        [...document.querySelectorAll('.song-card')]
+          .find(c => c.textContent.includes('Smoke Set Song')).click();
+        await sleep(700); // preview debounce + start
+        const setRows = [...document.querySelectorAll('.song-card')]
+          .filter(c => c.textContent.includes('Smoke Set Song'));
+        out.setGrouped = setRows.length === 1 &&
+          setRows[0].textContent.includes('2 difficulties');
+        out.difficultyRows = document.querySelectorAll('.difficulty-row').length;
+        out.detailPanel = !!document.querySelector('.detail-cover') &&
+          !!document.querySelector('#preview-bar');
+        const pv = window.BF.previewState();
+        out.previewHighlight = !!pv && pv.startMs === 60000 && pv.label === 'Chorus';
+        out.previewUi = document.querySelector('#preview-label').textContent.includes('Chorus');
+        // ArrowRight switches difficulty within the set.
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', bubbles: true }));
+        await sleep(150);
+        out.difficultyNav = window.BF.state.selectedId === 'smoke-set-comeback' &&
+          document.querySelector('.difficulty-row.active').textContent.includes('Comeback');
+        // ArrowDown moves to another set.
+        const beforeSet = window.BF.state.selectedSetKey;
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown', bubbles: true }));
+        await sleep(150);
+        out.setNav = window.BF.state.selectedSetKey !== beforeSet;
+        // Volume hotkeys + pause sliders, persisted.
+        window.BF.state.settings.countdownMs = 0; // Skip: lead-in must still cover first note
+        const early = JSON.parse(JSON.stringify(setBase));
+        early.id = 'smoke-early'; early.title = 'Smoke Early'; early.durationMs = 30000;
+        early.notes = [{ time: 300, lane: 0 }, { time: 1000, lane: 1 }, { time: 2000, lane: 2 }];
+        window.BF.state.customMaps.push(early);
+        window.BF.state.settings.musicVolume = 0.8;
+        window.BF.state.settings.sfxVolume = 0.5;
+        await window.BF.startGame(early, {});
+        await sleep(400);
+        out.leadInCoversFirstNote = window.BF.game.leadInMs() >= 1200 &&
+          window.BF.game.positionMs() < 0;
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'BracketRight', bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Semicolon', bubbles: true }));
+        await sleep(150);
+        out.volumeHotkeys = window.BF.state.settings.musicVolume === 0.85 &&
+          window.BF.state.settings.sfxVolume === 0.45 &&
+          document.querySelector('#toast').textContent.includes('Hit sound');
+        window.BF.game.pause();
+        await sleep(200);
+        const pauseSlider = document.querySelector('#pause-music-vol');
+        out.pauseSlidersShown = !document.querySelector('#pause-overlay').hidden &&
+          !!pauseSlider && Number(pauseSlider.value) === 0.85;
+        pauseSlider.value = '0.4';
+        pauseSlider.dispatchEvent(new Event('input', { bubbles: true }));
+        const sfxSlider = document.querySelector('#pause-sfx-vol');
+        sfxSlider.value = '0.9';
+        sfxSlider.dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(700); // save debounce
+        const persistedVol = await window.biasBeatAPI.loadData();
+        out.pauseSlidersPersist = window.BF.state.settings.musicVolume === 0.4 &&
+          window.BF.state.settings.sfxVolume === 0.9 &&
+          persistedVol.settings.musicVolume === 0.4 &&
+          persistedVol.settings.sfxVolume === 0.9;
+        window.BF.game.quit();
+        await sleep(300);
+        window.BF.state.settings = window.BF.logic.mergeSettings(null);
+        await window.BF.saveData();
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(200);
+
         // --- gameplay + editor regression ---
         const map = window.BF.state.maps[0];
         window.BF.startGame(map, {});
@@ -508,7 +587,11 @@ function runSmoke(window) {
         checks.libraryButton && checks.calibrationButton && checks.noNavFullscreen &&
         checks.settingsFullscreenToggle &&
         checks.settingsPanels === 'gameplay,graphics,audio,controls,general' &&
-        checks.settingsApplied && checks.settingsPersisted;
+        checks.settingsApplied && checks.settingsPersisted &&
+        checks.setGrouped && checks.difficultyRows === 2 && checks.detailPanel &&
+        checks.previewHighlight && checks.previewUi && checks.difficultyNav &&
+        checks.setNav && checks.leadInCoversFirstNote && checks.volumeHotkeys &&
+        checks.pauseSlidersShown && checks.pauseSlidersPersist;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {
