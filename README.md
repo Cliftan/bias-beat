@@ -9,8 +9,9 @@ built-in beatmap editor.
 
 **[⬇ Download the latest Windows installer](https://github.com/Cliftan/bias-beat/releases/latest)**
 (`BiasBeat-Setup-x.y.z.exe`), run it, and you're on stage. The installer
-is per-user (no admin needed), adds a desktop shortcut, and registers
-Bias Beat for `.biasbeat` / `.osu` / `.qua` beatmap files.
+is one-click and per-user (no admin needed, no setup screens), adds a
+desktop shortcut, and registers Bias Beat for `.biasbeat` / `.osu` /
+`.qua` beatmap files.
 
 > Windows SmartScreen may warn because the app isn't code-signed yet:
 > **More info → Run anyway**.
@@ -23,7 +24,9 @@ associations.
 
 Installed builds check GitHub Releases shortly after launch (and any
 time from **Settings → Check for updates**), download updates in the
-background, and offer **Restart to update** when one is ready. Your
+background, and offer **Restart to update** when one is ready — the
+update then installs silently (no installer screens) and relaunches
+the app. Your
 maps, scores, settings and attached song files live in
 `%APPDATA%\Bias Beat` and are **kept across updates** — no more
 re-downloading zips.

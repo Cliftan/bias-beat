@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.4.2 — 2026-12-24
+
+- **Updates are fully silent now.** The installer is one-click and
+  per-user, so auto-updates no longer show the NSIS
+  "Choose Installation Options" (Anyone / Only for me) or directory
+  screens — click **Restart to update** and Bias Beat installs the
+  new version and relaunches on its own. Fresh manual installs are
+  one-click too (installs for your user, desktop + Start Menu
+  shortcuts, file associations unchanged). Maps, scores, settings
+  and attached songs are kept across updates as before.
+- **Stage-select previews start faster.** Decoded preview audio is
+  cached (recent sets kept in memory), the sets above/below the
+  selected one preload while you browse, clicking a stage starts
+  its preview immediately (arrow-key browsing waits a beat so it
+  doesn't decode every stage you pass), switching difficulty no
+  longer restarts the same song's preview, and selection no longer
+  re-renders the whole list. Highlight point, progress bar and
+  preview volume behave as before.
+
 ## v1.4.1 — 2026-12-24
 
 - **Only the 3 tutorial songs are default stages now.** The 5

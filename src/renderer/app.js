@@ -21,6 +21,8 @@
     previewUiTimer: null,
     previewToken: 0,
     previewInfo: null,
+    previewStats: { decodes: 0, cacheHits: 0, preloads: 0,
+      lastLatencyMs: null, lastDecodeMs: null, lastSource: null },
     skinPreviewKeys: 4,
     bgCache: {}
   };
@@ -168,12 +170,55 @@
     return state.visibleSets.find(s => s.maps.some(m => m.id === state.selectedId)) ||
       state.visibleSets.find(s => s.key === state.selectedSetKey) || null;
   }
+  function diffChipsHtml(set) {
+    return '<div class="song-diff-chips">' + set.maps.map(m =>
+      '<button class="diff-chip' + (m.id === state.selectedId ? ' active' : '') +
+      '" data-diff-id="' + escapeHtml(m.id) + '">' + escapeHtml(m.difficultyName) +
+      ' \u2605' + logic.difficulty(m).rating.toFixed(2) + '</button>').join('') + '</div>';
+  }
+  function bindDiffChips(card, set) {
+    card.querySelectorAll('.diff-chip').forEach(chip => {
+      chip.onclick = e => {
+        e.stopPropagation();
+        const diff = set.maps.find(m => m.id === chip.dataset.diffId);
+        if (diff) selectDifficulty(diff, { previewDelay: 0 });
+      };
+      chip.ondblclick = e => e.stopPropagation();
+    });
+  }
+  /* Selection-only UI update: toggle card classes/chips + detail,
+   * instead of rebuilding the whole list (and every cover) on each
+   * click/arrow press. Returns false if a full render is needed. */
+  function tryUpdateSelectionUi() {
+    const set = selectedSet();
+    const cards = [...document.querySelectorAll('.song-card')];
+    if (!set || !cards.length || cards.length !== state.visibleSets.length) return false;
+    const newCard = cards.find(c => c.dataset.setKey === set.key);
+    if (!newCard) return false;
+    for (const card of cards) {
+      const isSel = card === newCard;
+      card.classList.toggle('selected', isSel);
+      card.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      const chips = card.querySelector('.song-diff-chips');
+      if (chips && !isSel) chips.remove();
+    }
+    if (set.maps.length > 1) {
+      const old = newCard.querySelector('.song-diff-chips');
+      if (old) old.remove();
+      const main = newCard.querySelector('.song-main');
+      if (main) { main.insertAdjacentHTML('beforeend', diffChipsHtml(set)); bindDiffChips(newCard, set); }
+    }
+    renderDetail();
+    updateKeysHint();
+    return true;
+  }
   function selectDifficulty(map, opts) {
     if (!map) return;
+    opts = opts || {};
     state.selectedId = map.id;
     state.selectedSetKey = setKeyFor(map);
-    renderSongList();
-    if (!opts || opts.preview !== false) schedulePreview(map);
+    if (!tryUpdateSelectionUi()) renderSongList();
+    if (opts.preview !== false) schedulePreview(map, opts.previewDelay);
     scrollSelectedIntoView();
   }
   function selectSet(set, opts) {
@@ -250,26 +295,14 @@
             (state.tutorialDone[map.id] ? '<span class="badge">✓ Completed</span>' : '')
           : '<span class="badge mine">My map</span>') +
         '</div>' +
-        (isSel && set.maps.length > 1
-          ? '<div class="song-diff-chips">' + set.maps.map(m =>
-              '<button class="diff-chip' + (m.id === state.selectedId ? ' active' : '') +
-              '" data-diff-id="' + escapeHtml(m.id) + '">' + escapeHtml(m.difficultyName) +
-              ' ★' + logic.difficulty(m).rating.toFixed(2) + '</button>').join('') + '</div>'
-          : '') +
+        (isSel && set.maps.length > 1 ? diffChipsHtml(set) : '') +
         '</div>' +
         '<div class="song-best">' + (set.best
           ? '<div class="grade">' + set.best.grade + '</div>' + set.best.accuracy.toFixed(2) + '%'
           : '<div class="grade dim">—</div>No score') + '</div>';
-      card.onclick = () => selectSet(set);
+      card.onclick = () => selectSet(set, { previewDelay: 0 });
       card.ondblclick = () => startGame(map, {});
-      card.querySelectorAll('.diff-chip').forEach(chip => {
-        chip.onclick = e => {
-          e.stopPropagation();
-          const diff = set.maps.find(m => m.id === chip.dataset.diffId);
-          if (diff) selectDifficulty(diff);
-        };
-        chip.ondblclick = e => e.stopPropagation();
-      });
+      bindDiffChips(card, set);
       list.appendChild(card);
       applyCoverBackground(card.querySelector('.song-cover'), map);
     }
@@ -294,9 +327,13 @@
     if (!name) return;
     if (state.bgCache[name]) { show(state.bgCache[name]); return; }
     window.BF.storage.readFileBytes('background', map.background)
-      .then(bytes => {
-        const url = window.BF.storage.bytesToDataUrl(bytes, 'image/png');
+      .then(async bytes => {
+        const type = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
+        const url = URL.createObjectURL(new Blob([bytes], { type }));
         state.bgCache[name] = url;
+        // Decode off the click path so swapping the detail panel
+        // doesn't jank on a full-size photo decode.
+        try { const img = new Image(); img.src = url; await img.decode(); } catch (e) { /* show anyway */ }
         show(url);
       })
       .catch(() => { /* gradient fallback */ });
@@ -369,7 +406,7 @@
     el.querySelectorAll('.difficulty-row').forEach(row => {
       row.onclick = () => {
         const diffMap = set.maps.find(m => m.id === row.dataset.diffId);
-        if (diffMap && diffMap.id !== state.selectedId) selectDifficulty(diffMap);
+        if (diffMap && diffMap.id !== state.selectedId) selectDifficulty(diffMap, { previewDelay: 0 });
       };
       row.ondblclick = () => {
         const diffMap = set.maps.find(m => m.id === row.dataset.diffId);
@@ -427,12 +464,111 @@
   /* ---------- highlight preview ---------- */
   const PREVIEW_CLIP_MS = 15000;
   let previewDebounce = null;
-  function schedulePreview(map) {
-    clearTimeout(previewDebounce);
-    previewDebounce = setTimeout(() => preview(map), 220);
+  let previewPreloadTimer = null;
+
+  /* Decoded-preview LRU: decodeAudioData of a full mp3 is the slow
+   * part of preview start, so keep recent sets' buffers (bounded by
+   * count and decoded bytes) and dedupe in-flight decodes. */
+  const PREVIEW_CACHE_MAX = 8;
+  const PREVIEW_CACHE_MAX_BYTES = 320 * 1024 * 1024;
+  const previewBufferCache = new Map(); // key -> {buffer, bytes}
+  const previewDecodeInFlight = new Map(); // key -> Promise<buffer>
+  let previewCacheBytes = 0;
+  function previewAudioKey(map) {
+    const a = (map && map.audio) || {};
+    if (a.type !== 'file') return null;
+    if (a.storedName) return 'file:' + a.storedName;
+    if (a.dataUrl) return 'data:' + a.dataUrl.length + ':' + a.dataUrl.slice(0, 64);
+    return a.fileName ? 'name:' + a.fileName : null;
   }
-  async function preview(map) {
+  async function getPreviewBuffer(map) {
+    const key = previewAudioKey(map);
+    const hit = key && previewBufferCache.get(key);
+    if (hit) {
+      previewBufferCache.delete(key); // LRU touch
+      previewBufferCache.set(key, hit);
+      state.previewStats.cacheHits++;
+      return { buffer: hit.buffer, source: 'cache' };
+    }
+    if (key && previewDecodeInFlight.has(key)) {
+      return { buffer: await previewDecodeInFlight.get(key), source: 'inflight' };
+    }
+    const decodePromise = (async () => {
+      const t0 = performance.now();
+      const bytes = await window.BF.storage.readFileBytes('audio', map.audio);
+      const buffer = await window.BF.audio.decode(bytes);
+      state.previewStats.decodes++;
+      state.previewStats.lastDecodeMs = Math.round(performance.now() - t0);
+      if (key) {
+        const size = buffer.length * buffer.numberOfChannels * 4;
+        previewBufferCache.set(key, { buffer, bytes: size });
+        previewCacheBytes += size;
+        while (previewBufferCache.size > PREVIEW_CACHE_MAX ||
+               previewCacheBytes > PREVIEW_CACHE_MAX_BYTES) {
+          const oldestKey = previewBufferCache.keys().next().value;
+          if (oldestKey === key) break;
+          previewCacheBytes -= previewBufferCache.get(oldestKey).bytes;
+          previewBufferCache.delete(oldestKey);
+        }
+      }
+      return buffer;
+    })();
+    if (key) previewDecodeInFlight.set(key, decodePromise);
+    try {
+      return { buffer: await decodePromise, source: 'decode' };
+    } finally {
+      if (key) previewDecodeInFlight.delete(key);
+    }
+  }
+  /* After selection settles, decode prev/next sets at idle so
+   * arrowing/clicking to a neighbor previews instantly. Stale work
+   * is abandoned when the selection moves. */
+  function scheduleNeighborPreload(map) {
+    clearTimeout(previewPreloadTimer);
+    const forSetKey = setKeyFor(map);
+    previewPreloadTimer = setTimeout(() => {
+      const run = async () => {
+        if (state.selectedSetKey !== forSetKey) return;
+        const idx = state.visibleSets.findIndex(s2 => s2.key === forSetKey);
+        if (idx < 0) return;
+        for (const nIdx of [idx + 1, idx - 1]) {
+          if (state.selectedSetKey !== forSetKey) return;
+          const neighbor = state.visibleSets[nIdx];
+          const rep = neighbor && neighbor.rep;
+          const key = rep && previewAudioKey(rep);
+          if (!key || previewBufferCache.has(key) || previewDecodeInFlight.has(key)) continue;
+          try {
+            state.previewStats.preloads++;
+            await getPreviewBuffer(rep);
+          } catch (e) { /* preload is best-effort */ }
+        }
+      };
+      if (window.requestIdleCallback) requestIdleCallback(() => run(), { timeout: 1500 });
+      else run();
+    }, 650);
+  }
+  function schedulePreview(map, delayMs) {
+    clearTimeout(previewDebounce);
+    clearTimeout(previewPreloadTimer);
+    const requestedAt = performance.now();
+    const delay = delayMs == null ? 0 : delayMs;
+    if (delay <= 0) { preview(map, requestedAt); return; }
+    previewDebounce = setTimeout(() => preview(map, requestedAt), delay);
+  }
+  async function preview(map, requestedAt) {
     if (!map) return;
+    const t0 = requestedAt || performance.now();
+    // Difficulty switch within the playing set: keep the preview
+    // running instead of restarting the same audio.
+    const key = previewAudioKey(map);
+    if (state.previewInfo && key && state.previewInfo.audioKey === key &&
+        window.BF.audio.isPlaying()) {
+      state.previewInfo.mapId = map.id;
+      state.previewStats.lastSource = 'already-playing';
+      state.previewStats.lastLatencyMs = 0;
+      updatePreviewUi();
+      return;
+    }
     const token = ++state.previewToken;
     clearTimeout(state.previewTimer);
     clearTimeout(state.previewFadeTimer);
@@ -441,18 +577,21 @@
       window.BF.audio.ensureCtx();
       window.BF.audio.setVolumes(0, state.settings.sfxVolume, state.settings.masterVolume);
       window.BF.audio.setHitsoundStyle(state.settings.hitsoundStyle);
+      let source = 'procedural';
       if (map.audio && map.audio.type === 'file') {
-        const bytes = await window.BF.storage.readFileBytes('audio', map.audio);
-        const buffer = await window.BF.audio.decode(bytes);
+        const got = await getPreviewBuffer(map);
         if (token !== state.previewToken) return; // selection moved on
-        window.BF.audio.playBuffer(buffer, { startFromMs: point.startMs, bpm: map.bpm, offsetMs: map.offsetMs });
+        source = got.source;
+        window.BF.audio.playBuffer(got.buffer, { startFromMs: point.startMs, bpm: map.bpm, offsetMs: map.offsetMs });
       } else {
         window.BF.audio.playProcedural(trackFor(map),
           { startFromMs: point.startMs, bpm: map.bpm, offsetMs: map.offsetMs });
       }
-      state.previewInfo = { mapId: map.id, startMs: point.startMs,
+      state.previewInfo = { mapId: map.id, audioKey: key, startMs: point.startMs,
         endMs: point.startMs + PREVIEW_CLIP_MS, label: point.label };
-      window.BF.audio.fadeMusicTo(state.settings.previewVolume, 0.7);
+      state.previewStats.lastSource = source;
+      state.previewStats.lastLatencyMs = Math.round(performance.now() - t0);
+      window.BF.audio.fadeMusicTo(state.settings.previewVolume, 0.25);
       state.previewFadeTimer = setTimeout(() => {
         if (token === state.previewToken) window.BF.audio.fadeMusicTo(0, 0.9);
       }, PREVIEW_CLIP_MS - 900);
@@ -462,6 +601,7 @@
       clearInterval(state.previewUiTimer);
       state.previewUiTimer = setInterval(updatePreviewUi, 180);
       updatePreviewUi();
+      scheduleNeighborPreload(map);
     } catch (e) { /* preview is best-effort */ }
   }
   function updatePreviewUi() {
@@ -489,6 +629,7 @@
   function stopPreview() {
     state.previewToken++;
     clearTimeout(previewDebounce);
+    clearTimeout(previewPreloadTimer);
     clearTimeout(state.previewTimer);
     clearTimeout(state.previewFadeTimer);
     clearInterval(state.previewUiTimer);
@@ -497,6 +638,8 @@
     updatePreviewUi();
   }
   window.BF.previewState = () => state.previewInfo;
+  window.BF.previewStats = () => Object.assign({}, state.previewStats,
+    { cacheSize: previewBufferCache.size, cacheBytes: previewCacheBytes });
 
   /* ---------- in-game volume (pause sliders + hotkeys) ---------- */
   const VOLUME_FIELDS = { music: 'musicVolume', sfx: 'sfxVolume', master: 'masterVolume' };
@@ -2050,7 +2193,7 @@
       if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
         e.preventDefault();
         const next = sets[logic.clamp(setIdx + (e.code === 'ArrowDown' ? 1 : -1), 0, sets.length - 1)];
-        if (next && next.key !== set.key) selectSet(next);
+        if (next && next.key !== set.key) selectSet(next, { previewDelay: 150 });
       } else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
         e.preventDefault();
         const diffIdx = Math.max(0, set.maps.findIndex(m => m.id === state.selectedId));
@@ -2064,7 +2207,7 @@
       } else if (e.code === 'PageDown' || e.code === 'PageUp') {
         e.preventDefault();
         const next = sets[logic.clamp(setIdx + (e.code === 'PageDown' ? 5 : -5), 0, sets.length - 1)];
-        if (next && next.key !== set.key) selectSet(next);
+        if (next && next.key !== set.key) selectSet(next, { previewDelay: 150 });
       }
     });
 

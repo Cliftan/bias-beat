@@ -18,7 +18,7 @@
     "dist:portable": "electron-packager . \"Bias Beat\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --prune=true --ignore=\"^/dist($|/)\" --ignore=\"^/test($|/)\" --ignore=\"^/tools($|/)\" --ignore=\"^/\\.github($|/)\" --ignore=\"^/build($|/)\" --ignore=\"^/node_modules($|/)\" --ignore=\"^/\\.git($|/)\"",
     "release:win": "electron-builder --win nsis --x64 --publish always"
   },
-  "version": "1.4.1",
+  "version": "1.4.2",
   "dependencies": {
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.4"
@@ -124,9 +124,9 @@
       "artifactName": "BiasBeat-Setup-${version}.${ext}"
     },
     "nsis": {
-      "oneClick": false,
+      "oneClick": true,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
+      "runAfterFinish": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,

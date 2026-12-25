@@ -199,7 +199,8 @@ ipcMain.handle('update:check', () => checkForUpdates());
 ipcMain.handle('update:status', () => updateState);
 ipcMain.handle('update:install', () => {
   if (autoUpdater && updateState.state === 'downloaded') {
-    autoUpdater.quitAndInstall(false, true);
+    // Silent install + relaunch: no NSIS screens during updates.
+    autoUpdater.quitAndInstall(true, true);
     return true;
   }
   return false;
@@ -478,6 +479,65 @@ function runSmoke(window) {
         window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown', bubbles: true }));
         await sleep(150);
         out.setNav = window.BF.state.selectedSetKey !== beforeSet;
+        // --- preview latency: decoded-buffer LRU + neighbor preload ---
+        const previewWavBytes = (() => {
+          const rate = 22050, secs = 8, n = rate * secs;
+          const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+          const wstr = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+          wstr(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); wstr(8, 'WAVEfmt ');
+          v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+          v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+          v.setUint16(32, 2, true); v.setUint16(34, 16, true); wstr(36, 'data');
+          v.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++) v.setInt16(44 + i * 2,
+            Math.round(Math.sin(2 * Math.PI * 440 * i / rate) * 8000), true);
+          return new Uint8Array(buf);
+        })();
+        for (const name of ['Cache A', 'Cache B', 'Cache C']) {
+          const m = JSON.parse(JSON.stringify(setBase));
+          m.id = 'smoke-' + name.toLowerCase().replace(' ', '-');
+          m.title = 'Smoke ' + name; m.artist = 'Smoke Artist'; m.creator = 'Smoke Mapper';
+          m.difficultyName = 'Debut'; m.durationMs = 8000; m.bpm = 120;
+          m.sections = [{ time: 0, label: 'Intro' }, { time: 1000, label: 'Chorus' }];
+          m.notes = Array.from({ length: 20 }, (_, i) => ({ time: 1000 + i * 250, lane: i % 4 }));
+          m.audio = await window.BF.storage.storeBytes("audio", name + ".wav", previewWavBytes, 'audio/wav');
+          window.BF.state.customMaps.push(m);
+        }
+        window.BF.renderSongList();
+        const clickCard = title => [...document.querySelectorAll('.song-card')]
+          .find(c => c.textContent.includes(title)).click();
+        const stats0 = window.BF.previewStats();
+        clickCard('Smoke Cache B'); // cold: read + decode
+        await sleep(600);
+        const statsCold = window.BF.previewStats();
+        out.previewColdDecode = statsCold.decodes === stats0.decodes + 1 &&
+          statsCold.lastSource === 'decode';
+        out.previewColdLatencyMs = statsCold.lastLatencyMs;
+        await sleep(1600); // idle neighbor preload (A + C)
+        const statsPre = window.BF.previewStats();
+        out.previewNeighborPreload = statsPre.preloads >= 1 && statsPre.cacheSize >= 2;
+        clickCard('Smoke Cache A'); // preloaded neighbor: cache hit
+        await sleep(300);
+        const statsHit = window.BF.previewStats();
+        out.previewCacheHit = statsHit.lastSource === 'cache' &&
+          statsHit.decodes === statsPre.decodes;
+        out.previewCacheLatencyMs = statsHit.lastLatencyMs;
+        clickCard('Smoke Cache B'); // revisit: still cached, no decode
+        await sleep(300);
+        const statsRevisit = window.BF.previewStats();
+        out.previewRevisitNoDecode = statsRevisit.lastSource === 'cache' &&
+          statsRevisit.decodes === statsPre.decodes &&
+          statsRevisit.lastLatencyMs < 100;
+        // Rapid arrow navigation must not decode every passed set.
+        const decodesBeforeNav = window.BF.previewStats().decodes;
+        for (let i = 0; i < 5; i++) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown', bubbles: true }));
+          await sleep(30);
+        }
+        await sleep(80); // still inside the 150ms settle debounce
+        out.previewRapidNavNoDecode =
+          window.BF.previewStats().decodes === decodesBeforeNav;
+        await sleep(600); // settled preview starts
         // Volume hotkeys + pause sliders, persisted.
         window.BF.state.settings.countdownMs = 0; // Skip: lead-in must still cover first note
         const early = JSON.parse(JSON.stringify(setBase));
@@ -702,7 +762,9 @@ function runSmoke(window) {
         checks.settingsApplied && checks.settingsPersisted &&
         checks.setGrouped && checks.difficultyRows === 2 && checks.detailPanel &&
         checks.previewHighlight && checks.previewUi && checks.difficultyNav &&
-        checks.setNav && checks.leadInCoversFirstNote && checks.volumeHotkeys &&
+        checks.setNav && checks.previewColdDecode && checks.previewNeighborPreload &&
+        checks.previewCacheHit && checks.previewRevisitNoDecode &&
+        checks.previewRapidNavNoDecode && checks.leadInCoversFirstNote && checks.volumeHotkeys &&
         checks.pauseSlidersShown && checks.pauseSlidersPersist &&
         checks.skinPanelActive && checks.skinPresetButtons === 7 &&
         checks.skinLaneColorInputs === 4 && checks.skinEdited && checks.skin7kPickers &&
