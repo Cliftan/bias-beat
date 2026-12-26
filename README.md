@@ -3,7 +3,7 @@
 A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
 focused on K-pop: learn with 3 guided tutorial stages, then import
 and play your own beatmaps or map real songs yourself with the
-built-in beatmap editor. Current release: **v1.4.4**.
+built-in beatmap editor. Current release: **v1.4.9**.
 
 **[⬇ Download](https://github.com/Cliftan/bias-beat/releases/latest)** ·
 **[🎵 Beatmap Library](https://bias-beat-library.onrender.com)** ·
@@ -133,7 +133,10 @@ chart and song onto the window together and they pair automatically).
   UI scale, FPS cap (Display vsync / 120 / 240 / 360 / Unlimited —
   above-refresh caps need a restart to apply), FPS counter,
   fullscreen (also F11), reduce motion,
-  master/music/hit-sound/preview volumes, hit-sound styles, mute on
+  master/music/hit-sound/preview volumes, hit-sound styles (Neon Snap
+  default — instant layered snap built for timing feedback, brighter
+  on Marvelous/Perfect, hold-release tick, 100-combo shimmer; Classic
+  ping / Soft bell / Click / Off kept for A/B), mute on
   focus loss, remappable lane + pause/restart keys, settings
   export/import. Settings persist between sessions and across updates
   (saved on change and flushed on close, with a last-known-good

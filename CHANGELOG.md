@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.4.9 — 2026-12-25
+
+- **New default hit sound: Neon Snap.** The old Classic ping was a
+  quiet sine blip that got lost under the music. Neon Snap is an
+  original layered synth voice built the way osu!/osu!mania
+  hitsounds are meant to work — timing feedback first: a
+  sub-millisecond noise transient lands exactly with the keypress
+  (no leading delay), a band-passed snap and pitch-dropping body
+  make it cut through the song, and everything decays inside
+  ~90 ms so dense streams stay readable. Brighter on
+  Marvelous/Perfect, duller on Good, a low thud on Bad/Miss, a
+  soft tick on clean hold releases, and a quiet shimmer every
+  100 combo. Chords are gain-staged and run through a dedicated
+  limiter so they punch without clipping. Classic ping, Soft
+  bell, Click and Off are still in Settings → Audio for A/B
+  (the Test button now plays a stream + chord); if you were on
+  the old Classic default you move to Neon Snap once, deliberate
+  Soft/Click/Off choices are kept, and re-selecting Classic
+  sticks. Hit-sound volume slider and ; ' hotkeys unchanged.
+
 ## v1.4.8 — 2026-12-24
 
 - **Standardized difficulty ratings.** One shared formula in the game

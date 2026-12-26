@@ -12,13 +12,13 @@
   "productName": "Bias Beat",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/fileImport.test.js test/logic.test.js test/packages.test.js test/parsers-editor.test.js test/tutorials.test.js test/skin.test.js test/dataStore.test.js",
+    "test": "node --test test/fileImport.test.js test/logic.test.js test/packages.test.js test/parsers-editor.test.js test/tutorials.test.js test/skin.test.js test/dataStore.test.js test/hitsound.test.js",
     "smoke": "BIASBEAT_SMOKE=1 electron . --no-sandbox",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "dist:portable": "electron-packager . \"Bias Beat\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --prune=true --ignore=\"^/dist($|/)\" --ignore=\"^/test($|/)\" --ignore=\"^/tools($|/)\" --ignore=\"^/\\.github($|/)\" --ignore=\"^/build($|/)\" --ignore=\"^/node_modules($|/)\" --ignore=\"^/\\.git($|/)\"",
     "release:win": "electron-builder --win nsis --x64 --publish always"
   },
-  "version": "1.4.8",
+  "version": "1.4.9",
   "dependencies": {
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.4"

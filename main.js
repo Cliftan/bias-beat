@@ -678,6 +678,31 @@ function runSmoke(window) {
           tabPanels.push(panel ? panel.dataset.panel : 'none');
         }
         out.settingsPanels = tabPanels.join(',');
+        // Hit sound (v1.4.9): Neon Snap default, all styles listed,
+        // every voice type fires without error, test button works.
+        const hsSel = document.querySelector('#set-hitsound');
+        out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'neon' &&
+          !!hsSel && hsSel.value === 'neon' && hsSel.options.length === 5 &&
+          hsSel.options[0].value === 'neon';
+        try {
+          window.BF.audio.ensureCtx();
+          await window.BF.audio.ctx.resume().catch(() => {});
+          window.BF.audio.setVolumes(0.8, 0.5, 1);
+          for (const style of window.BF.hitsound.HITSOUND_STYLES) {
+            window.BF.audio.setHitsoundStyle(style);
+            window.BF.audio.hitSound({ judgement: 'Marvelous', combo: 100 });
+            window.BF.audio.hitSound({ judgement: 'Bad' });
+            window.BF.audio.hitSound({ kind: 'hold-release' });
+            window.BF.audio.hitSound(true);
+          }
+          window.BF.audio.setHitsoundStyle('neon');
+          for (let i = 0; i < 4; i++) window.BF.audio.hitSound({ judgement: 'Perfect' });
+          out.hitsoundVoicesFire = window.BF.audio.hitBurst >= 3;
+        } catch (e) { out.hitsoundVoicesFire = false; out.hitsoundError = String(e); }
+        document.querySelector('[data-tab="audio"]').click();
+        document.querySelector('#btn-test-hitsound').click();
+        await sleep(900);
+        out.hitsoundTestButton = true;
         // Change representative controls across tabs.
         const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
         const scroll = document.querySelector('#set-scroll');
@@ -1047,7 +1072,8 @@ function runSmoke(window) {
         checks.skinReset && checks.skinExportImport && checks.countInSchedule &&
         checks.countInScheduled && checks.countInGameplaySkin &&
         checks.countInRestartReplays && checks.countInOff &&
-        checks.fpsCapUi && checks.fpsCapRestartPrompt && checks.fpsCapPromptClears;
+        checks.fpsCapUi && checks.fpsCapRestartPrompt && checks.fpsCapPromptClears &&
+        checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {

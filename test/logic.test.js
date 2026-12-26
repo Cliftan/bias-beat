@@ -150,7 +150,7 @@ test('settings v1.2: defaults preserve v1.1 behaviour', () => {
   assert.equal(s.previewVolume, 0.8);
   assert.equal(s.effects, 'low');
   assert.equal(s.countdownMs, 1800);
-  assert.equal(s.hitsoundStyle, 'classic');
+  assert.equal(s.hitsoundStyle, 'neon');
   assert.equal(s.autoCheckUpdates, true);
   assert.equal(s.pauseKey, 'Escape');
   assert.equal(s.restartKey, 'Backquote');
@@ -186,7 +186,7 @@ test('settings merge: v1.1 save upgrades, everything clamped/validated', () => {
   assert.equal(bad.laneCover, 0.65);
   assert.equal(bad.countdownMs, 1800);
   assert.equal(bad.effects, 'low');
-  assert.equal(bad.hitsoundStyle, 'classic');
+  assert.equal(bad.hitsoundStyle, 'neon');
   assert.equal(bad.skin, 'seoul-neon');
   assert.equal(bad.showCombo, true);
   assert.equal(bad.muteOnBlur, false);

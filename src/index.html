@@ -324,12 +324,14 @@
           <input type="range" id="set-preview-vol" min="0" max="1" step="0.05"></label>
         <label class="row"><span>Hit-sound style</span>
           <select id="set-hitsound">
+            <option value="neon">Neon Snap (new default)</option>
             <option value="classic">Classic ping</option>
             <option value="soft">Soft bell</option>
             <option value="click">Click</option>
             <option value="off">Off</option>
           </select></label>
         <div class="btn-row"><button id="btn-test-hitsound" class="btn small">▶ Test hit sound</button></div>
+        <p class="hint">Neon Snap is built for timing feedback: an instant snap on every hit, brighter on Marvelous/Perfect, a soft tick on clean hold releases, and a little shimmer every 100 combo. Switch styles and hit Test to A/B them; ; ' adjusts hit-sound volume in game.</p>
         <label class="row check"><input type="checkbox" id="set-mute-blur"> Mute when window loses focus</label>
       </section>
 
@@ -574,6 +576,7 @@
 
 <script src="core/config.js"></script>
 <script src="core/skin.js"></script>
+<script src="core/hitsound.js"></script>
 <script src="core/logic.js"></script>
 <script src="core/parsers.js"></script>
 <script src="core/fileImport.js"></script>

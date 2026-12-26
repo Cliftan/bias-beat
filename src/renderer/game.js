@@ -207,7 +207,7 @@
       }
     }
     if (fx === 'high' && (j.name === 'Miss')) G.shakeUntil = performance.now() + 180;
-    window.BF.audio.hitSound(j.name !== 'Miss' && j.name !== 'Bad');
+    window.BF.audio.hitSound({ judgement: j.name, combo: G.combo });
     checkFail();
   }
 
@@ -314,6 +314,7 @@
             G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo);
             G.score += 500;
             G.health = logic.clamp(G.health + 1, 0, 100);
+            window.BF.audio.hitSound({ kind: 'hold-release', combo: G.combo });
           }
         } else if (laneHeld) {
           const ticks = Math.floor((pos - n.time) / 120);

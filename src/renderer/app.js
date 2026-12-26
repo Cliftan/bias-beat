@@ -2098,11 +2098,23 @@
     range('set-sfx-vol', 'sfxVolume');
     range('set-preview-vol', 'previewVolume');
     select('set-hitsound', 'hitsoundStyle');
-    $('btn-test-hitsound').onclick = () => {
+    $('btn-test-hitsound').onclick = async () => {
       window.BF.audio.ensureCtx();
+      if (window.BF.audio.ctx.state === 'suspended') {
+        await window.BF.audio.ctx.resume().catch(() => {});
+      }
       applySettingsGlobal();
-      window.BF.audio.hitSound(true);
-      setTimeout(() => window.BF.audio.hitSound(true), 220);
+      // Stream + chord, so styles can be judged at gameplay density
+      // (single hits hide muddiness/clipping), not just in isolation.
+      const seq = [
+        { at: 0, judgement: 'Perfect' }, { at: 160, judgement: 'Perfect' },
+        { at: 320, judgement: 'Marvelous' }, { at: 480, judgement: 'Great' },
+        { at: 720, judgement: 'Perfect' }, { at: 720, judgement: 'Perfect' },
+        { at: 720, judgement: 'Perfect' }, { at: 720, judgement: 'Perfect' }
+      ];
+      for (const s of seq) {
+        setTimeout(() => window.BF.audio.hitSound({ judgement: s.judgement }), s.at);
+      }
     };
     check('set-mute-blur', 'muteOnBlur', v => { if (!v) window.BF.audio.setMuted(false); });
     window.addEventListener('blur', () => {

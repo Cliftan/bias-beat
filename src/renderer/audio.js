@@ -8,6 +8,7 @@
 (function () {
   'use strict';
   const tracks = window.BF.tracks;
+  const hitsoundCore = window.BF.hitsound;
 
   class AudioEngine {
     constructor() {
@@ -17,7 +18,9 @@
       this.masterGain = null;
       this.masterVolume = 1;
       this.muted = false;
-      this.hitsoundStyle = 'classic';
+      this.hitsoundStyle = hitsoundCore.DEFAULT_HITSOUND_STYLE;
+      this.lastHitAt = -1;   // ctx time of last hit voice (chord staging)
+      this.hitBurst = 0;     // simultaneous voices in current chord
       this.noiseBuffer = null;
       this.schedulerTimer = null;
       this.source = null;        // BufferSource for custom audio
@@ -51,7 +54,15 @@
       // Gentle master compressor so dense drops do not clip.
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.ratio.value = 6;
-      this.musicGain.connect(this.masterGain); this.sfxGain.connect(this.masterGain);
+      // Dedicated hit-sound limiter: chords stack several voices at
+      // the same instant; this keeps the transient punchy without
+      // letting a 4-note chord clip or pump the music.
+      const sfxLimiter = this.ctx.createDynamicsCompressor();
+      sfxLimiter.threshold.value = -16; sfxLimiter.knee.value = 4;
+      sfxLimiter.ratio.value = 12; sfxLimiter.attack.value = 0.001;
+      sfxLimiter.release.value = 0.08;
+      this.sfxGain.connect(sfxLimiter); sfxLimiter.connect(this.masterGain);
+      this.musicGain.connect(this.masterGain);
       this.masterGain.connect(comp);
       comp.connect(this.ctx.destination);
       const len = this.ctx.sampleRate * 1;
@@ -81,7 +92,10 @@
       this.muted = !!muted;
       if (this.masterGain) this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
     }
-    setHitsoundStyle(style) { this.hitsoundStyle = style || 'classic'; }
+    setHitsoundStyle(style) {
+      this.hitsoundStyle = hitsoundCore.HITSOUND_STYLES.includes(style)
+        ? style : hitsoundCore.DEFAULT_HITSOUND_STYLE;
+    }
     click(accent) {
       this.ensureCtx();
       if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -315,19 +329,71 @@
     countInState() {
       return { total: this.countInClicks.length, scheduled: this.countInScheduled };
     }
-    hitSound(good) {
+    /* One synthesized layer from the shared hitsound spec
+     * (src/core/hitsound.js). Attack is sub-millisecond for the
+     * timing-edge layers: the sound must land with the keypress,
+     * with no leading silence or slow swell. */
+    _hitLayer(l, t, voiceGain) {
+      const start = t + (l.delaySec || 0);
+      const g = this.ctx.createGain();
+      const peak = Math.max(0.0002, l.peak * voiceGain);
+      g.gain.setValueAtTime(0, start);
+      g.gain.linearRampToValueAtTime(peak, start + l.attackSec);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + l.decaySec);
+      let head;
+      if (l.kind === 'noise') {
+        head = this.ctx.createBufferSource();
+        head.buffer = this.noiseBuffer;
+        head.loop = true;
+        // Random offset so repeated stream hits are not the exact
+        // same noise slice (avoids a mechanical loop feel).
+        head.loopStart = Math.random() * 0.5;
+        head.loopEnd = head.loopStart + 0.5;
+      } else {
+        head = this.ctx.createOscillator();
+        head.type = l.wave || 'sine';
+        head.frequency.setValueAtTime(l.freq, start);
+        if (l.freqEnd && l.freqEnd !== l.freq) {
+          head.frequency.exponentialRampToValueAtTime(
+            l.freqEnd, start + l.decaySec);
+        }
+      }
+      let node = head;
+      if (l.filter) {
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = l.filter.type;
+        filter.frequency.value = l.filter.freq;
+        filter.Q.value = l.filter.q || 0.7;
+        node.connect(filter); node = filter;
+      }
+      node.connect(g); g.connect(this.sfxGain);
+      head.start(start);
+      head.stop(start + l.decaySec + 0.05);
+    }
+    /* Hit feedback. Accepts the old boolean form (good/bad) or
+     * {judgement, combo, kind} for brightness/milestone/hold
+     * variation. Simultaneous chord voices are gain-staged down
+     * (see hitsoundCore.chordGain) plus the sfx limiter. */
+    hitSound(arg) {
       if (this.hitsoundStyle === 'off') return;
       this.ensureCtx();
-      if (this.ctx.state === 'suspended') return;
-      const t = this.ctx.currentTime;
-      if (!good) { this._osc('sawtooth', 160, t, 0.12, 0.10, this.sfxGain); return; }
-      if (this.hitsoundStyle === 'soft') {
-        this._osc('sine', 880, t, 0.09, 0.07, this.sfxGain);
-      } else if (this.hitsoundStyle === 'click') {
-        this._osc('square', 2200, t, 0.025, 0.06, this.sfxGain);
-      } else { // classic
-        this._osc('sine', 1320, t, 0.05, 0.12, this.sfxGain);
+      if (this.ctx.state === 'suspended') {
+        // Autoplay-policy suspension (e.g. first Settings test
+        // click): wake the context so the next hit sounds. Gameplay
+        // pause also suspends, but that must stay frozen.
+        if (!this.paused) this.ctx.resume();
+        return;
       }
+      const opts = (arg && typeof arg === 'object')
+        ? arg : { judgement: arg ? 'Perfect' : 'Bad' };
+      const voice = hitsoundCore.hitsoundVoice(this.hitsoundStyle, opts);
+      if (!voice.layers.length) return;
+      const t = this.ctx.currentTime;
+      if (t - this.lastHitAt < 0.018) this.hitBurst++;
+      else this.hitBurst = 0;
+      this.lastHitAt = t;
+      const voiceGain = voice.gain * hitsoundCore.chordGain(this.hitBurst);
+      for (const l of voice.layers) this._hitLayer(l, t, voiceGain);
     }
   }
 

@@ -4,11 +4,13 @@
 (function (root, factory) {
   const skin = (typeof module !== 'undefined' && module.exports)
     ? require('./skin.js') : root.BF.skin;
-  const api = factory(skin);
+  const hitsound = (typeof module !== 'undefined' && module.exports)
+    ? require('./hitsound.js') : root.BF.hitsound;
+  const api = factory(skin, hitsound);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BF = root.BF || {};
   root.BF.logic = api;
-})(typeof window !== 'undefined' ? window : globalThis, function (skin) {
+})(typeof window !== 'undefined' ? window : globalThis, function (skin, hitsound) {
   'use strict';
 
   const JUDGEMENTS = [
@@ -251,7 +253,8 @@
     sfxVolume: 0.5,
     masterVolume: 1,
     previewVolume: 0.8,
-    hitsoundStyle: 'classic', // classic | soft | click | off
+    hitsoundStyle: 'neon', // neon | classic | soft | click | off (v1.4.9)
+    hitsoundStyleMigrated: true, // one-time classic->neon default move
     muteOnBlur: false,
     skin: 'seoul-neon', // accent/preset id (pre-v1.4 field, kept)
     activeSkin: null, // full skin object; mergeSettings fills from preset
@@ -289,7 +292,7 @@
   };
 
   const SKIN_IDS = skin.PRESET_IDS.slice();
-  const HITSOUND_STYLES = ['classic', 'soft', 'click', 'off'];
+  const HITSOUND_STYLES = hitsound.HITSOUND_STYLES.slice();
   const EFFECT_LEVELS = ['off', 'low', 'high'];
   const COUNTDOWN_OPTIONS = [0, 1000, 1800, 2500];
   const COUNT_IN_OPTIONS = [0, 2, 4, 8];
@@ -320,7 +323,17 @@
     out.masterVolume = num(src.masterVolume, 1, 0, 1);
     // v1.1 preview used music volume; inherit it on upgrade.
     out.previewVolume = num(src.previewVolume, out.musicVolume, 0, 1);
-    out.hitsoundStyle = HITSOUND_STYLES.includes(src.hitsoundStyle) ? src.hitsoundStyle : 'classic';
+    // v1.4.9: Neon Snap replaces Classic ping as the default. A
+    // pre-v1.4.9 save cannot distinguish "explicitly chose classic"
+    // from "never touched it", so classic/missing migrates once;
+    // soft/click/off were deliberate choices and are kept. The
+    // flag is saved from now on, so re-selecting classic sticks.
+    out.hitsoundStyle = HITSOUND_STYLES.includes(src.hitsoundStyle)
+      ? src.hitsoundStyle : hitsound.DEFAULT_HITSOUND_STYLE;
+    if (src.hitsoundStyleMigrated !== true && out.hitsoundStyle === 'classic') {
+      out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
+    }
+    out.hitsoundStyleMigrated = true;
     out.muteOnBlur = bool(src.muteOnBlur, false);
     out.skin = SKIN_IDS.includes(src.skin) ? src.skin : 'seoul-neon';
     // v1.4 skin editor: pre-v1.4 saves have no activeSkin, so build
