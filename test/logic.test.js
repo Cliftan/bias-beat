@@ -466,3 +466,41 @@ test('admin test channel: defaults, config, version ordering', () => {
   assert.ok(lt(logic.adminBuildVersion('1.7.3', 999), '1.7.4'));
   assert.ok(lt('1.7.4', logic.adminBuildVersion('1.7.4', 1000)));
 });
+
+test('favourites + bias pick helpers', () => {
+  // Bias artist sanitize/match: trim, collapse, case-insensitive.
+  assert.equal(logic.sanitizeBiasArtist('  tripleS  '), 'tripleS');
+  assert.equal(logic.sanitizeBiasArtist('LE   SSERAFIM'), 'LE SSERAFIM');
+  assert.equal(logic.sanitizeBiasArtist(42), '');
+  assert.equal(logic.sanitizeBiasArtist('x'.repeat(200)).length, 80);
+  assert.ok(logic.isBiasArtist('triples', 'tripleS'));
+  assert.ok(logic.isBiasArtist(' ENHYPEN ', 'enhypen'));
+  assert.ok(!logic.isBiasArtist('ENHYPEN', ''));
+  assert.ok(!logic.isBiasArtist('', 'ENHYPEN'));
+  assert.ok(!logic.isBiasArtist('IVE', 'tripleS'));
+  // Settings: pre-picker saves default to auto (''), pick persists.
+  assert.equal(logic.mergeSettings(null).biasArtist, '');
+  assert.equal(logic.mergeSettings({ biasArtist: ' tripleS ' }).biasArtist, 'tripleS');
+  assert.equal(logic.mergeSettings({ biasArtist: { evil: 1 } }).biasArtist, '');
+  // Favourites sanitize: strings only, deduped, capped length.
+  assert.deepEqual(logic.sanitizeFavourites('nope'), []);
+  assert.deepEqual(logic.sanitizeFavourites(['a', 'a', '', 7, null, 'b']), ['a', 'b']);
+  assert.deepEqual(logic.sanitizeFavourites(['x'.repeat(401)]), []);
+  // Toggle is pure and reversible.
+  const start = ['set-a'];
+  assert.deepEqual(logic.toggleFavourite(start, 'set-b'), ['set-a', 'set-b']);
+  assert.deepEqual(logic.toggleFavourite(['set-a', 'set-b'], 'set-a'), ['set-b']);
+  assert.deepEqual(start, ['set-a']);
+  assert.deepEqual(logic.toggleFavourite(null, 'set-a'), ['set-a']);
+  assert.deepEqual(logic.toggleFavourite(['set-a'], ''), ['set-a']);
+  // Artist options: most-charted first, variants collapsed.
+  const opts = logic.artistOptions([
+    { artist: 'tripleS' }, { artist: 'ENHYPEN' }, { artist: 'triples' },
+    { artist: 'tripleS' }, { artist: '' }, { artist: 'IVE' }, {}
+  ]);
+  assert.deepEqual(opts, [
+    { name: 'tripleS', count: 3 },
+    { name: 'ENHYPEN', count: 1 },
+    { name: 'IVE', count: 1 }
+  ]);
+});

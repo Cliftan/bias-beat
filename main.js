@@ -1249,8 +1249,8 @@ function runSmoke(window) {
         window.BF.showScreen('stage'); window.BF.renderSongList();
         await sleep(250);
         out.photocardHero = !!document.querySelector('.photocard .detail-cover') &&
-          document.querySelector('.bias-pick-badge').textContent.includes('Bias pick') &&
-          document.querySelector('.now-eyebrow').textContent.includes('Now on stage');
+          document.querySelector('.now-eyebrow').textContent.includes('Now on stage') &&
+          !!document.querySelector('#detail-favourite');
         out.binderIdentity = document.querySelector('#screen-stage h1').textContent.includes('Photocard binder') &&
           !!document.querySelector('#daily-spotlight') &&
           document.querySelector('#daily-title').textContent.length > 0 &&
@@ -1272,6 +1272,76 @@ function runSmoke(window) {
             window.BF.state.settings.adminTestChannel &&
           window.BF.logic.updateChannelConfig(true, '1.7.3').allowPrerelease === true &&
           window.BF.logic.updateChannelConfig(false, '1.7.3').allowPrerelease === false;
+        // --- favourites + bias pick ---
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(200);
+        const favCard = [...document.querySelectorAll('.song-card')]
+          .find(c => c.textContent.includes('Smoke Paired Stage'));
+        const favBtn = favCard && favCard.querySelector('.fav-btn');
+        if (favBtn) favBtn.click();
+        await sleep(120);
+        out.favouriteToggle = window.BF.state.favourites.length === 1 &&
+          favBtn.classList.contains('active') && favBtn.textContent === '♥' &&
+          document.querySelector('#profile-sub').textContent.includes('1 fav');
+        const srcSel = document.querySelector('#filter-source');
+        srcSel.value = 'favourites';
+        srcSel.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(120);
+        out.favouriteFilter = document.querySelectorAll('.song-card').length === 1 &&
+          document.querySelector('.song-card').textContent.includes('Smoke Paired Stage');
+        // F key unfavourites the selected set; filter empties.
+        window.dispatchEvent(new KeyboardEvent('keydown',
+          { code: 'KeyF', bubbles: true, cancelable: true }));
+        await sleep(120);
+        out.favouriteKeyToggle = window.BF.state.favourites.length === 0 &&
+          document.querySelectorAll('.song-card').length === 0 &&
+          document.querySelector('#song-empty').textContent.includes('No favourites');
+        srcSel.value = 'all';
+        srcSel.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(120);
+        // Re-favourite via detail button, then pick the bias from
+        // the detail "set as my bias" button.
+        const paired = window.BF.state.customMaps.find(m => m.title === 'Smoke Paired Stage');
+        window.BF.state.selectedId = paired.id;
+        window.BF.renderSongList();
+        document.querySelector('#detail-favourite').click();
+        await sleep(120);
+        const setBiasBtn = document.querySelector('#detail-set-bias');
+        if (setBiasBtn) setBiasBtn.click();
+        await sleep(200);
+        out.biasPick = window.BF.state.settings.biasArtist === 'Smoke Artist' &&
+          window.BF.effectiveBias() === 'Smoke Artist' &&
+          !!document.querySelector('.bias-pick-badge') &&
+          document.querySelector('#profile-sub').textContent.includes('bias: Smoke Artist') &&
+          document.querySelector('#daily-title').textContent.includes('♥');
+        srcSel.value = 'bias';
+        srcSel.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(120);
+        out.biasFilter = document.querySelectorAll('.song-card').length >= 1 &&
+          [...document.querySelectorAll('.song-card')]
+            .every(c => c.textContent.includes('Smoke Artist'));
+        srcSel.value = 'all';
+        srcSel.dispatchEvent(new Event('change', { bubbles: true }));
+        // Picker lists binder artists; custom text sets a new bias.
+        document.querySelector('#nav-settings').click();
+        await sleep(200);
+        const biasSel = document.querySelector('#bias-artist-select');
+        out.biasPicker = !!biasSel &&
+          [...biasSel.options].some(o => o.value === 'Smoke Artist') &&
+          biasSel.value === 'Smoke Artist';
+        document.querySelector('#bias-artist-custom').value = 'tripleS';
+        document.querySelector('#bias-artist-apply').click();
+        await sleep(200);
+        out.biasCustom = window.BF.state.settings.biasArtist === 'tripleS' &&
+          document.querySelector('#bias-pick-title').textContent.includes('tripleS');
+        // Persistence: favourites + bias land in saved data.
+        await window.BF.flushSave();
+        const savedData = await window.BF.storage.loadData();
+        out.favBiasPersisted = Array.isArray(savedData.favourites) &&
+          savedData.favourites.length === 1 &&
+          savedData.settings.biasArtist === 'tripleS';
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(150);
         window.BF.showResults({ mapId: 'tutorial-1', title: 'Tutorial 1', artist: 'Bias Beat',
           difficultyName: 'Tutorial', keys: 4, rate: 1, grade: 'S', score: 999999,
           accuracy: 98.42, maxCombo: 1058,
@@ -1295,7 +1365,9 @@ function runSmoke(window) {
         fs.mkdirSync(shotDir, { recursive: true });
         window.setSize(1600, 1000);
         const shot = async name => {
-          await wait(650);
+          // Software rendering can starve the screen-in animation;
+          // wait long enough that captures are never mid-fade.
+          await wait(1500);
           fs.writeFileSync(path.join(shotDir, name),
             (await window.webContents.capturePage()).toPNG());
           console.log('SMOKE SCREENSHOT ' + path.join(shotDir, name));
@@ -1335,6 +1407,9 @@ function runSmoke(window) {
           mk('shot-xoxz', 'XOXZ', 'IVE', 'Comeback', 98, 212, 617, 151000, null, 0);
           mk('shot-voices', 'Voices', 'Stray Kids', 'Comeback', 132, 168, 700, 170000, 'A', 95.9);
           S.selectedId = 'shot-bp-come';
+          S.settings.biasArtist = 'ENHYPEN';
+          S.favourites = ['bloody paradise|enhypen|cliftan|tutorial-1',
+            'lit pop|triples|cliftan|tutorial-1'];
           window.BF.showScreen('stage');
           window.BF.renderSongList();
           const list = document.querySelector('#song-list');
@@ -1418,6 +1493,9 @@ function runSmoke(window) {
         checks.photocardHero && checks.binderIdentity && checks.noBottomLightsOrTicker &&
         checks.albumTint && checks.defaultSkinA2 && checks.hitsoundPills &&
         checks.adminChannelToggle &&
+        checks.favouriteToggle && checks.favouriteFilter && checks.favouriteKeyToggle &&
+        checks.biasPick && checks.biasFilter && checks.biasPicker && checks.biasCustom &&
+        checks.favBiasPersisted &&
         checks.encoreResults;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);

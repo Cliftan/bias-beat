@@ -478,6 +478,7 @@
     random: false,
     autoCheckUpdates: true,
     adminTestChannel: false, // opt-in prerelease (admin) updates
+    biasArtist: '', // chosen bias group/artist; '' = auto from bests
     pauseKey: 'Escape',
     restartKey: 'Backquote',
     keybinds4: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
@@ -502,6 +503,59 @@
   function keybindList(v, fallback) {
     if (!Array.isArray(v) || v.length !== fallback.length) return fallback.slice();
     return v.map((code, i) => keyCode(code, fallback[i]));
+  }
+
+  /* Favourites + bias pick (2026-12-26). Favourites are beatmap
+   * set keys (see setKeyFor in app.js), persisted beside scores —
+   * not in settings, so a settings reset keeps them. The bias
+   * group/artist lives in settings; '' means auto-derive from the
+   * highest-scoring best, which is what pre-picker saves showed,
+   * so existing profiles look unchanged until a pick is made. */
+  function sanitizeBiasArtist(v) {
+    if (typeof v !== 'string') return '';
+    return v.trim().replace(/\s+/g, ' ').slice(0, 80);
+  }
+  function normalizeArtistKey(v) {
+    return sanitizeBiasArtist(v).toLowerCase();
+  }
+  function isBiasArtist(artist, biasArtist) {
+    const bias = normalizeArtistKey(biasArtist);
+    return !!bias && normalizeArtistKey(artist) === bias;
+  }
+  function sanitizeFavourites(v) {
+    if (!Array.isArray(v)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const key of v) {
+      if (typeof key !== 'string' || !key || key.length > 400 || seen.has(key)) continue;
+      seen.add(key);
+      out.push(key);
+      if (out.length >= 5000) break;
+    }
+    return out;
+  }
+  function toggleFavourite(favourites, setKey) {
+    const list = sanitizeFavourites(favourites);
+    if (typeof setKey !== 'string' || !setKey) return list;
+    return list.includes(setKey)
+      ? list.filter(k => k !== setKey)
+      : list.concat(setKey);
+  }
+  /* Distinct artists in a map list, most-charted first — feeds the
+   * bias picker. Case/space variants collapse to the first seen
+   * spelling; count is difficulties, not sets. */
+  function artistOptions(maps) {
+    const byKey = new Map();
+    for (const map of maps || []) {
+      const name = sanitizeBiasArtist(map && map.artist);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const hit = byKey.get(key);
+      if (hit) hit.count++;
+      else byKey.set(key, { name, count: 1 });
+    }
+    return [...byKey.values()].sort((a, b) =>
+      b.count - a.count || a.name.localeCompare(b.name));
   }
 
   /* Backward compatible with v1.1 saves: missing fields get defaults,
@@ -599,6 +653,7 @@
     // and returns the install to stable (see updateChannelConfig).
     out.adminTestChannel = bool(src.adminTestChannel,
       String(appVersion || '').includes('-'));
+    out.biasArtist = sanitizeBiasArtist(src.biasArtist);
     out.pauseKey = keyCode(src.pauseKey, 'Escape');
     out.restartKey = keyCode(src.restartKey, 'Backquote');
     out.keybinds4 = keybindList(src.keybinds4, DEFAULT_SETTINGS.keybinds4);
@@ -1278,6 +1333,8 @@
     volumeHotkey, stepVolume,
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
     updateChannelConfig, adminBuildVersion,
+    sanitizeBiasArtist, normalizeArtistKey, isBiasArtist,
+    sanitizeFavourites, toggleFavourite, artistOptions,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS
   };
 });

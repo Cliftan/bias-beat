@@ -67,7 +67,7 @@
     <div class="hero-actions">
       <button id="btn-map-kpop" class="btn primary small">🎤 Map a K-pop song</button>
       <button id="btn-import-map" class="btn small">Import map / song</button>
-      <span class="hint binder-keys">↑ ↓ song · ← → difficulty · Enter play · Alt+scroll volume</span>
+      <span class="hint binder-keys">↑ ↓ song · ← → difficulty · Enter play · F favourite · Alt+scroll volume</span>
     </div>
     <div class="filters">
       <input id="search" type="search" placeholder="Search title, artist, mapper…" autocomplete="off">
@@ -75,10 +75,11 @@
         <option value="all">4K + 7K</option><option value="4">4K only</option><option value="7">7K only</option>
       </select>
       <select id="filter-source" title="Source">
-        <option value="all">All stages</option><option value="tutorial">Tutorials</option><option value="custom">My maps</option>
+        <option value="all">All stages</option><option value="favourites">♥ Favourites</option><option value="bias">♥ Bias artist</option><option value="tutorial">Tutorials</option><option value="custom">My maps</option>
       </select>
       <select id="sort-by" title="Sort">
         <option value="difficulty">Sort: Difficulty</option>
+        <option value="favourites">Sort: ♥ Favourites first</option>
         <option value="title">Sort: Title</option>
         <option value="bpm">Sort: BPM</option>
         <option value="best">Sort: Best score</option>
@@ -106,6 +107,15 @@
       <div class="bias-pick-card">
         <b id="bias-pick-title">Bias pick: your stage</b>
         <small id="bias-pick-sub">Your stage, your pick</small>
+        <label class="bias-pick-label" for="bias-artist-select">Your bias group / artist</label>
+        <select id="bias-artist-select" title="Pick your bias group or artist"></select>
+        <div class="bias-pick-custom">
+          <input id="bias-artist-custom" type="text" maxlength="80"
+            placeholder="Or type a group…" autocomplete="off">
+          <button id="bias-artist-apply" class="btn small">Set</button>
+        </div>
+        <small class="hint">Their songs get the ♥ Bias pick badge.
+          Auto follows your highest-scoring stage.</small>
       </div>
     </aside>
     <div class="settings-main">

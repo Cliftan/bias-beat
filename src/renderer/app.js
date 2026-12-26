@@ -9,6 +9,7 @@
   const state = {
     settings: logic.mergeSettings(null, config.APP_VERSION),
     scores: {},       // mapId -> best result
+    favourites: [],   // beatmap set keys (see setKeyFor)
     customMaps: [],
     tutorialDone: {}, // tutorialId -> true
     seenTutorialPrompt: false,
@@ -37,6 +38,7 @@
     // and a newer change during the async save re-marks dirty.
     const payload = JSON.parse(JSON.stringify({
       settings: state.settings, scores: state.scores,
+      favourites: state.favourites,
       customMaps: state.customMaps, tutorialDone: state.tutorialDone,
       seenTutorialPrompt: state.seenTutorialPrompt }));
     saveDirty = false;
@@ -246,47 +248,166 @@
     const hue = map.hue != null ? map.hue : (logic.hashString(map.title) % 360);
     applyAlbumTint(hslToRgb(hue, 0.85, 0.58));
   }
-  /* Daily Spotlight: deterministic per calendar day over all sets
-   * (custom maps preferred when present, so it spotlights the
-   * player's own binder). */
+  /* ---------- favourites + bias pick ---------- */
+  function isFavouriteSet(set) {
+    return !!set && state.favourites.includes(set.key);
+  }
+  function chosenBias() { return logic.sanitizeBiasArtist(state.settings.biasArtist); }
+  /* Chosen bias wins; with no pick, fall back to the artist of the
+   * highest-scoring best (the pre-picker behaviour, so existing
+   * profiles look unchanged). '' when neither exists. */
+  function effectiveBias() {
+    const chosen = chosenBias();
+    if (chosen) return chosen;
+    let top = null;
+    for (const b of Object.values(state.scores || {})) {
+      if (!top || b.score > top.score) top = b;
+    }
+    return (top && top.artist) || '';
+  }
+  function isBiasMap(map) { return logic.isBiasArtist(map && map.artist, effectiveBias()); }
+  function toggleFavouriteSet(set) {
+    if (!set) return false;
+    state.favourites = logic.toggleFavourite(state.favourites, set.key);
+    saveDataSoon();
+    const nowFav = isFavouriteSet(set);
+    // Under the favourites filter/sort the list itself changes;
+    // otherwise update hearts in place so selection/preview and
+    // scroll position survive the toggle.
+    const source = $('filter-source') && $('filter-source').value;
+    const sort = $('sort-by') && $('sort-by').value;
+    if (source === 'favourites' || sort === 'favourites') renderSongList();
+    else { syncFavouriteUi(set); updateDailySpotlight(); updateProfileCard(); }
+    toast(nowFav ? '♥ Added to favourites: ' + set.rep.title
+      : 'Removed from favourites: ' + set.rep.title);
+    return nowFav;
+  }
+  function syncFavouriteUi(set) {
+    document.querySelectorAll('.song-card').forEach(card => {
+      if (card.dataset.setKey !== set.key) return;
+      const btn = card.querySelector('.fav-btn');
+      if (btn) paintFavButton(btn, isFavouriteSet(set));
+      card.classList.toggle('is-favourite', isFavouriteSet(set));
+    });
+    const detailBtn = $('detail-favourite');
+    const sel = selectedSet();
+    if (detailBtn && sel && sel.key === set.key) {
+      paintFavButton(detailBtn, isFavouriteSet(set), true);
+    }
+  }
+  function paintFavButton(btn, fav, labelled) {
+    btn.classList.toggle('active', fav);
+    btn.setAttribute('aria-pressed', fav ? 'true' : 'false');
+    btn.title = fav ? 'Remove from favourites (F)' : 'Add to favourites (F)';
+    btn.textContent = labelled
+      ? (fav ? '♥ Favourited' : '♡ Favourite')
+      : (fav ? '♥' : '♡');
+  }
+  function setBiasArtist(name) {
+    state.settings.biasArtist = logic.sanitizeBiasArtist(name);
+    saveDataSoon();
+    renderBiasPicker();
+    updateProfileCard();
+    renderSongList();
+    toast(state.settings.biasArtist
+      ? '♥ Bias pick: ' + state.settings.biasArtist
+      : 'Bias pick: auto (your highest-scoring stage)');
+  }
+  window.BF.toggleFavouriteSet = toggleFavouriteSet;
+  window.BF.setBiasArtist = setBiasArtist;
+  window.BF.effectiveBias = effectiveBias;
+  /* Bias picker (settings rail): artists from the player's binder,
+   * most-charted first, plus Auto and a custom-text escape hatch
+   * for a group they have not imported yet. */
+  function renderBiasPicker() {
+    const sel = $('bias-artist-select');
+    if (!sel) return;
+    const chosen = chosenBias();
+    const options = logic.artistOptions(
+      allMaps().filter(m => !isTutorial(m)));
+    sel.innerHTML = '<option value="">Auto — highest-scoring stage</option>' +
+      options.map(o => '<option value="' + escapeHtml(o.name) + '">♥ ' +
+        escapeHtml(o.name) + ' (' + o.count + ')</option>').join('');
+    const match = options.find(o => logic.isBiasArtist(o.name, chosen));
+    sel.value = match ? match.name : '';
+    const custom = $('bias-artist-custom');
+    if (custom && document.activeElement !== custom) {
+      custom.value = chosen && !match ? chosen : '';
+      custom.placeholder = chosen && match
+        ? 'Or type a different group…' : 'Or type a group…';
+    }
+  }
+  window.BF.renderBiasPicker = renderBiasPicker;
+
+  /* Daily Spotlight: deterministic per calendar day. Favourites
+   * get the stage first, then the bias artist's songs, then the
+   * player's own binder (custom maps preferred over tutorials). */
+  let spotlightCache = { sig: null, set: null };
   function dailySpotlightSet() {
-    const sets = state.visibleSets.length ? state.visibleSets
-      : groupSets(state.maps.length ? state.maps : allMaps());
-    if (!sets.length) return null;
-    const custom = sets.filter(x => !isTutorial(x.rep));
-    const pool = custom.length ? custom : sets;
     const day = new Date();
     const key = day.getFullYear() + '-' + (day.getMonth() + 1) + '-' + day.getDate();
-    return pool[logic.hashString('daily:' + key) % pool.length];
+    const maps = state.maps.length ? state.maps : allMaps();
+    // Cached: renderSongList asks every render, and grouping the
+    // whole binder each time was launch-freeze territory (v1.7.3).
+    const sig = key + '|' + maps.map(m => m.id).join(',') + '|' +
+      state.favourites.join(',') + '|' + effectiveBias();
+    if (spotlightCache.sig === sig) return spotlightCache.set;
+    const sets = groupSets(maps);
+    let set = null;
+    if (sets.length) {
+      const custom = sets.filter(x => !isTutorial(x.rep));
+      const favs = custom.filter(isFavouriteSet);
+      const biasSets = custom.filter(x => isBiasMap(x.rep));
+      const pool = favs.length ? favs
+        : biasSets.length ? biasSets
+        : custom.length ? custom : sets;
+      set = pool[logic.hashString('daily:' + key) % pool.length];
+    }
+    spotlightCache = { sig, set };
+    return set;
   }
   function updateDailySpotlight() {
     const el = $('daily-title');
     const set = dailySpotlightSet();
-    if (el) el.textContent = set ? set.rep.title : '—';
+    if (el) el.textContent = set
+      ? (isFavouriteSet(set) ? '♥ ' : '') + set.rep.title : '—';
     const tile = $('daily-spotlight');
     if (tile) tile.disabled = !set;
     return set;
   }
   /* Profile card: real numbers from saved bests — level from clears,
-   * S-rank count, bias = artist of the highest-scoring best. */
+   * S-rank count, chosen bias (auto fallback), favourite count. */
   function updateProfileCard() {
     const sub = $('profile-sub');
     if (!sub) return;
     const bests = Object.values(state.scores || {});
     const sRanks = bests.filter(b => b.grade === 'S').length;
     const level = 1 + Math.floor(Math.sqrt(bests.length * 4));
-    let bias = 'your pick';
-    if (bests.length) {
-      const top = bests.slice().sort((a, b) => b.score - a.score)[0];
-      if (top && top.artist) bias = top.artist;
+    const bias = effectiveBias() || 'your pick';
+    // Count only favourites/bias songs that still exist as sets.
+    const maps = state.maps.length ? state.maps : allMaps();
+    const setKeys = new Set();
+    const biasKeys = new Set();
+    for (const m of maps) {
+      const k = setKeyFor(m);
+      setKeys.add(k);
+      if (isBiasMap(m)) biasKeys.add(k);
     }
-    sub.textContent = 'LV ' + level + ' · S-rank ×' + sRanks + ' · ♥ bias: ' + bias;
+    const favCount = state.favourites.filter(k => setKeys.has(k)).length;
+    const biasCount = biasKeys.size;
+    sub.textContent = 'LV ' + level + ' · S-rank ×' + sRanks +
+      ' · ♥ bias: ' + bias + (favCount ? ' · ♥ ' + favCount + ' fav' : '');
     const pick = $('bias-pick-title');
-    if (pick) pick.textContent = 'Bias pick: ' + bias;
+    if (pick) pick.textContent = 'Bias pick: ' + bias +
+      (chosenBias() ? '' : ' (auto)');
     const pickSub = $('bias-pick-sub');
-    if (pickSub) pickSub.textContent = bests.length
-      ? bests.length + ' stage' + (bests.length === 1 ? '' : 's') + ' cleared'
-      : 'Your stage, your pick';
+    if (pickSub) {
+      const parts = [];
+      if (bests.length) parts.push(bests.length + ' stage' + (bests.length === 1 ? '' : 's') + ' cleared');
+      if (favCount) parts.push('♥ ' + favCount + ' favourite' + (favCount === 1 ? '' : 's'));
+      if (biasCount) parts.push(biasCount + ' bias song' + (biasCount === 1 ? '' : 's'));
+      pickSub.textContent = parts.length ? parts.join(' · ') : 'Your stage, your pick';
+    }
   }
 
   /* ---------- maps ---------- */
@@ -460,6 +581,8 @@
       if (keyFilter !== 'all' && m.keys !== Number(keyFilter)) return false;
       if (sourceFilter === 'tutorial' && m.source !== 'tutorial') return false;
       if (sourceFilter === 'custom' && m.source !== 'custom') return false;
+      if (sourceFilter === 'favourites' && !state.favourites.includes(setKeyFor(m))) return false;
+      if (sourceFilter === 'bias' && !isBiasMap(m)) return false;
       if (query) {
         const hay = (m.title + ' ' + m.artist + ' ' + m.creator + ' ' +
           m.difficultyName + ' ' + (m.tags || []).join(' ')).toLowerCase();
@@ -469,6 +592,13 @@
     });
     const sets = groupSets(maps);
     sets.sort((a, b) => {
+      if (sortBy === 'favourites') {
+        const fav = (isFavouriteSet(b) ? 1 : 0) - (isFavouriteSet(a) ? 1 : 0);
+        if (fav) return fav;
+        const bias = (isBiasMap(b.rep) ? 1 : 0) - (isBiasMap(a.rep) ? 1 : 0);
+        if (bias) return bias;
+        return a.minRating - b.minRating || a.rep.title.localeCompare(b.rep.title);
+      }
       const pin = (isTutorial(a.rep) ? 0 : 1) - (isTutorial(b.rep) ? 0 : 1);
       if (pin) return pin;
       if (isTutorial(a.rep) && isTutorial(b.rep)) return a.rep.tutorialOrder - b.rep.tutorialOrder;
@@ -490,11 +620,20 @@
     list.innerHTML = '';
     const frag = document.createDocumentFragment();
     $('song-empty').hidden = sets.length > 0;
+    if (!sets.length) {
+      $('song-empty').textContent = sourceFilter === 'favourites'
+        ? 'No favourites yet — tap ♡ on a song card (or press F) to add one.'
+        : sourceFilter === 'bias'
+          ? 'No songs by your bias artist yet — pick one in Settings, or import their songs.'
+          : 'No stages match. Try a different search — or map the song yourself.';
+    }
     for (const set of sets) {
       const map = set.maps.find(m => m.id === state.selectedId) || set.rep;
       const isSel = sel && set.key === sel.key;
       const card = document.createElement('div');
-      card.className = 'song-card' + (isSel ? ' selected' : '');
+      const fav = isFavouriteSet(set);
+      card.className = 'song-card' + (isSel ? ' selected' : '') +
+        (fav ? ' is-favourite' : '');
       card.dataset.setKey = set.key;
       card.setAttribute('role', 'option');
       card.setAttribute('aria-selected', isSel ? 'true' : 'false');
@@ -513,9 +652,14 @@
           ? '<span class="badge mine">🎓 Tutorial</span>' +
             (state.tutorialDone[map.id] ? '<span class="badge">✓ Completed</span>' : '')
           : '<span class="badge mine">My map</span>') +
+        (isBiasMap(map) ? '<span class="badge bias-badge">♥ Bias</span>' : '') +
         '</div>' +
         (isSel && set.maps.length > 1 ? diffChipsHtml(set) : '') +
         '</div>' +
+        '<button class="fav-btn' + (fav ? ' active' : '') + '" aria-pressed="' + fav +
+          '" aria-label="Favourite ' + escapeHtml(map.title) + '" title="' +
+          (fav ? 'Remove from favourites (F)' : 'Add to favourites (F)') + '">' +
+          (fav ? '♥' : '♡') + '</button>' +
         '<span class="binder-stars">' + stars + '</span>' +
         '<div class="song-best">' + (set.best
           ? '<div class="grade grade-' + set.best.grade + '">' + set.best.grade + '</div>' +
@@ -523,6 +667,9 @@
           : '<div class="grade dim">—</div><small>No score</small>') + '</div>';
       card.onclick = () => selectSet(set, { previewDelay: 0 });
       card.ondblclick = () => startGame(map, {});
+      const favBtn = card.querySelector('.fav-btn');
+      favBtn.onclick = e => { e.stopPropagation(); toggleFavouriteSet(set); };
+      favBtn.ondblclick = e => e.stopPropagation();
       bindDiffChips(card, set);
       frag.appendChild(card);
       applyCoverBackground(card.querySelector('.song-cover'), map);
@@ -635,7 +782,7 @@
           '</div>' +
           '<div class="photocard-caption"><div class="photocard-title">' + escapeHtml(map.title) + '</div>' +
           '<div class="photocard-sub">' + escapeHtml(map.artist) + ' · photocard ' + cardNo + '</div></div>' +
-          '<span class="bias-pick-badge">♥ Bias pick</span>' +
+          (isBiasMap(map) ? '<span class="bias-pick-badge">♥ Bias pick</span>' : '') +
         '</div>' +
       '</div>' +
       '<div class="now-stage">' +
@@ -673,6 +820,15 @@
         }).join('') +
         '</div>' +
         '<button class="btn primary big play-btn" id="detail-play"><span class="play-stick" aria-hidden="true"></span>PLAY</button>' +
+        '<div class="btn-row wrap detail-fav-row">' +
+          '<button class="btn small fav-btn-labelled' + (isFavouriteSet(set) ? ' active' : '') +
+            '" id="detail-favourite" aria-pressed="' + isFavouriteSet(set) + '">' +
+            (isFavouriteSet(set) ? '♥ Favourited' : '♡ Favourite') + '</button>' +
+          (logic.isBiasArtist(map.artist, chosenBias())
+            ? '<span class="badge bias-badge">♥ Your bias: ' + escapeHtml(chosenBias()) + '</span>'
+            : '<button class="btn small" id="detail-set-bias">♥ Set ' +
+              escapeHtml(map.artist) + ' as my bias</button>') +
+        '</div>' +
         '<div class="btn-row wrap detail-actions">' +
         (map.source === 'custom'
           ? '<button class="btn small" id="detail-edit">✏️ Edit map</button>' +
@@ -690,6 +846,9 @@
     updateAlbumTint(map);
     applyCoverBackground(el.querySelector('.detail-cover'), map);
     $('detail-play').onclick = () => startGame(map, {});
+    $('detail-favourite').onclick = () => toggleFavouriteSet(set);
+    const setBiasBtn = $('detail-set-bias');
+    if (setBiasBtn) setBiasBtn.onclick = () => setBiasArtist(map.artist);
     $('detail-preview').onclick = () => {
       if (state.previewInfo && state.previewInfo.mapId === map.id) stopPreview();
       else preview(map);
@@ -1570,6 +1729,8 @@
     const s = state.settings;
     applyAccent(s.skin);
     document.body.classList.toggle('reduce-motion', !!s.reduceMotion);
+    document.body.classList.toggle('effects-off', s.effects === 'off');
+    document.body.classList.toggle('effects-high', s.effects === 'high');
     document.body.style.zoom = s.uiScale;
     if (s.activeSkin) window.BF.skinRender.preloadSkinImages(s.activeSkin);
     window.BF.audio.setVolumes(s.musicVolume, s.sfxVolume, s.masterVolume);
@@ -1630,6 +1791,8 @@
     renderSkinSwatches();
     renderSkinEditor();
     renderKeybinds();
+    renderBiasPicker();
+    updateProfileCard();
     renderSettingsLabels();
     applySettingsGlobal();
   }
@@ -2402,6 +2565,16 @@
     const select = (id, field, parse) => {
       $(id).onchange = e => { s()[field] = parse ? parse(e.target.value) : e.target.value; changed(); };
     };
+    // Bias picker (settings rail, visible on every tab).
+    $('bias-artist-select').onchange = e => setBiasArtist(e.target.value);
+    const applyCustomBias = () => {
+      const name = logic.sanitizeBiasArtist($('bias-artist-custom').value);
+      if (name) setBiasArtist(name);
+    };
+    $('bias-artist-apply').onclick = applyCustomBias;
+    $('bias-artist-custom').addEventListener('keydown', e => {
+      if (e.code === 'Enter') { e.preventDefault(); applyCustomBias(); }
+    });
     // Tabs
     document.querySelectorAll('.settings-tab').forEach(tab => {
       tab.onclick = () => {
@@ -2634,6 +2807,7 @@
       if (saved) {
         state.settings = logic.mergeSettings(saved.settings, config.APP_VERSION);
         state.scores = saved.scores || {};
+        state.favourites = logic.sanitizeFavourites(saved.favourites);
         state.customMaps = Array.isArray(saved.customMaps) ? saved.customMaps : [];
         state.tutorialDone = saved.tutorialDone && typeof saved.tutorialDone === 'object' ? saved.tutorialDone : {};
         state.seenTutorialPrompt = !!saved.seenTutorialPrompt;
@@ -2675,7 +2849,19 @@
     };
     $('daily-spotlight').onclick = () => {
       const set = dailySpotlightSet();
-      if (set) selectSet(set, { previewDelay: 0 });
+      if (!set) return;
+      // Spotlight pool ignores filters; clear them if it is hidden.
+      if (!state.visibleSets.some(s2 => s2.key === set.key)) {
+        $('search').value = '';
+        $('filter-source').value = 'all';
+        $('filter-keys').value = 'all';
+        renderSongList();
+      }
+      const visible = state.visibleSets.find(s2 => s2.key === set.key);
+      if (visible) selectSet(visible, { previewDelay: 0 });
+    };
+    $('profile-card').onclick = () => {
+      ensureSettingsInit(); showScreen('settings'); renderSettings();
     };
     $('btn-map-kpop').onclick = mapKpopFlow;
     $('btn-import-map').onclick = importMapFlow;
@@ -2718,6 +2904,9 @@
         e.preventDefault();
         const map = selectedMap();
         if (map) startGame(map, {});
+      } else if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        toggleFavouriteSet(set);
       } else if (e.code === 'PageDown' || e.code === 'PageUp') {
         e.preventDefault();
         const next = sets[logic.clamp(setIdx + (e.code === 'PageDown' ? 5 : -5), 0, sets.length - 1)];

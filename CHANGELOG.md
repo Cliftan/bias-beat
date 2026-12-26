@@ -6,6 +6,8 @@
      private build first; this section becomes the next release's
      notes only when he asks to publish. -->
 
+- Modernized buttons: glass gradient + album-tint glow + shine sweep on PLAY, Edit/Export/Duplicate/Delete, mod pills, Map/Import, filters, Daily Spotlight and nav (transform/opacity only; shine/glow off with Effects: Off or Reduce motion).
+- Favourites + bias pick: ♥ toggle on song cards/detail (or press F), persisted, with ♥ Favourites / ♥ Bias artist filters and a Favourites-first sort; pick your bias group/artist in the Settings rail (from your binder artists or custom text, Auto = highest-scoring stage as before) or from a song's detail — their songs get the ♥ Bias pick badge, profile shows the pick + favourite count, and Daily Spotlight prefers favourites, then bias songs.
 - Admin test channel: Settings → General toggle (default off) auto-updates Clifton's install to prerelease test builds (`<next-patch>-beta.<run>`); players stay on stable, turning it off returns a test install to stable.
 - Chart generator: Supersonic calibration (contrast/eighth-groove/motif/onset targets, sparse intro/bridge, bright same-hold-set mode, nested-tier seeding). Tooling only; no game change.
 
