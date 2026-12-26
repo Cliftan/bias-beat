@@ -3,27 +3,45 @@ const assert = require('node:assert');
 const hs = require('../src/core/hitsound.js');
 const logic = require('../src/core/logic.js');
 
-test('hitsound: Neon Snap is the default style', () => {
-  assert.equal(hs.DEFAULT_HITSOUND_STYLE, 'neon');
-  assert.deepEqual(hs.HITSOUND_STYLES, ['neon', 'classic', 'soft', 'click', 'off']);
-  assert.equal(logic.DEFAULT_SETTINGS.hitsoundStyle, 'neon');
-  assert.equal(logic.mergeSettings(null).hitsoundStyle, 'neon');
+test('hitsound: Pro Click is the default style', () => {
+  assert.equal(hs.DEFAULT_HITSOUND_STYLE, 'pro');
+  assert.deepEqual(hs.HITSOUND_STYLES, ['pro', 'neon', 'classic', 'soft', 'click', 'off']);
+  assert.equal(logic.DEFAULT_SETTINGS.hitsoundStyle, 'pro');
+  assert.equal(logic.mergeSettings(null).hitsoundStyle, 'pro');
+});
+
+test('hitsound: pro is a narrowband ~2.2kHz resonant click', () => {
+  const voice = hs.hitsoundVoice('pro', { judgement: 'Perfect' });
+  const fund = voice.layers[0];
+  assert.ok(fund.freq >= 2000 && fund.freq <= 2500, 'fundamental ~2.2kHz');
+  assert.ok(fund.attackSec <= 0.0005, 'peak within 0.5ms');
+  assert.ok(hs.voiceDurationSec(voice) >= 0.1 && hs.voiceDurationSec(voice) <= 0.14,
+    'ring ~120ms like measured reference');
+  // Narrowband: no low-frequency body layers.
+  for (const l of voice.layers) {
+    if (l.kind === 'osc') assert.ok(l.freq >= 1500, 'no low end');
+  }
+  assert.ok(hs.peakBound(voice) > hs.peakBound(hs.hitsoundVoice('neon', {})),
+    'pro more present than neon');
+  assert.ok(hs.peakBound(voice) <= 0.8, 'headroom kept');
 });
 
 test('hitsound migration: old classic/missing -> neon once, choices kept', () => {
   // Pre-v1.4.9 saves have no migration flag.
-  assert.equal(logic.mergeSettings({ hitsoundStyle: 'classic' }).hitsoundStyle, 'neon');
-  assert.equal(logic.mergeSettings({}).hitsoundStyle, 'neon');
-  assert.equal(logic.mergeSettings({ hitsoundStyle: 'airhorn' }).hitsoundStyle, 'neon');
+  assert.equal(logic.mergeSettings({ hitsoundStyle: 'classic' }).hitsoundStyle, 'pro');
+  assert.equal(logic.mergeSettings({}).hitsoundStyle, 'pro');
+  assert.equal(logic.mergeSettings({ hitsoundStyle: 'airhorn' }).hitsoundStyle, 'pro');
   // Deliberate non-default choices survive the upgrade.
   for (const style of ['soft', 'click', 'off']) {
     assert.equal(logic.mergeSettings({ hitsoundStyle: style }).hitsoundStyle, style);
   }
   // After migration, re-selecting classic sticks (flag is saved).
-  const migrated = logic.mergeSettings({ hitsoundStyle: 'classic' });
-  assert.equal(migrated.hitsoundStyleMigrated, true);
-  const reselected = Object.assign({}, migrated, { hitsoundStyle: 'classic' });
-  assert.equal(logic.mergeSettings(reselected).hitsoundStyle, 'classic');
+  const migrated = logic.mergeSettings({ hitsoundStyle: 'neon' });
+  assert.equal(migrated.hitsoundStyle, 'pro', 'neon default moves to pro once');
+  assert.equal(migrated.hitsoundStyleMigratedV2, true);
+  const reselected = Object.assign({}, migrated, { hitsoundStyle: 'neon' });
+  assert.equal(logic.mergeSettings(reselected).hitsoundStyle, 'neon',
+    're-selecting neon sticks');
 });
 
 test('hitsound: neon attack is sub-millisecond, decay stream-safe', () => {
@@ -91,7 +109,7 @@ test('hitsound: legacy styles preserved exactly for A/B', () => {
   assert.equal(hs.hitsoundVoice('click', {}).layers[0].freq, 2200);
   assert.equal(hs.hitsoundVoice('off', {}).layers.length, 0);
   assert.equal(hs.hitsoundVoice('nonsense', {}).layers.length,
-    hs.hitsoundVoice('neon', {}).layers.length);
+    hs.hitsoundVoice('pro', {}).layers.length);
 });
 
 test('hitsound: chord gain staging bounds a 4-note chord', () => {

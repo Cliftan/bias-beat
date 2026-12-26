@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.4.10 — 2026-12-25
+
+- **New default hit sound: Pro Click**, modelled on the measured
+  character of BTMC's FREEDOM DiVE osu! skin hitsound (hitsounds
+  by Kazu; analysed, not copied — original synthesis): a loud,
+  narrowband resonant click with ~97% of its energy in 1–3 kHz
+  around a ~2.2 kHz fundamental, peak within half a millisecond,
+  and a ~120 ms ring, with almost no low end. All the energy sits
+  where ears are most sensitive, so it reads clearly over music
+  without muddying streams. Brighter on Marvelous/Perfect, soft
+  tick on hold releases, shimmer every 100 combo, Bad/Miss thud
+  unchanged. Neon Snap, Classic ping, Soft bell, Click and Off
+  remain in Settings → Audio; previous defaults move to Pro Click
+  once, deliberate choices are kept.
+
 ## v1.4.9 — 2026-12-25
 
 - **New default hit sound: Neon Snap.** The old Classic ping was a

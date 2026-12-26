@@ -253,8 +253,9 @@
     sfxVolume: 0.5,
     masterVolume: 1,
     previewVolume: 0.8,
-    hitsoundStyle: 'neon', // neon | classic | soft | click | off (v1.4.9)
+    hitsoundStyle: 'pro', // pro | neon | classic | soft | click | off (v1.4.10)
     hitsoundStyleMigrated: true, // one-time classic->neon default move
+    hitsoundStyleMigratedV2: true, // one-time neon/classic->pro default move
     muteOnBlur: false,
     skin: 'seoul-neon', // accent/preset id (pre-v1.4 field, kept)
     activeSkin: null, // full skin object; mergeSettings fills from preset
@@ -334,6 +335,14 @@
       out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
     }
     out.hitsoundStyleMigrated = true;
+    // v1.4.10: Pro Click becomes default; neon/classic (previous
+    // defaults) move once, deliberate soft/click/off kept, and
+    // re-selecting neon afterwards sticks via the V2 flag.
+    if (src.hitsoundStyleMigratedV2 !== true &&
+        (out.hitsoundStyle === 'neon' || out.hitsoundStyle === 'classic')) {
+      out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
+    }
+    out.hitsoundStyleMigratedV2 = true;
     out.muteOnBlur = bool(src.muteOnBlur, false);
     out.skin = SKIN_IDS.includes(src.skin) ? src.skin : 'seoul-neon';
     // v1.4 skin editor: pre-v1.4 saves have no activeSkin, so build

@@ -20,10 +20,11 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const HITSOUND_STYLES = ['neon', 'classic', 'soft', 'click', 'off'];
-  const DEFAULT_HITSOUND_STYLE = 'neon';
+  const HITSOUND_STYLES = ['pro', 'neon', 'classic', 'soft', 'click', 'off'];
+  const DEFAULT_HITSOUND_STYLE = 'pro';
   const HITSOUND_LABELS = {
-    neon: 'Neon Snap (new default)',
+    pro: 'Pro Click (new default)',
+    neon: 'Neon Snap',
     classic: 'Classic ping',
     soft: 'Soft bell',
     click: 'Click',
@@ -97,6 +98,48 @@
     return { gain: 0.62, layers };
   }
 
+
+  /* "Pro Click" (v1.4.10): original synthesis matching the
+   * measured character of BTMC's FREEDOM DiVE skin hitsound
+   * (hitsounds by Kazu; analysed, not copied): a loud, narrowband
+   * resonant click — ~97% of energy in 1-3 kHz around a ~2.2 kHz
+   * fundamental, peak within 0.4 ms, ring decaying over ~120 ms,
+   * almost no low end, identical sound across normal/soft/drum
+   * sets. That narrowband loudness is why it reads so clearly
+   * over music: all its energy sits where ears are most
+   * sensitive, with a pitched ring the brain locks onto. */
+  function proVoice(opts) {
+    const judgement = opts.judgement || 'Perfect';
+    const kind = opts.kind || 'hit';
+    if (kind === 'hold-release') return neonVoice(opts);
+    if (judgement === 'Bad' || judgement === 'Miss') return neonVoice(opts);
+    const bright = judgement === 'Marvelous' ? 1.12
+      : judgement === 'Perfect' ? 1.0
+      : judgement === 'Great' ? 0.9 : 0.78;
+    const layers = [
+      // Resonant fundamental ~2.2 kHz, the whole identity.
+      layer('osc', 0.58 * bright, 0.0004, 0.125,
+        { wave: 'sine', freq: 2320, freqEnd: 2080 }),
+      // Triangle partial adds woody click body, decays faster.
+      layer('osc', 0.20 * bright, 0.0004, 0.055,
+        { wave: 'triangle', freq: 2180, freqEnd: 2020 }),
+      // Octave shimmer, quiet (measured spectrum is narrowband).
+      layer('osc', 0.07 * bright, 0.0004, 0.04,
+        { wave: 'sine', freq: 4380, freqEnd: 4160 }),
+      // Tiny band-passed noise tick for the stick attack.
+      layer('noise', 0.10 * bright, 0.0003, 0.012,
+        { filter: { type: 'bandpass', freq: 2300, q: 1.1 } })
+    ];
+    const combo = Number(opts.combo) || 0;
+    if (combo > 0 && combo % 100 === 0) {
+      layers.push(
+        layer('osc', 0.08, 0.002, 0.24, { wave: 'sine', freq: 1568, freqEnd: 1568 }),
+        layer('osc', 0.055, 0.002, 0.24, { wave: 'sine', freq: 2093, freqEnd: 2093 })
+      );
+    }
+    return { gain: 0.80, layers };
+  }
+
   /* Pre-v1.4.9 voices, preserved exactly so A/B in Settings is a
    * fair comparison and nobody loses the sound they liked. */
   function legacyVoice(style, opts) {
@@ -121,7 +164,7 @@
     opts = opts || {};
     const s = HITSOUND_STYLES.includes(style) ? style : DEFAULT_HITSOUND_STYLE;
     if (s === 'off') return { gain: 0, layers: [] };
-    return s === 'neon' ? neonVoice(opts) : legacyVoice(s, opts);
+    return s === 'pro' ? proVoice(opts) : s === 'neon' ? neonVoice(opts) : legacyVoice(s, opts);
   }
 
   /* Chords: each extra simultaneous voice is scaled down so a

@@ -185,6 +185,32 @@ function main() {
     }
   });
 
+  make('07-pro-click.wav', 1.6, (buf, rng) => {
+    for (let i = 0; i < 4; i++) mixVoice(buf, 0.1 + i * 0.35, 'pro', { judgement: 'Perfect' }, 0, rng);
+  });
+  make('08-ab-pro-neon-classic.wav', 4.6, (buf, rng) => {
+    for (let i = 0; i < 4; i++) mixVoice(buf, 0.1 + i * 0.35, 'pro', { judgement: 'Perfect' }, 0, rng);
+    for (let i = 0; i < 4; i++) mixVoice(buf, 1.7 + i * 0.35, 'neon', { judgement: 'Perfect' }, 0, rng);
+    for (let i = 0; i < 4; i++) mixVoice(buf, 3.3 + i * 0.35, 'classic', { judgement: 'Perfect' }, 0, rng);
+  });
+  make('09-pro-stream-chord.wav', 3.4, (buf, rng) => {
+    for (let i = 0; i < 16; i++) {
+      mixVoice(buf, 0.1 + i * (60 / 140 / 4), 'pro',
+        { judgement: i % 4 === 0 ? 'Marvelous' : 'Perfect', combo: 84 + i }, 0, rng);
+    }
+    for (let c = 0; c < 4; c++) mixVoice(buf, 2.0, 'pro', { judgement: 'Perfect', combo: 100 }, c, rng);
+    mixVoice(buf, 2.5, 'pro', { kind: 'hold-release' }, 0, rng);
+    mixVoice(buf, 2.9, 'pro', { judgement: 'Bad' }, 0, rng);
+  });
+  make('10-pro-over-music-bed.wav', 4.0, (buf, rng) => {
+    musicBed(buf, 4.0);
+    const beat = 60 / 124;
+    for (let i = 0; i < 16; i++) {
+      mixVoice(buf, 0.05 + i * beat / 2, 'pro',
+        { judgement: i % 4 === 0 ? 'Marvelous' : 'Perfect', combo: i + 1 }, 0, rng);
+    }
+  });
+
   fs.writeFileSync(path.join(outDir, 'analysis.json'), JSON.stringify(results, null, 2));
   for (const r of results) console.log(r.file, 'peak', r.peak, '(' + r.peakDbfs + ' dBFS)',
     'rms', r.rmsDbfs, 'dBFS', r.clipped ? 'CLIPPED' : 'no clip');
