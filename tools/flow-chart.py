@@ -77,6 +77,24 @@ God's Menu) are the ones he dislikes. Measured differences
     contrast, eighth-based patterns with 16th bursts only in
     choruses. Magnetic (131 BPM) shares most Bloody traits.
 
+Supersonic calibration (2026-12-26): Clifton supplied an external
+fromis_9 - Supersonic set (140 BPM, 2:54) and asked to keep what
+beat our maps. Measured Comeback unless noted: chorus/verse
+contrast 1.63x (Debut/Spotlight ~1.97/1.99x), 66% eighth / 25%
+16th intervals, chorus-to-chorus motif similarity 0.57, sparse
+intro (0.86 NPS) and bridge (2.33 NPS), onset alignment 92%
+(Debut 97%), zero jacks, ~25% lane balance, and the SAME 6 long
+(1-2 beat) phrase-end holds at every tier with no pairs and no
+notes underneath. Future targets (QUALITY_TARGETS): contrast
+1.6-2.0x, eighth intervals >=65% on bright/groove songs, motif
+similarity >=0.55, onset alignment >=92%, breathing intro/bridge,
+and nested difficulties (seed a harder tier from the easier chart
+with --seed-from so patterns build instead of being redrawn; the
+Supersonic set only kept ~35-44% of easier notes upward, which is
+the part NOT to copy). Bright/vocal songs use --ln-style bright:
+a small fixed set of long phrase-end holds, same count/length
+rules at every tier; percussive songs keep short structural LNs.
+
 Tiers (v2.2): Debut / Spotlight / Comeback (+ Encore = Comeback
 params). Spotlight is the middle tier, added 2026-12-24 at Clifton's
 request so sets are not just easy/hard. Corpus rationale: human
@@ -163,10 +181,10 @@ SECTION_NPB = {  # notes per beat (incl. chord notes): debut/spotlight/comeback
     # Spread widened 2026-12-26 (Bloody Paradise calibration):
     # chorus/verse ratio ~1.65-1.7x so verses breathe and choruses
     # pay off; first-six maps measured only ~1.1x and felt flat.
-    'intro':(0.75,1.00,1.10),'verse':(1.00,1.35,1.45),'pre':(0.95,1.30,1.40),
-    'chorus':(1.65,2.25,2.45),'post':(1.50,2.05,2.25),'bridge':(0.75,1.05,1.15),
+    'intro':(0.25,0.35,0.40),'verse':(0.90,1.15,1.25),'pre':(0.85,1.10,1.20),
+    'chorus':(1.75,2.40,2.65),'post':(1.55,2.15,2.35),'bridge':(0.45,0.65,0.75),
     'breakdown':(0.60,0.85,0.95),'build':(1.15,1.60,1.80),'rap':(1.20,1.70,1.90),
-    'dance':(1.45,2.05,2.25),'drop':(1.55,2.15,2.35),'outro':(0.70,0.95,1.05),
+    'dance':(1.45,2.05,2.25),'drop':(1.55,2.15,2.35),'outro':(0.35,0.50,0.60),
     'final':(1.75,2.40,2.60),
 }
 # Per-tier parameters. debut/comeback values reproduce v2.1 exactly;
@@ -181,15 +199,26 @@ TIERS = {
                   chord_target=0.10, chord_beats_only=True, chord_fl_min=0.35,
                   ln_target=0.28, ln_cap_steps=3, ln_min_steps=2),
     'spotlight': dict(npb_col=1, npb_mult=0.95, bpm_ref=126, bpm_lo=0.62, bpm_hi=1.05,
-                  sixteenth_penalty=0.45, min_gap=1, max_run=5,
+                  sixteenth_penalty=0.65, min_gap=1, max_run=5,
                   chord_target=0.20, chord_beats_only=False, chord_fl_min=0.28,
                   ln_target=0.32, ln_cap_steps=2, ln_min_steps=1),
     'comeback': dict(npb_col=2, npb_mult=1.15, bpm_ref=122, bpm_lo=0.60, bpm_hi=1.02,
-                  sixteenth_penalty=0.18, min_gap=1, max_run=8,
+                  sixteenth_penalty=0.55, min_gap=1, max_run=8,
                   chord_target=0.34, chord_beats_only=False, chord_fl_min=0.35,
                   ln_target=0.36, ln_cap_steps=2, ln_min_steps=1),
 }
 TIERS['encore'] = TIERS['comeback']
+# Supersonic/Bloody quality targets for bright groove/pop charts.
+# Audit finished sets against these; feel/playtest still wins.
+QUALITY_TARGETS = dict(
+    contrast_chorus_verse=(1.6, 2.0),   # chorus NPS / verse NPS
+    eighth_interval_share_min=0.65,      # bright/groove songs
+    motif_chorus_similarity_min=0.55,    # repeated chorus recognizability
+    onset_alignment_min=0.92,            # note heads within +/-40 ms
+    intro_bridge_breathing=True,         # sparse intro/bridge, gaps kept
+    bright_hold_count_per_3min=6,        # same sparse long holds, all tiers
+    nested_difficulty_seed=True,         # harder tier seeds from easier
+)
 LAYER = {  # low/mid/high weights by section kind
     'verse':(0.7,1.2,0.5),'pre':(0.8,1.1,0.6),'chorus':(1.1,1.1,0.7),
     'post':(1.0,1.0,0.8),'rap':(1.2,0.8,0.9),'dance':(1.3,0.7,0.9),
@@ -207,7 +236,7 @@ def section_kind(label):
         if k in l: return k
     return 'verse'
 
-def chart_song(audio_path, meta, difficulty, swing_ms=0):
+def chart_song(audio_path, meta, difficulty, swing_ms=0, ln_style='percussive', seed_notes=None):
     """meta: existing chart dict (bpm/offsetMs/sections/durationMs/keys).
     difficulty: 'debut' | 'spotlight' | 'comeback' | 'encore'.
     Returns notes list."""
@@ -237,8 +266,8 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         onset = lw*fl+mw*fm+hw*fh
         phase=i%4
         accent = [1.0,0.25,0.55,0.3][phase] + (0.35 if i%16==0 else 0)
-        score = onset*1.9 + accent*0.45  # onset-first (Bloody calibration)
-        if phase%2==1: score -= tier['sixteenth_penalty']  # debut: 16ths are rare grace; spotlight: selective bursts
+        score = onset*2.05 + accent*0.40  # onset-first; target >=92% alignment (Supersonic)
+        if phase%2==1: score -= tier['sixteenth_penalty'] + (0.70 if ln_style=='bright' else 0)  # bright groove: eighth >=65% target
         slots.append(dict(i=i,t=t,kind=kind,score=score,fl=fl,fm=fm,fh=fh,
                           onset=onset,rms=au.mean_at(au.rms,t,t+step),
                           contour=au.at(au.contour,t,(0,80)),
@@ -249,7 +278,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         v=np.array([s['fl']+s['fm'] for s in bar]); return v/(np.linalg.norm(v)+1e-9)
     template_of={}; templates=[]  # (kind, vec, bar_index)
     for bi,bar in enumerate(bars):
-        v=bar_vec(bar); kind=bar[0]['kind']; best=None;best_sim=0.80
+        v=bar_vec(bar); kind=bar[0]['kind']; best=None;best_sim=0.76  # cluster repeated choruses for motif >=0.55
         for ti,(tk,tv,tb) in enumerate(templates):
             if tk!=kind: continue
             sim=float(v@tv)
@@ -258,6 +287,12 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
             templates.append((kind,v,bi)); template_of[bi]=len(templates)-1
         else:
             template_of[bi]=best
+    # --- nested difficulties: seed harder tier from easier chart notes
+    seed_slots=set(); seed_lanes={}; seed_holds=[sn for sn in (seed_notes or []) if sn.get('endTime')]
+    for sn in (seed_notes or []):
+        si=round((sn['time']-first)/step)
+        if 0 <= si < n_slots:
+            seed_slots.add(si); seed_lanes[si]=sn['lane']
     # --- slot selection per bar
     selected={}  # slot i -> slot
     template_slots={}  # template id -> set of in-bar positions
@@ -267,13 +302,14 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         energy = np.mean([s['rms'] for s in bar])
         target = npb*4*float(np.clip(0.78+energy*0.35,0.78,1.12))  # narrow: loud verses must not saturate to chorus density
         # phrase-end breathing: last bar of 4-bar phrase slightly lighter
-        if bi%4==3: target*=0.82  # phrase-end breathing (Bloody gaps)
-        k_notes = max(2, round(target))
+        if bi%4==3: target*=0.78  # phrase-end breathing (Bloody/Supersonic gaps)
+        k_notes = max(1 if kind in ('intro','bridge','breakdown','outro') else 2, round(target))
         tid=template_of[bi]
         cand=[]
         for pos,s in enumerate(bar):
             sc=s['score']
-            if tid in template_slots and pos in template_slots[tid]: sc+=0.50  # motif repeat (humans vary motifs)
+            if tid in template_slots and pos in template_slots[tid]: sc+=0.70  # motif repeat (target chorus similarity >=0.55)
+            if s['i'] in seed_slots: sc+=2.50  # nested: keep easier-tier pattern
             if bi%4==3 and pos>=14: sc-=0.35  # breathing room
             cand.append((sc,pos,s))
         cand.sort(key=lambda x:-x[0])
@@ -294,7 +330,9 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
     # continuity: fill gaps > 2 beats (8 slots) inside audible song
     sel_idx=sorted(selected)
     for a,b in zip(sel_idx,sel_idx[1:]):
-        if b-a>8:
+        # Keep intro/bridge/breakdown/outro breathing gaps; only repair
+        # long holes inside dense sections.
+        if b-a>12 and slots[a]['kind'] not in ('intro','bridge','breakdown','outro'):
             mid=[slots[i] for i in range(a+2,b-1)]
             if mid:
                 s=max(mid,key=lambda x:x['score']); selected[s['i']]=s
@@ -328,7 +366,8 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
                     if b-a==1 and lane-b==1: cost-=0.55  # stair up
                     if b-a==-1 and lane-b==-1: cost-=0.55
                     if lane==a and lane!=b: cost+=0.30   # avoid mechanical ABAB trills
-            if tid in template_lanes and template_lanes[tid].get(pos)==lane: cost-=0.65  # motif lane repeat
+            if tid in template_lanes and template_lanes[tid].get(pos)==lane: cost-=0.85  # motif lane repeat
+            if s['i'] in seed_lanes and seed_lanes[s['i']]==lane: cost-=1.20  # nested lane
             if cost<best_cost: best_cost=cost;best=lane
         note=dict(time=round(s['t']),lane=best,_slot=s,_t=s['t'])
         notes.append(note); lane_count[best]+=1; last_lane_time[best]=s['t']
@@ -358,20 +397,40 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
             notes.append(cn); lane_times[lane].append(n['time']); lane_count[lane]+=1
             added+=1; break
     notes.sort(key=lambda n:(n['time'],n['lane']))
+    if ln_style=='bright' and seed_holds:
+        # Same sparse long hold set at every tier: carry seed holds
+        # exactly, clearing any notes underneath them.
+        kept=[]
+        for n in notes:
+            if any(h['time'] < n['time'] < h['endTime'] for h in seed_holds): continue
+            if any(n['time']==h['time'] and n['lane']==h['lane'] for h in seed_holds): continue
+            kept.append(n)
+        for h in seed_holds:
+            kept.append(dict(time=h['time'],lane=h['lane'],endTime=h['endTime'],
+                             _slot=min(slots,key=lambda x:abs(x['t']-h['time']))))
+        notes=sorted(kept,key=lambda n:(n['time'],n['lane']))
+        for n in notes: n.pop('_slot',None); n.pop('_chord',None); n.pop('_t',None)
+        return notes
     # --- LN conversion on sustained energy
+    bright = (ln_style == 'bright')
     ln_target = tier['ln_target']
     by_lane=collections.defaultdict(list)
     for n in notes: by_lane[n['lane']].append(n)
     sustain_rank=sorted(notes,key=lambda n:-n['_slot']['sustain'])
-    ln_want=int(len(notes)*ln_target); ln_done=0
+    ln_want=(max(4, round(meta['durationMs']/30000)) if bright else int(len(notes)*ln_target)); ln_done=0
+    ln_times=set(); ln_lanes=collections.Counter()
     for n in sustain_rank:
         if ln_done>=ln_want: break
+        if bright and n['time'] in ln_times: continue  # no paired holds
+        if bright and n['_slot']['kind']=='intro': continue
+        if bright and any(abs(n['time']-t)<10000 for t in ln_times): continue  # spread phrase-end holds
+        if bright and ln_lanes[n['lane']]>=2: continue  # lane-diverse holds
         lane_notes=by_lane[n['lane']]
         idx=lane_notes.index(n)
         next_t=lane_notes[idx+1]['time'] if idx+1<len(lane_notes) else n['time']+beat*2
         max_dur=next_t-n['time']-step*0.9
-        cap_steps=tier['ln_cap_steps']      # short LNs: <=0.5 beat (debut <=0.75)
-        min_steps=tier['ln_min_steps']
+        cap_steps=8 if bright else tier['ln_cap_steps']  # bright: 1-2 beat holds
+        min_steps=4 if bright else tier['ln_min_steps']
         # prefer release landing on beat/eighth (even 16th phase)
         dur=None
         for cand_steps in range(cap_steps,min_steps-1,-1):
@@ -383,7 +442,11 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
                 if cand_steps*step<=max_dur:
                     dur=cand_steps*step; break
         if dur is None: continue
-        n['endTime']=round(n['time']+dur); ln_done+=1
+        n['endTime']=round(n['time']+dur); ln_done+=1; ln_times.add(n['time']); ln_lanes[n['lane']]+=1
+    if bright:
+        holds=[n for n in notes if n.get('endTime')]
+        notes=[n for n in notes if n.get('endTime') or
+               not any(h['time'] < n['time'] < h['endTime'] for h in holds)]
     for n in notes:
         n.pop('_slot',None); n.pop('_chord',None); n.pop('_t',None)
     return notes
@@ -482,6 +545,9 @@ def cli(argv):
     ap.add_argument('--title'); ap.add_argument('--artist')
     ap.add_argument('--sections',help='"0:Intro,8502:Verse,..." or JSON list')
     ap.add_argument('--swing-ms',type=int,default=0)
+    ap.add_argument('--ln-style',choices=['percussive','bright'],default='percussive',
+                    help='bright = same sparse long phrase-end holds at every tier')
+    ap.add_argument('--seed-from',help='easier .biasbeat chart to nest this tier from')
     ap.add_argument('--creator',default='Cliftan'); ap.add_argument('--genre',default='K-Pop')
     ap.add_argument('--audio-file-name',help='fileName stored in chart '
                     '(default: basename of --audio)')
@@ -498,7 +564,10 @@ def cli(argv):
     meta.setdefault('keys',4)
     if not meta.get('durationMs'): meta['durationMs']=probe_duration_ms(a.audio)
     meta.setdefault('sections',[{'time':0,'label':'Verse'}])
-    notes=chart_song(a.audio,meta,a.tier,a.swing_ms)
+    seed_notes=None
+    if a.seed_from:
+        with open(a.seed_from) as f: seed_notes=json.load(f)['map']['notes']
+    notes=chart_song(a.audio,meta,a.tier,a.swing_ms,ln_style=a.ln_style,seed_notes=seed_notes)
     chart={'format':'biasbeat-map','version':1,'exportedBy':'Bias Beat','map':{
         'id':'map-'+uuid.uuid4().hex[:12],
         'title':meta['title'],'artist':meta['artist'],'creator':a.creator,

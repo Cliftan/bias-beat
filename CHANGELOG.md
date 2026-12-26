@@ -6,7 +6,7 @@
      private build first; this section becomes the next release's
      notes only when he asks to publish. -->
 
-- _Nothing pending yet._
+- Chart generator: Supersonic calibration (contrast/eighth-groove/motif/onset targets, sparse intro/bridge, bright same-hold-set mode, nested-tier seeding). Tooling only; no game change.
 
 ## v1.7.0 — 2026-12-26
 
