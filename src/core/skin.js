@@ -42,8 +42,18 @@
    * the 4K set defaults to its first four entries, matching the
    * pre-v1.4 renderer exactly so existing users see no change. */
   const PRESETS = {
+    // v1.7 default look (A2 playfield): wide rounded bar notes,
+    // glowing outline receptors, dark lane field, pink judgement
+    // glow line. Other presets keep their own character; any
+    // custom skin overrides this entirely.
     'seoul-neon': { name: 'Seoul Neon',
-      laneColors7: ['#ff4fa3', '#7c5cff', '#ffd166', '#38b6ff', '#2ee6a8', '#ff7ab6', '#b388ff'] },
+      laneColors7: ['#ff4fa3', '#7c5cff', '#ffd166', '#38b6ff', '#2ee6a8', '#ff7ab6', '#b388ff'],
+      overrides: { noteShape: 'rounded', receptorStyle: 'outline',
+        playfield: { color: '#0a0618', opacity: 0.82 },
+        laneTint: { alternate: true, color: '#ffffff', opacity: 0.035 },
+        laneSeparators: { show: true, color: '#ffffff', opacity: 0.08 },
+        judgementLine: { show: true, style: 'glow', color: '#ff4fa3', opacity: 0.55 },
+        hitEffect: 'burst' } },
     'lightstick': { name: 'Lightstick Glow',
       laneColors7: ['#ffd166', '#fff3b0', '#ffb347', '#ff7ab6', '#ffe29a', '#ffc46b', '#ffffff'] },
     'comeback-red': { name: 'Comeback Red',
@@ -193,39 +203,61 @@
       basePreset: baseId,
       laneColors4: colorList(src.laneColors4, base.laneColors4),
       laneColors7: colorList(src.laneColors7, base.laneColors7),
-      receptorFollowLane: bool(src.receptorFollowLane, true),
+      receptorFollowLane: bool(src.receptorFollowLane, base.receptorFollowLane),
       receptorColors4: colorList(src.receptorColors4, base.receptorColors4),
       receptorColors7: colorList(src.receptorColors7, base.receptorColors7),
-      noteShape: oneOf(src.noteShape, NOTE_SHAPES, 'rounded'),
-      receptorStyle: oneOf(src.receptorStyle, RECEPTOR_STYLES, 'outline'),
-      receptorSize: num(src.receptorSize, 1, 0.6, 1.8),
+      noteShape: oneOf(src.noteShape, NOTE_SHAPES, base.noteShape),
+      receptorStyle: oneOf(src.receptorStyle, RECEPTOR_STYLES, base.receptorStyle),
+      receptorSize: num(src.receptorSize, base.receptorSize, 0.6, 1.8),
       judgementLine: {
-        show: bool(jl.show, false),
-        style: oneOf(jl.style, JUDGEMENT_LINE_STYLES, 'solid'),
-        color: color(jl.color, '#ffffff'),
-        opacity: num(jl.opacity, 0.5, 0, 1)
+        show: bool(jl.show, base.judgementLine.show),
+        style: oneOf(jl.style, JUDGEMENT_LINE_STYLES, base.judgementLine.style),
+        color: color(jl.color, base.judgementLine.color),
+        opacity: num(jl.opacity, base.judgementLine.opacity, 0, 1)
       },
       laneSeparators: {
-        show: bool(sep.show, true),
-        color: color(sep.color, '#ffffff'),
-        opacity: num(sep.opacity, 0.10, 0, 1)
+        show: bool(sep.show, base.laneSeparators.show),
+        color: color(sep.color, base.laneSeparators.color),
+        opacity: num(sep.opacity, base.laneSeparators.opacity, 0, 1)
       },
       playfield: {
-        color: color(pf.color, '#000000'),
-        opacity: num(pf.opacity, 0, 0, 1)
+        color: color(pf.color, base.playfield.color),
+        opacity: num(pf.opacity, base.playfield.opacity, 0, 1)
       },
       laneTint: {
-        alternate: bool(tint.alternate, true),
-        color: color(tint.color, '#ffffff'),
-        opacity: num(tint.opacity, 0.045, 0, 0.6)
+        alternate: bool(tint.alternate, base.laneTint.alternate),
+        color: color(tint.color, base.laneTint.color),
+        opacity: num(tint.opacity, base.laneTint.opacity, 0, 0.6)
       },
       judgementColors,
-      comboColor: color(src.comboColor, '#ffffff'),
-      hitEffect: oneOf(src.hitEffect, HIT_EFFECTS, 'burst'),
-      hitEffectColorMode: oneOf(src.hitEffectColorMode, ['lane', 'fixed'], 'lane'),
-      hitEffectColor: color(src.hitEffectColor, '#ffd166'),
+      comboColor: color(src.comboColor, base.comboColor),
+      hitEffect: oneOf(src.hitEffect, HIT_EFFECTS, base.hitEffect),
+      hitEffectColorMode: oneOf(src.hitEffectColorMode, ['lane', 'fixed'], base.hitEffectColorMode),
+      hitEffectColor: color(src.hitEffectColor, base.hitEffectColor),
       images: sanitizeImages(src.images)
     };
+  }
+
+  /* True only for an untouched pre-v1.7 Seoul Neon default skin
+   * (explicit old values, Seoul colours, no custom images), so the
+   * settings migration can move it to the v1.7 A2 default look
+   * once while leaving every customized skin exactly as saved. */
+  function isLegacySeoulDefault(input) {
+    if (!input || typeof input !== 'object') return false;
+    if (input.basePreset && input.basePreset !== 'seoul-neon') return false;
+    const s = sanitizeSkin(input, 'seoul-neon');
+    const seoul = PRESETS['seoul-neon'].laneColors7;
+    const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+    return sameList(s.laneColors7, seoul) && sameList(s.laneColors4, seoul.slice(0, 4)) &&
+      s.receptorFollowLane === true &&
+      s.noteShape === 'rounded' && s.receptorStyle === 'outline' &&
+      s.receptorSize === 1 &&
+      s.playfield.opacity === 0 &&
+      s.judgementLine.show === false &&
+      s.laneTint.opacity === 0.045 &&
+      s.laneSeparators.opacity === 0.10 &&
+      s.hitEffect === 'burst' && s.hitEffectColorMode === 'lane' &&
+      skinImageBytes(s) === 0;
   }
 
   function cloneSkin(skin) {
@@ -347,7 +379,7 @@
     NOTE_SHAPES, RECEPTOR_STYLES, JUDGEMENT_LINE_STYLES, HIT_EFFECTS,
     IMAGE_SLOTS, JUDGEMENT_NAMES, DEFAULT_JUDGEMENT_COLORS,
     PRESETS, PRESET_IDS,
-    normalizeColor, presetSkin, sanitizeSkin, sanitizeCustomSkins,
+    normalizeColor, presetSkin, sanitizeSkin, sanitizeCustomSkins, isLegacySeoulDefault,
     sanitizeImage, cloneSkin, emptyImages,
     laneColor, receptorColor, judgementColor, hitEffectColor, imageFor,
     skinImageBytes, exportSkin, importSkin, skinFileName, hexToRgba

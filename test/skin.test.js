@@ -14,11 +14,19 @@ test('presets: 10 skins, 4K colors are first four of 7K (pre-v1.4 look)', () => 
     assert.equal(s.laneColors7.length, 7);
     assert.deepEqual(s.laneColors4, s.laneColors7.slice(0, 4));
     assert.equal(s.receptorFollowLane, true);
-    assert.equal(s.judgementLine.show, false);
+    // Only the v1.7 Seoul Neon default shows its judgement glow line.
+    assert.equal(s.judgementLine.show, id === 'seoul-neon');
   }
-  // Original 7 keep the exact pre-v1.4 look; v1.6.1 mania-inspired
-  // presets carry their own shape/playfield overrides.
-  for (const id of skin.PRESET_IDS.slice(0, 7)) {
+  // v1.7: Seoul Neon is the A2 playfield default (wide rounded bar
+  // notes, glowing outline receptors, dark lane field); the other
+  // original presets keep the pre-v1.4 look.
+  const seoul = skin.presetSkin('seoul-neon');
+  assert.deepEqual(seoul.laneColors4, ['#ff4fa3', '#7c5cff', '#ffd166', '#38b6ff']);
+  assert.equal(seoul.noteShape, 'rounded');
+  assert.equal(seoul.receptorStyle, 'outline');
+  assert.ok(seoul.playfield.opacity >= 0.8, 'dark lane field');
+  assert.equal(seoul.judgementLine.style, 'glow');
+  for (const id of skin.PRESET_IDS.slice(1, 7)) {
     const s = skin.presetSkin(id);
     assert.equal(s.noteShape, 'rounded');
     assert.equal(s.receptorStyle, 'outline');
@@ -212,4 +220,31 @@ test('countInDisplay + lead-in extension', () => {
     countInFirstClickMs: -8000 }), 8300);
   // No count-in: previous behaviour.
   assert.ok(logic.leadInMs({ countdownMs: 0, firstNoteMs: 300, scrollSpeed: 1.15 }) >= 1200);
+});
+
+test('v1.7 migration: untouched Seoul default -> A2 look; custom skin kept', () => {
+  // Reconstruct an untouched pre-v1.7 Seoul Neon save (explicit old values).
+  const legacy = skin.presetSkin('seoul-neon');
+  legacy.playfield = { color: '#000000', opacity: 0 };
+  legacy.judgementLine = { show: false, style: 'solid', color: '#ffffff', opacity: 0.5 };
+  legacy.laneTint = { alternate: true, color: '#ffffff', opacity: 0.045 };
+  legacy.laneSeparators = { show: true, color: '#ffffff', opacity: 0.10 };
+  assert.equal(skin.isLegacySeoulDefault(legacy), true);
+  const migrated = logic.mergeSettings({ skin: 'seoul-neon', activeSkin: legacy });
+  assert.ok(migrated.activeSkin.playfield.opacity >= 0.8);
+  assert.equal(migrated.activeSkin.judgementLine.show, true);
+  assert.equal(migrated.photocardSkinMigrated, true);
+  // Re-creating the old look after migration sticks (flag saved).
+  const recreated = logic.mergeSettings({
+    skin: 'seoul-neon', activeSkin: legacy, photocardSkinMigrated: true });
+  assert.equal(recreated.activeSkin.playfield.opacity, 0);
+  // A customized skin (one colour changed) is never migrated.
+  const custom = JSON.parse(JSON.stringify(legacy));
+  custom.laneColors4[0] = '#00ff00';
+  assert.equal(skin.isLegacySeoulDefault(custom), false);
+  const kept = logic.mergeSettings({ skin: 'seoul-neon', activeSkin: custom });
+  assert.equal(kept.activeSkin.laneColors4[0], '#00ff00');
+  assert.equal(kept.activeSkin.playfield.opacity, 0);
+  // Partial/garbage skin data sanitizes onto the new Seoul default.
+  assert.ok(skin.sanitizeSkin({}).playfield.opacity >= 0.8);
 });

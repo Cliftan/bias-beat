@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.7.0 — 2026-12-26
+
+- **Photocard Stage redesign (A3 menus).** Stage select is now a
+  photocard hero (your map's real background photo in a white
+  photocard frame, stacked cards behind, ♥ Bias pick badge) beside
+  Now on Stage, with a photocard-binder song list (selected card
+  flips white), Daily Spotlight tile, fanchant ticker, lightstick
+  ocean, spotlight beams, pill nav with Library, and a profile card
+  with your real level / S-rank count / bias artist. The UI tint
+  follows the selected song's album colour (extracted from its
+  background, smoothly lerped). Settings get a left rail, pill
+  hit-sound picker (tap to preview; Stream Pop still default) and
+  big volume sliders. Results are an encore screen: grade medallion,
+  personal-best pill, judgement bars and a best-stage photocard.
+  Photocard slide/flip, ticker scroll and preview EQ bars are fluid
+  motion, all disabled by Reduce motion / prefers-reduced-motion.
+- **A2 playfield is the default skin.** Wide rounded bar notes,
+  glowing outline receptors, dark lane field and a pink judgement
+  glow line in Seoul Neon colours. The editor chart area renders
+  through the exact same skin pipeline as gameplay (same note
+  shapes, colours, receptors and key labels on the playhead), with
+  section seek chips and a Timing & flow summary. An untouched
+  pre-v1.7 Seoul Neon default migrates once; every customized or
+  saved skin is kept exactly as-is and still overrides the default.
+- Gameplay HUD stays regular (score/accuracy top-right, title
+  top-left, plain health/progress), FPS pacing, judgement/combo
+  behaviour and the no-stale-background fix are unchanged. Search,
+  filters, sort, mods, preview, keyboard nav, Alt+scroll volume,
+  imports and auto-update all work as before.
+
 ## v1.6.2 — 2026-12-26
 
 - **Stream Pop is the new default hit sound** (Clifton's pick

@@ -29,7 +29,7 @@
     const cv = canvas();
     const W = cv.clientWidth, H = cv.clientHeight;
     const keys = E.map.keys;
-    const laneW = Math.min(keys === 7 ? 64 : 84, (W * 0.62) / keys);
+    const laneW = Math.min(keys === 7 ? 82 : 110, (W * 0.62) / keys); // gameplay lane width
     const fieldW = laneW * keys;
     const fieldX = (W - fieldW) / 2 - 40; // leave room for waveform strip
     const playheadY = H * 0.78;
@@ -80,7 +80,7 @@
   }
 
   function fillForm() {
-    $('ed-heading').textContent = 'Map Editor — ' + E.map.title;
+    $('ed-heading').textContent = 'Map studio · ' + E.map.title;
     $('ed-title').value = E.map.title;
     $('ed-artist').value = E.map.artist;
     $('ed-creator').value = E.map.creator;
@@ -110,7 +110,7 @@
     E.map.tags = $('ed-tags').value.split(',').map(s => s.trim()).filter(Boolean);
     E.map.accentTheme = $('ed-accent').value;
     E.map.notes = E.state.notes;
-    $('ed-heading').textContent = 'Map Editor — ' + E.map.title;
+    $('ed-heading').textContent = 'Map studio · ' + E.map.title;
     // BPM/offset fields edit the tempo section at the playhead.
     if (E.state) {
       const pts = points();
@@ -487,6 +487,7 @@
   function setSelection(notes) {
     E.selection = new Set(notes.map(noteKey));
     updateSelectionInfo();
+    updateStats();
     draw();
   }
   function updateSelectionInfo() {
@@ -776,6 +777,45 @@
       (E.selection.size ? ' · ' + E.selection.size + ' selected' : '');
     $('ed-undo').disabled = !E.state.canUndo;
     $('ed-redo').disabled = !E.state.canRedo;
+    // v1.7 Timing & flow summary card (mirrors the fields below).
+    const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    const pt = pts[sectionIndexAt(E.viewTimeMs)] || pts[0] || {};
+    setText('ed-sum-bpm', pt.bpm != null ? String(pt.bpm) : '—');
+    setText('ed-sum-offset', (pt.timeMs != null ? Math.round(pt.timeMs) : 0) + ' ms');
+    setText('ed-sum-notes', String(notes.length));
+    setText('ed-sum-rating', '★ ' + diff.rating.toFixed(2));
+    setText('ed-sum-selected', E.selection.size + ' notes');
+    renderSectionChips();
+  }
+
+  /* Section chips above the chart (Intro/Verse/Chorus…): click to
+   * seek; the chip at the playhead lights up. */
+  function renderSectionChips() {
+    const box = $('ed-section-chips');
+    if (!box || !E.map) return;
+    const sections = E.map.sections || [];
+    const key = sections.map(x => x.time + ':' + x.label).join('|');
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = '';
+      for (const sec of sections) {
+        const b = document.createElement('button');
+        b.className = 'section-chip';
+        b.textContent = sec.label;
+        b.title = 'Seek to ' + sec.label + ' · ' + logic.formatTime(sec.time);
+        b.onclick = () => seek(sec.time);
+        box.appendChild(b);
+      }
+      if (!sections.length) {
+        box.innerHTML = '<span class="hint">Add Intro / Verse / Chorus sections in the panel — they appear here as seek chips.</span>';
+      }
+    }
+    [...box.querySelectorAll('.section-chip')].forEach((chip, i) => {
+      const sec = sections[i];
+      const next = sections[i + 1];
+      chip.classList.toggle('active',
+        !!sec && E.viewTimeMs >= sec.time && (!next || E.viewTimeMs < next.time));
+    });
   }
 
   /* Preview frame pacing (v1.4.5): same FPS cap as gameplay. */
@@ -879,6 +919,7 @@
     E.viewTimeMs = logic.clamp(ms, 0, Math.max(0, E.map.durationMs || 0));
     updateTimeLabel();
     syncTimingToMap(); // BPM/offset fields follow the section here
+    updateStats(); // Timing & flow + section chips follow the playhead
     draw();
     if (wasPlaying) startPreview();
   }
@@ -901,13 +942,31 @@
     const skin = (window.BF.state.settings && window.BF.state.settings.activeSkin) ||
       skinCore.presetSkin(E.map.accentTheme);
 
-    // Lanes.
+    // Lanes: same dark rounded field + skin tint/separators as
+    // gameplay (fieldLayer in game.js), so the chart area is the
+    // playfield, not an approximation of it.
+    if (skin.playfield.opacity > 0) {
+      ctx.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
+      roundRect(ctx, g.fieldX - 6, -18, g.fieldW + 12, H + 36, 20);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+      roundRect(ctx, g.fieldX - 6, -18, g.fieldW + 12, H + 36, 20);
+      ctx.stroke();
+    }
     for (let lane = 0; lane < g.keys; lane++) {
       const x = g.fieldX + lane * g.laneW;
-      ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.02)';
+      if (skin.laneTint.alternate && lane % 2) {
+        ctx.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity);
+      } else if (!skin.laneTint.alternate && skin.laneTint.opacity > 0) {
+        ctx.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity * 0.5);
+      } else {
+        ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
+      }
       ctx.fillRect(x, 0, g.laneW, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.strokeRect(x + 0.5, -5, g.laneW - 1, H + 10);
+      if (skin.laneSeparators.show) {
+        ctx.strokeStyle = skinCore.hexToRgba(skin.laneSeparators.color, skin.laneSeparators.opacity);
+        ctx.strokeRect(x + 0.5, -5, g.laneW - 1, H + 10);
+      }
     }
 
     // Beat / snap lines (piecewise: spacing follows tempo sections).
@@ -1006,10 +1065,11 @@
       const y = timeToY(l.time);
       if (y < -20 || y > H + 20) continue;
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.fillText('♪ ' + l.text, g.fieldX + g.fieldW + 92, y + 4);
+      ctx.fillText('♪ ' + l.text, g.fieldX + g.fieldW + 92, y + 20);
     }
 
-    // Notes.
+    // Notes: identical geometry to gameplay (wide bar, same height).
+    const noteH = 20 * ((window.BF.state.settings && window.BF.state.settings.noteSize) || 1);
     E.state.notes.forEach((n, i) => {
       const x = g.fieldX + n.lane * g.laneW + 4;
       const w = g.laneW - 8;
@@ -1022,11 +1082,11 @@
           x, w, topY: tailY, bottomY: headY, color, lane: n.lane, holding: false
         });
         skinRender.drawNote(ctx, skin, {
-          x, y: tailY, w, h: 18, color, lane: n.lane, slot: 'holdTail'
+          x, y: tailY, w, h: noteH, color, lane: n.lane, slot: 'holdTail'
         });
       } else if (headY < -30 || headY > H + 30) return;
       skinRender.drawNote(ctx, skin, {
-        x, y: headY, w, h: 18, color, lane: n.lane,
+        x, y: headY, w, h: noteH, color, lane: n.lane,
         slot: n.endTime != null ? 'holdHead' : 'tap',
         glow: i === E.selectedIndex || E.selection.has(noteKey(n))
       });
@@ -1037,18 +1097,34 @@
       const x = g.fieldX + E.drag.lane * g.laneW + 4;
       const w = g.laneW - 8;
       ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fillRect(x + w * 0.22, timeToY(E.drag.currentTime), w * 0.56,
+      ctx.fillRect(x + w * 0.14, timeToY(E.drag.currentTime), w * 0.72,
         timeToY(E.drag.startTime) - timeToY(E.drag.currentTime));
     }
 
-    // Playhead.
+    // Playhead = judgement line, with the gameplay receptors and
+    // key labels sitting on it (same skinRender pipeline).
+    ctx.strokeStyle = skinCore.hexToRgba(theme.accent, 0.35); ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(g.fieldX - 26, g.playheadY); ctx.lineTo(g.fieldX + g.fieldW + 26, g.playheadY); ctx.stroke();
     ctx.strokeStyle = theme.accent; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(g.fieldX - 14, g.playheadY); ctx.lineTo(g.fieldX + g.fieldW + 14, g.playheadY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(g.fieldX - 26, g.playheadY); ctx.lineTo(g.fieldX + g.fieldW + 26, g.playheadY); ctx.stroke();
     ctx.lineWidth = 1;
     ctx.fillStyle = theme.accent;
     ctx.beginPath();
-    ctx.moveTo(g.fieldX - 14, g.playheadY - 7); ctx.lineTo(g.fieldX - 2, g.playheadY); ctx.lineTo(g.fieldX - 14, g.playheadY + 7);
+    ctx.moveTo(g.fieldX - 30, g.playheadY - 7); ctx.lineTo(g.fieldX - 18, g.playheadY); ctx.lineTo(g.fieldX - 30, g.playheadY + 7);
     ctx.fill();
+    const binds = g.keys === 7
+      ? window.BF.state.settings.keybinds7 : window.BF.state.settings.keybinds4;
+    ctx.textAlign = 'center';
+    for (let lane = 0; lane < g.keys; lane++) {
+      const x = g.fieldX + lane * g.laneW + 4, w = g.laneW - 8;
+      skinRender.drawReceptor(ctx, skin, {
+        x, y: g.playheadY, w, h: noteH,
+        color: skinCore.receptorColor(skin, g.keys, lane), lane, down: false, pulse: 0
+      });
+      ctx.fillStyle = skinCore.receptorColor(skin, g.keys, lane);
+      ctx.font = '800 13px "Segoe UI", sans-serif';
+      ctx.fillText(window.BF.game.keyLabel(binds[lane]), x + w / 2, g.playheadY + 5);
+    }
   }
   function roundRect(ctx, x, y, w, h, r) {
     r = Math.min(r, w / 2, Math.abs(h) / 2);

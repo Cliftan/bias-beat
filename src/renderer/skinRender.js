@@ -1,4 +1,4 @@
-/* Skin rendering (v1.4): shared canvas drawing for notes, hold
+/* Skin rendering (v1.4, v1.7 A2 default look): shared canvas drawing for notes, hold
  * bodies and receptors, used by gameplay, the settings live preview
  * and the map editor so a custom skin looks the same everywhere.
  * Custom PNG images are decoded once and cached by data URL —
@@ -76,8 +76,8 @@
       ctx.lineTo(cx, y + h);
       ctx.lineTo(x, y + h - notch);
       ctx.closePath();
-    } else { // rounded (default, pre-v1.4 look)
-      roundRectPath(ctx, x, y, w, h, Math.min(9, h / 2));
+    } else { // rounded: v1.7 wide pill bar (A2 playfield default)
+      roundRectPath(ctx, x, y, w, h, h / 2);
     }
   }
 
@@ -97,10 +97,18 @@
       shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
       ctx.fill();
       ctx.shadowBlur = 0;
-      if (opts.highlight !== false && skin.noteShape === 'rounded') {
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        roundRectPath(ctx, x + 4, y - h / 2 + 3, w - 8, 5, 3);
-        ctx.fill();
+      if (skin.noteShape === 'rounded') {
+        // Soft top sheen + faint rim so the wide bar reads glossy
+        // on the dark field without a per-note gradient (FPS).
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.lineWidth = 1;
+        shapePath(ctx, skin.noteShape, x + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
+        ctx.stroke();
+        if (opts.highlight !== false) {
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          roundRectPath(ctx, x + 6, y - h / 2 + 3, w - 12, Math.max(3, h * 0.22), 3);
+          ctx.fill();
+        }
       } else if (opts.highlight !== false && skin.noteShape !== 'bar') {
         ctx.fillStyle = 'rgba(255,255,255,0.35)';
         shapePath(ctx, skin.noteShape, x + w * 0.18, y - h * 0.34, w * 0.64, h * 0.34);
@@ -123,8 +131,11 @@
       ctx.globalAlpha = holding ? 1 : 0.8;
       ctx.drawImage(img, x + w * 0.14, topY, w * 0.72, height);
     } else {
-      ctx.fillStyle = skinCore.hexToRgba(color, holding ? 0.8 : 0.47);
-      roundRectPath(ctx, x + w * 0.22, topY, w * 0.56, height, 8);
+      ctx.fillStyle = skinCore.hexToRgba(color, holding ? 0.85 : 0.52);
+      roundRectPath(ctx, x + w * 0.14, topY, w * 0.72, height, 10);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,' + (holding ? 0.35 : 0.18) + ')';
+      roundRectPath(ctx, x + w * 0.14 + 4, topY + 2, 5, Math.max(0, height - 4), 3);
       ctx.fill();
     }
     ctx.restore();
@@ -175,12 +186,27 @@
       ctx.lineWidth = down ? 3 : 1.5;
       shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
       ctx.stroke();
-    } else { // outline (pre-v1.4 look)
+    } else { // outline: v1.7 glowing pill receptor (A2 default).
+      // Glow is a wide translucent under-stroke, not shadowBlur,
+      // so 240-360 FPS gameplay pays no blur cost per receptor.
+      const r = h / 2;
+      ctx.fillStyle = down ? skinCore.hexToRgba(color, 0.42) : 'rgba(5,3,16,0.55)';
+      roundRectPath(ctx, x, y - h / 2, w, h, r);
+      ctx.fill();
+      ctx.strokeStyle = skinCore.hexToRgba(color, down ? 0.55 : 0.32);
+      ctx.lineWidth = down ? 8 : 6;
+      roundRectPath(ctx, x, y - h / 2, w, h, r);
+      ctx.stroke();
       ctx.strokeStyle = color;
-      ctx.lineWidth = down ? 4 : 2;
-      ctx.fillStyle = down ? skinCore.hexToRgba(color, 0.33) : 'rgba(0,0,0,0.35)';
-      roundRectPath(ctx, x, y - h / 2, w, h, 9);
-      ctx.fill(); ctx.stroke();
+      ctx.lineWidth = down ? 3.5 : 2.5;
+      roundRectPath(ctx, x, y - h / 2, w, h, r);
+      ctx.stroke();
+      if (down) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = 1.2;
+        roundRectPath(ctx, x + 3, y - h / 2 + 3, w - 6, h - 6, Math.max(2, r - 3));
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

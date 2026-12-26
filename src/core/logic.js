@@ -450,6 +450,7 @@
     activeSkin: null, // full skin object; mergeSettings fills from preset
     customSkins: [], // [{id, skin}] named saved skins
     activeCustomSkinId: null,
+    photocardSkinMigrated: true, // one-time untouched-Seoul -> v1.7 A2 default move
     bgDim: 0.35,
     bgBlur: 0,
     judgementY: 0.42, // fraction of screen height
@@ -551,6 +552,17 @@
     out.activeSkin = src.activeSkin && typeof src.activeSkin === 'object'
       ? skin.sanitizeSkin(src.activeSkin, out.skin)
       : skin.presetSkin(out.skin);
+    // v1.7 Photocard Stage: an untouched pre-v1.7 Seoul Neon
+    // default moves once to the A2 playfield look (wide bar notes,
+    // glowing receptors, dark field). Any customized skin — colours,
+    // shape, images, a saved custom skin — is kept exactly as-is,
+    // and re-creating the old look afterwards sticks via the flag.
+    if (src.photocardSkinMigrated !== true && !out.activeCustomSkinId &&
+        skin.isLegacySeoulDefault(src.activeSkin)) {
+      out.activeSkin = skin.presetSkin('seoul-neon');
+      out.skin = 'seoul-neon';
+    }
+    out.photocardSkinMigrated = true;
     out.bgDim = num(src.bgDim, DEFAULT_SETTINGS.bgDim, 0, 0.95);
     out.bgBlur = num(src.bgBlur, 0, 0, 16);
     out.judgementY = num(src.judgementY, DEFAULT_SETTINGS.judgementY, 0.2, 0.7);

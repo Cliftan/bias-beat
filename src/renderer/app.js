@@ -78,8 +78,10 @@
 
   function recordScore(result) {
     const prev = state.scores[result.mapId];
-    if (!prev || result.score > prev.score) state.scores[result.mapId] = result;
+    result.isPersonalBest = !prev || result.score > prev.score;
+    if (result.isPersonalBest) state.scores[result.mapId] = result;
     saveDataSoon();
+    updateProfileCard();
   }
   window.BF.recordScore = recordScore;
 
@@ -148,6 +150,152 @@
     if (f && bgPickCb) bgPickCb(f);
   });
 
+
+  /* ---------- Photocard Stage identity (v1.7) ---------- */
+  function reduceMotionNow() {
+    return !!(state.settings && state.settings.reduceMotion) ||
+      (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function initials(map) {
+    const words = String((map && map.title) || '?').trim().split(/\s+/).filter(Boolean);
+    return escapeHtml(words.slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('') || '?');
+  }
+  /* Album-colour tint: dominant saturated colour of the selected
+   * map's background photo, lerped into --album/--album-soft so the
+   * beams, photocard stack and glows follow the song. Gradient maps
+   * tint from their hue. Cached per background; instant under
+   * reduce-motion. */
+  const tintCache = {};
+  let tintAnim = null;
+  let tintCurrent = [255, 79, 163];
+  function hexToRgb(hex) {
+    const m = String(hex).match(/^#([0-9a-f]{6})$/i);
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function hslToRgb(h, sat, lig) {
+    h = ((h % 360) + 360) % 360 / 360;
+    const q = lig < 0.5 ? lig * (1 + sat) : lig + sat - lig * sat;
+    const pp = 2 * lig - q;
+    const f = t => {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return pp + (q - pp) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return pp + (q - pp) * (2 / 3 - t) * 6;
+      return pp;
+    };
+    return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)];
+  }
+  function applyAlbumTint(rgb) {
+    if (!rgb) return;
+    const root = document.documentElement.style;
+    const setVars = c => {
+      root.setProperty('--album', 'rgb(' + c.join(',') + ')');
+      root.setProperty('--album-soft', 'rgba(' + c.join(',') + ',0.45)');
+      root.setProperty('--album-faint', 'rgba(' + c.join(',') + ',0.16)');
+    };
+    if (reduceMotionNow()) { tintCurrent = rgb.slice(); setVars(rgb); return; }
+    cancelAnimationFrame(tintAnim);
+    const from = tintCurrent.slice(), t0 = performance.now(), dur = 480;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      tintCurrent = from.map((v, i) => Math.round(v + (rgb[i] - v) * e));
+      setVars(tintCurrent);
+      if (k < 1) tintAnim = requestAnimationFrame(step);
+    };
+    tintAnim = requestAnimationFrame(step);
+  }
+  function extractTintFromUrl(url, cacheKey) {
+    if (tintCache[cacheKey]) { applyAlbumTint(tintCache[cacheKey]); return; }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = 24; cv.height = 24;
+        const cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.drawImage(img, 0, 0, 24, 24);
+        const data = cx.getImageData(0, 0, 24, 24).data;
+        let r = 0, g = 0, b = 0, wsum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const R = data[i], G = data[i + 1], B = data[i + 2];
+          const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+          const w = 0.25 + (mx - mn) / 255; // favour saturated pixels
+          r += R * w; g += G * w; b += B * w; wsum += w;
+        }
+        let rgb = [r / wsum, g / wsum, b / wsum].map(v => Math.round(v));
+        // Lift very dark/bright averages toward a vivid stage tint.
+        const lum = (rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11) / 255;
+        if (lum < 0.32) rgb = rgb.map(v => Math.min(255, Math.round(v * 1.7 + 24)));
+        if (lum > 0.82) rgb = rgb.map(v => Math.round(v * 0.72));
+        tintCache[cacheKey] = rgb;
+        applyAlbumTint(rgb);
+      } catch (e) { /* tint is decorative */ }
+    };
+    img.src = url;
+  }
+  function updateAlbumTint(map) {
+    if (!map) return;
+    const bg = map.background;
+    if (bg && bg.dataUrl) { extractTintFromUrl(bg.dataUrl, 'data:' + map.id); return; }
+    if (bg && bg.storedName && state.bgCache[bg.storedName]) {
+      extractTintFromUrl(state.bgCache[bg.storedName], 'file:' + bg.storedName);
+      return;
+    }
+    const hue = map.hue != null ? map.hue : (logic.hashString(map.title) % 360);
+    applyAlbumTint(hslToRgb(hue, 0.85, 0.58));
+  }
+  /* Daily Spotlight: deterministic per calendar day over all sets
+   * (custom maps preferred when present, so it spotlights the
+   * player's own binder). */
+  function dailySpotlightSet() {
+    const sets = groupSets(state.maps.length ? state.maps : allMaps());
+    if (!sets.length) return null;
+    const custom = sets.filter(x => !isTutorial(x.rep));
+    const pool = custom.length ? custom : sets;
+    const day = new Date();
+    const key = day.getFullYear() + '-' + (day.getMonth() + 1) + '-' + day.getDate();
+    return pool[logic.hashString('daily:' + key) % pool.length];
+  }
+  function updateDailySpotlight() {
+    const el = $('daily-title');
+    const set = dailySpotlightSet();
+    if (el) el.textContent = set ? set.rep.title : '—';
+    const tile = $('daily-spotlight');
+    if (tile) tile.disabled = !set;
+    return set;
+  }
+  /* Profile card: real numbers from saved bests — level from clears,
+   * S-rank count, bias = artist of the highest-scoring best. */
+  function updateProfileCard() {
+    const sub = $('profile-sub');
+    if (!sub) return;
+    const bests = Object.values(state.scores || {});
+    const sRanks = bests.filter(b => b.grade === 'S').length;
+    const level = 1 + Math.floor(Math.sqrt(bests.length * 4));
+    let bias = 'your pick';
+    if (bests.length) {
+      const top = bests.slice().sort((a, b) => b.score - a.score)[0];
+      if (top && top.artist) bias = top.artist;
+    }
+    sub.textContent = 'LV ' + level + ' · S-rank ×' + sRanks + ' · ♥ bias: ' + bias;
+    const pick = $('bias-pick-title');
+    if (pick) pick.textContent = 'Bias pick: ' + bias;
+    const pickSub = $('bias-pick-sub');
+    if (pickSub) pickSub.textContent = bests.length
+      ? bests.length + ' stage' + (bests.length === 1 ? '' : 's') + ' cleared · ocean glows pink'
+      : 'Lightstick ocean glows pink';
+  }
+  function updateFanchant(map) {
+    const track = $('fanchant-track');
+    if (!track || !map) return;
+    const chant = (map.artist || '').toUpperCase() + '! · ' +
+      (map.title || '').toUpperCase() + '! · 사랑해! · ENCORE! · ' +
+      (map.artist || '').toUpperCase() + '! · ' + (map.title || '').toUpperCase() + '! · ';
+    track.textContent = chant + chant;
+  }
+
   /* ---------- maps ---------- */
   function allMaps() {
     // Default stages are ONLY the 3 tutorials; everything else is
@@ -170,7 +318,7 @@
   }
   function coverStyle(map) {
     const hue = map.hue != null ? map.hue : (logic.hashString(map.title) % 360);
-    return 'background:linear-gradient(135deg,hsl(' + hue + ',85%,55%),hsl(' + ((hue + 70) % 360) + ',85%,45%))';
+    return 'background:linear-gradient(135deg,hsl(' + hue + ',85%,55%),hsl(' + ((hue + 38) % 360) + ',85%,45%))';
   }
   function coverLetter(map) { return escapeHtml((map.title || '?').trim().charAt(0).toUpperCase()); }
 
@@ -305,8 +453,8 @@
     const sel = selectedSet();
     state.selectedSetKey = sel ? sel.key : null;
     const countEl = $('stage-count');
-    if (countEl) countEl.textContent = sets.length + ' beatmap set' + (sets.length === 1 ? '' : 's') +
-      ' · ' + maps.length + ' difficulties · ↑ ↓ choose a set · ← → difficulty · Enter play.';
+    if (countEl) countEl.textContent = sets.length + ' set' + (sets.length === 1 ? '' : 's') +
+      ' · ' + maps.length + ' difficulties';
     const list = $('song-list');
     list.innerHTML = '';
     $('song-empty').hidden = sets.length > 0;
@@ -326,7 +474,6 @@
         '<div class="song-main"><div class="song-title">' + escapeHtml(map.title) + '</div>' +
         '<div class="song-meta">' + escapeHtml(map.artist) + ' · mapped by ' + escapeHtml(map.creator) + '</div>' +
         '<div class="song-badges">' +
-        '<span class="badge diff">' + stars + '</span>' +
         '<span class="badge">' + set.maps.length + (set.maps.length === 1 ? ' difficulty' : ' difficulties') + '</span>' +
         '<span class="badge">' + [...new Set(set.maps.map(m => m.keys + 'K'))].join(' / ') + '</span>' +
         '<span class="badge">' + logic.bpmRangeLabel(map) + '</span>' +
@@ -337,9 +484,11 @@
         '</div>' +
         (isSel && set.maps.length > 1 ? diffChipsHtml(set) : '') +
         '</div>' +
+        '<span class="binder-stars">' + stars + '</span>' +
         '<div class="song-best">' + (set.best
-          ? '<div class="grade">' + set.best.grade + '</div>' + set.best.accuracy.toFixed(2) + '%'
-          : '<div class="grade dim">—</div>No score') + '</div>';
+          ? '<div class="grade grade-' + set.best.grade + '">' + set.best.grade + '</div>' +
+            '<small>' + set.best.accuracy.toFixed(2) + '%</small>'
+          : '<div class="grade dim">—</div><small>No score</small>') + '</div>';
       card.onclick = () => selectSet(set, { previewDelay: 0 });
       card.ondblclick = () => startGame(map, {});
       bindDiffChips(card, set);
@@ -348,6 +497,8 @@
     }
     renderDetail();
     updateKeysHint();
+    updateDailySpotlight();
+    updateProfileCard();
   }
   window.BF.renderSongList = renderSongList;
 
@@ -368,6 +519,10 @@
       el.style.backgroundSize = 'cover';
       el.style.backgroundPosition = '50% 35%';
       el.classList.add('has-bg');
+      if (el.classList.contains('detail-cover')) {
+        extractTintFromUrl(url, map.background.storedName
+          ? 'file:' + map.background.storedName : 'data:' + map.id);
+      }
     };
     if (map.background.dataUrl) { show(map.background.dataUrl); return; }
     const name = map.background.storedName;
@@ -386,64 +541,88 @@
       .catch(() => { /* gradient fallback */ });
   }
 
+  let lastDetailSetKey = null;
   function renderDetail() {
     const map = selectedMap();
     const set = selectedSet();
     const el = $('detail-card');
     if (!map || !set) { el.innerHTML = '<p class="hint">No stage selected.</p>'; return; }
-    const diff = difficultyLabel(map);
-    const best = state.scores[map.id];
     const preview = logic.previewPointMs(map, PREVIEW_CLIP_MS);
+    const setIdx = state.visibleSets.findIndex(x => x.key === set.key);
+    const cardNo = String(setIdx + 1).padStart(2, '0') + '/' +
+      String(state.visibleSets.length).padStart(2, '0');
+    const flip = lastDetailSetKey !== set.key && !reduceMotionNow();
+    lastDetailSetKey = set.key;
+    const diffIcon = name => {
+      const n = String(name || '').toLowerCase();
+      if (n.includes('debut') || n.includes('trainee')) return 'diff-debut';
+      if (n.includes('spotlight')) return 'diff-spotlight';
+      if (n.includes('encore') || n.includes('world')) return 'diff-encore';
+      return 'diff-comeback';
+    };
     el.innerHTML =
-      '<div class="detail-cover" style="' + coverStyle(map) + '">' +
-        '<span class="detail-cover-letter">' + coverLetter(map) + '</span>' +
-        '<div class="detail-cover-shade"></div>' +
-        '<div class="detail-heading"><h2>' + escapeHtml(map.title) + '</h2>' +
-        '<div class="detail-artist">' + escapeHtml(map.artist) + '</div></div>' +
-        (set.best ? '<div class="detail-grade">' + set.best.grade + '</div>' : '') +
+      '<div class="photocard-wrap' + (flip ? ' photocard-flip' : '') + '">' +
+        '<div class="photocard">' +
+          '<div class="detail-cover" style="' + coverStyle(map) + '">' +
+            '<span class="detail-cover-letter">' + initials(map) + '</span>' +
+            '<span class="photocard-album">' + escapeHtml((map.genre || 'K-Pop').toUpperCase()) + '</span>' +
+          '</div>' +
+          '<div class="photocard-caption"><div class="photocard-title">' + escapeHtml(map.title) + '</div>' +
+          '<div class="photocard-sub">' + escapeHtml(map.artist) + ' · photocard ' + cardNo + '</div></div>' +
+          '<span class="bias-pick-badge">♥ Bias pick</span>' +
+        '</div>' +
       '</div>' +
-      '<div class="detail-meta">' +
-        '<span>🎧 ' + escapeHtml(map.genre || 'K-Pop') + '</span>' +
-        '<span>✏️ ' + escapeHtml(map.creator) + '</span>' +
-        '<span>♩ ' + logic.bpmRangeLabel(map) + '</span>' +
-        '<span>⏱ ' + logic.formatTime(map.durationMs) + '</span>' +
-        '<span>' + set.maps.length + (set.maps.length === 1 ? ' difficulty' : ' difficulties') + '</span>' +
-      '</div>' +
-      '<div class="preview-bar" id="preview-bar">' +
-        '<button class="preview-play" id="detail-preview" title="Play highlight preview">▶</button>' +
-        '<div class="preview-track"><div class="preview-fill" id="preview-fill"></div></div>' +
-        '<span class="preview-label" id="preview-label">♪ ' + escapeHtml(preview.label) +
-          ' · ' + logic.formatTime(preview.startMs) + '</span>' +
-      '</div>' +
-      '<div class="difficulty-list" role="listbox" aria-label="Difficulties">' +
-      set.maps.map(m => {
-        const d = difficultyLabel(m);
-        const b = state.scores[m.id];
-        return '<button class="difficulty-row' + (m.id === map.id ? ' active' : '') +
-          '" data-diff-id="' + escapeHtml(m.id) + '" role="option" aria-selected="' +
-          (m.id === map.id) + '">' +
-          '<span class="diff-name">' + escapeHtml(m.difficultyName) + '</span>' +
-          '<span class="diff-stars">★ ' + d.rating.toFixed(2) + '</span>' +
-          '<span class="diff-sub">' + m.keys + 'K · ' + d.label + ' · ' + m.notes.length + ' notes</span>' +
-          '<span class="diff-best">' + (b
-            ? '<b>' + b.grade + '</b> ' + b.accuracy.toFixed(2) + '% · ' + b.score.toLocaleString()
-            : 'No score yet') + '</span></button>';
-      }).join('') +
-      '</div>' +
-      '<button class="btn primary big play-btn" id="detail-play">▶ Take the stage</button>' +
-      '<div class="btn-row wrap detail-actions">' +
-      (map.source === 'custom'
-        ? '<button class="btn small" id="detail-edit">✏️ Edit map</button>' +
-          '<button class="btn small" id="detail-export-package">📦 Export package…</button>' +
-          '<button class="btn small" id="detail-duplicate">Duplicate</button>' +
-          '<button class="btn small danger" id="detail-delete">Delete</button>'
-        : '<button class="btn small" id="detail-remix">✏️ Remix in editor</button>') +
-      '</div>' +
-      (map.source === 'tutorial'
-        ? '<p class="hint">Guided lesson with on-screen prompts — no-fail is on, ' +
-          'so just learn the ropes. ' +
-          (state.tutorialDone[map.id] ? '✓ Completed — replay any time.' : 'Finish it to earn the checkmark.') + '</p>'
-        : '<p class="hint">↑ ↓ sets · ← → difficulty · Enter or double-click to play.</p>');
+      '<div class="now-stage">' +
+        '<p class="now-eyebrow">Now on stage</p>' +
+        '<h2 class="now-title">' + escapeHtml(map.title) + '</h2>' +
+        '<p class="now-artist">' + escapeHtml(map.artist) + ' · mapped by ' + escapeHtml(map.creator) + '</p>' +
+        '<div class="detail-meta">' +
+          '<span class="meta-keys">' + map.keys + 'K</span>' +
+          '<span>' + escapeHtml((map.genre || 'K-Pop').toUpperCase()) + '</span>' +
+          '<span>' + logic.bpmRangeLabel(map) + '</span>' +
+          '<span>' + logic.formatTime(map.durationMs) + '</span>' +
+          '<span>' + set.maps.length + (set.maps.length === 1 ? ' difficulty' : ' difficulties') + '</span>' +
+        '</div>' +
+        '<div class="preview-bar" id="preview-bar">' +
+          '<button class="preview-play" id="detail-preview" title="Play highlight preview">▶</button>' +
+          '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
+          '<div class="preview-track"><div class="preview-fill" id="preview-fill"></div></div>' +
+          '<span class="preview-label" id="preview-label">♪ ' + escapeHtml(preview.label) +
+            ' · ' + logic.formatTime(preview.startMs) + '</span>' +
+        '</div>' +
+        '<div class="difficulty-list" role="listbox" aria-label="Difficulties">' +
+        set.maps.map(m => {
+          const d = difficultyLabel(m);
+          const b = state.scores[m.id];
+          return '<button class="difficulty-row' + (m.id === map.id ? ' active' : '') +
+            '" data-diff-id="' + escapeHtml(m.id) + '" role="option" aria-selected="' +
+            (m.id === map.id) + '">' +
+            '<span class="diff-icon ' + diffIcon(m.difficultyName) + '" aria-hidden="true">♪</span>' +
+            '<span class="diff-name">' + escapeHtml(m.difficultyName) +
+              '<small class="diff-sub">' + m.keys + 'K · ' + d.label + ' · ' + m.notes.length + ' notes</small></span>' +
+            '<span class="diff-stars ' + diffIcon(m.difficultyName) + '">★ ' + d.rating.toFixed(2) + '</span>' +
+            '<span class="diff-best">' + (b ? b.accuracy.toFixed(2) + '%' : 'No score') + '</span>' +
+            '<span class="diff-grade' + (b ? ' grade-' + b.grade : ' dim') + '">' + (b ? b.grade : '—') + '</span>' +
+            '</button>';
+        }).join('') +
+        '</div>' +
+        '<button class="btn primary big play-btn" id="detail-play"><span class="play-stick" aria-hidden="true"></span>PLAY</button>' +
+        '<div class="btn-row wrap detail-actions">' +
+        (map.source === 'custom'
+          ? '<button class="btn small" id="detail-edit">✏️ Edit map</button>' +
+            '<button class="btn small" id="detail-export-package">📦 Export package…</button>' +
+            '<button class="btn small" id="detail-duplicate">Duplicate</button>' +
+            '<button class="btn small danger" id="detail-delete">Delete</button>'
+          : '<button class="btn small" id="detail-remix">✏️ Remix in editor</button>') +
+        '</div>' +
+        (map.source === 'tutorial'
+          ? '<p class="hint">Guided lesson with on-screen prompts — no-fail is on, ' +
+            'so just learn the ropes. ' +
+            (state.tutorialDone[map.id] ? '✓ Completed — replay any time.' : 'Finish it to earn the checkmark.') + '</p>'
+          : '') +
+      '</div>';
+    updateFanchant(map);
+    updateAlbumTint(map);
     applyCoverBackground(el.querySelector('.detail-cover'), map);
     $('detail-play').onclick = () => startGame(map, {});
     $('detail-preview').onclick = () => {
@@ -728,9 +907,39 @@
   window.BF.syncVolumeUi = syncVolumeUi;
   function updateHitsoundDesc() {
     const el = $('set-hitsound-desc');
-    if (!el) return;
     const style = state.settings.hitsoundStyle;
-    el.textContent = window.BF.hitsound.HITSOUND_DESCRIPTIONS[style] || '';
+    if (el) el.textContent = window.BF.hitsound.HITSOUND_DESCRIPTIONS[style] || '';
+    document.querySelectorAll('#hitsound-pills .hitsound-pill').forEach(pill => {
+      const active = pill.dataset.style === style;
+      pill.classList.toggle('active', active);
+      pill.setAttribute('aria-checked', active ? 'true' : 'false');
+      pill.textContent = window.BF.hitsound.HITSOUND_LABELS[pill.dataset.style]
+        .replace(' (default)', '') + (active ? ' ✓' : '');
+    });
+  }
+  function renderHitsoundPills() {
+    const box = $('hitsound-pills');
+    if (!box) return;
+    box.innerHTML = '';
+    for (const id of window.BF.hitsound.HITSOUND_STYLES) {
+      const b = document.createElement('button');
+      b.className = 'hitsound-pill';
+      b.dataset.style = id;
+      b.setAttribute('role', 'radio');
+      b.onclick = () => {
+        state.settings.hitsoundStyle = id;
+        const sel = $('set-hitsound');
+        if (sel) sel.value = id;
+        updateHitsoundDesc();
+        applySettingsGlobal();
+        saveDataSoon();
+        // Tap to preview (same stream+chord as the Test button).
+        const test = $('btn-test-hitsound');
+        if (test) test.click();
+      };
+      box.appendChild(b);
+    }
+    updateHitsoundDesc();
   }
   window.BF.updateHitsoundDesc = updateHitsoundDesc;
 
@@ -855,9 +1064,46 @@
       if (next) { state.selectedId = next.id; startGame(next, {}); }
     };
     $('res-grade').textContent = result.grade;
-    $('res-title').textContent = result.title;
-    $('res-subtitle').textContent = result.artist + ' · ' + result.difficultyName +
-      ' · ' + result.keys + 'K · ' + result.rate.toFixed(2) + 'x';
+    $('res-grade').className = 'res-grade grade-' + result.grade;
+    const storedBest = state.scores[result.mapId];
+    const isPb = result.isPersonalBest != null ? result.isPersonalBest
+      : !storedBest || result.score >= storedBest.score;
+    $('res-pb').hidden = !isPb;
+    $('res-eyebrow').textContent = result.grade === 'F'
+      ? 'Stage cleared — encore next time'
+      : 'Encore stage clear!';
+    $('res-title').textContent = result.title + ' · ' + result.difficultyName;
+    $('res-subtitle').textContent = result.artist + ' · ' + result.keys + 'K · ' +
+      result.rate.toFixed(2) + 'x';
+    $('res-scoreline').textContent = result.score.toLocaleString() + '  ·  ' +
+      result.accuracy.toFixed(2) + '%  ·  max combo ' + result.maxCombo + '×';
+    // Judgement bars (Marvelous -> Miss), proportional to the top count.
+    const judgeNames = ['Marvelous', 'Perfect', 'Great', 'Good', 'Bad', 'Miss'];
+    const maxCount = Math.max(1, ...judgeNames.map(n => result.counts[n] || 0));
+    $('res-judgements').innerHTML = judgeNames.map(n =>
+      '<div class="res-judge-row"><span>' + n + '</span>' +
+      '<span class="res-judge-track"><i class="judge-' + n.toLowerCase() +
+      '" style="width:' + ((result.counts[n] || 0) / maxCount * 100).toFixed(1) + '%"></i></span>' +
+      '<b>' + (result.counts[n] || 0) + '</b></div>').join('');
+    // White best-stage photocard + next Daily Spotlight.
+    const daily = dailySpotlightSet();
+    const bestCard = $('res-best-card');
+    bestCard.innerHTML =
+      '<div class="res-best-cover" style="' + (finishedMap ? coverStyle(finishedMap) : '') + '">' +
+      '<span>' + (finishedMap ? initials(finishedMap) : '♪') + '</span></div>' +
+      '<div class="res-best-text"><b>Your best stage</b>' +
+      '<small>' + result.accuracy.toFixed(2) + '% · ' + result.grade + '-rank · today</small>' +
+      (daily ? '<button class="btn small res-next-daily" id="res-next-daily">Next: Daily Spotlight · ' +
+        escapeHtml(daily.rep.title) + ' →</button>' : '') + '</div>';
+    if (finishedMap) applyCoverBackground(bestCard.querySelector('.res-best-cover'), finishedMap);
+    const dailyBtn = $('res-next-daily');
+    if (dailyBtn && daily) dailyBtn.onclick = () => {
+      showScreen('stage');
+      state.selectedId = daily.rep.id;
+      renderSongList();
+      selectSet(daily, { previewDelay: 0 });
+    };
+    updateProfileCard();
     const stats = [
       ['Score', result.score.toLocaleString()],
       ['Accuracy', result.accuracy.toFixed(2) + '%'],
@@ -1837,7 +2083,8 @@
     const laneColor = lane => skinCore.laneColor(skin, keys, lane);
     if (skin.playfield.opacity > 0) {
       ctx.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
-      ctx.fillRect(fieldX, 0, fieldW, receptorY + 30);
+      window.BF.skinRender.roundRectPath(ctx, fieldX - 4, -14, fieldW + 8, receptorY + 48, 16);
+      ctx.fill();
     }
     for (let lane = 0; lane < keys; lane++) {
       const x = fieldX + lane * laneW;
@@ -1921,7 +2168,7 @@
     }
     const binds = keys === 7 ? s.keybinds7 : s.keybinds4;
     for (let lane = 0; lane < keys; lane++) {
-      const x = fieldX + lane * laneW + 4, w = laneW - 8;
+      const x = fieldX + lane * laneW + 3, w = laneW - 6;
       window.BF.skinRender.drawReceptor(ctx, skin, {
         x, y: receptorY, w, h: noteH,
         color: skinCore.receptorColor(skin, keys, lane), lane,
@@ -2175,6 +2422,7 @@
       '</option>').join('');
     select('set-hitsound', 'hitsoundStyle');
     $('set-hitsound').addEventListener('change', updateHitsoundDesc);
+    renderHitsoundPills();
     $('btn-test-hitsound').onclick = async () => {
       window.BF.audio.ensureCtx();
       if (window.BF.audio.ctx.state === 'suspended') {
@@ -2312,6 +2560,14 @@
       else window.BF.editor.open(newCustomMap());
     };
     $('nav-settings').onclick = () => { renderSettings(); showScreen('settings'); };
+    $('nav-library').onclick = async () => {
+      if (window.biasBeatAPI && window.biasBeatAPI.openLibrary) await window.biasBeatAPI.openLibrary();
+      else window.open(config.LIBRARY_URL, '_blank');
+    };
+    $('daily-spotlight').onclick = () => {
+      const set = dailySpotlightSet();
+      if (set) selectSet(set, { previewDelay: 0 });
+    };
     $('btn-map-kpop').onclick = mapKpopFlow;
     $('btn-import-map').onclick = importMapFlow;
     for (const id of ['search', 'filter-keys', 'filter-source', 'sort-by']) {

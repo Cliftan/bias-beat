@@ -8,20 +8,28 @@
 </head>
 <body>
 <div id="bg-glow"></div>
+<div id="stage-beams" aria-hidden="true"><span></span><span></span><span></span></div>
+<div id="lightstick-ocean" aria-hidden="true"></div>
 
 <header id="topbar">
   <div class="brand">
-    <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div class="brand-mark lightstick" aria-hidden="true"><span class="ls-head"></span><span class="ls-stick"></span></div>
     <div>
       <div id="app-name" class="brand-name">Bias Beat</div>
-      <div id="app-tagline" class="brand-tag">K-Pop Rhythm &amp; Map Editor</div>
+      <div id="app-tagline" class="brand-tag">Photocard Stage</div>
     </div>
   </div>
-  <nav class="topnav">
+  <nav class="topnav" aria-label="Main">
     <button id="nav-stage" class="nav-btn active">Stage</button>
-    <button id="nav-editor" class="nav-btn">Map Editor</button>
+    <button id="nav-editor" class="nav-btn">Editor</button>
+    <button id="nav-library" class="nav-btn" title="Open the online beatmap library">Library</button>
     <button id="nav-settings" class="nav-btn">Settings</button>
   </nav>
+  <div class="profile-card" id="profile-card" title="Your stage profile">
+    <span class="profile-avatar" aria-hidden="true">C</span>
+    <span class="profile-text"><b id="profile-name">Cliftan</b>
+      <small id="profile-sub">LV 1 · S-rank ×0 · ♥ bias: your pick</small></span>
+  </div>
 </header>
 
 <!-- ============ SONG SELECT / STAGE ============ -->
@@ -29,35 +37,42 @@
   <section class="stage-detail-column">
     <div id="detail-card" class="detail-card"></div>
     <div class="mods-card">
-      <h3>Stage mods</h3>
+      <h3 class="sr-only">Stage mods</h3>
       <div class="mods-grid">
-        <label class="row"><span>Rate</span>
+        <label class="row mod-pill"><span>Rate</span>
           <select id="mod-rate">
             <option value="0.8">0.80x</option><option value="0.9">0.90x</option>
             <option value="1" selected>1.00x</option><option value="1.1">1.10x</option>
             <option value="1.25">1.25x</option>
           </select>
         </label>
-        <label class="row check"><input type="checkbox" id="mod-mirror"> Mirror lanes</label>
-        <label class="row check"><input type="checkbox" id="mod-random"> Random lanes</label>
-        <label class="row check"><input type="checkbox" id="mod-nofail"> No-fail (practice)</label>
+        <label class="row check mod-pill"><input type="checkbox" id="mod-mirror"> Mirror</label>
+        <label class="row check mod-pill"><input type="checkbox" id="mod-random"> Random</label>
+        <label class="row check mod-pill"><input type="checkbox" id="mod-nofail"> No-fail</label>
       </div>
-      <p class="hint">Keys: <b id="keys-hint">D F J K</b> · <span id="pause-hint">Esc pause · ` quick restart</span>
-        · [ ] music volume · ; ' hit-sound volume</p>
+      <p class="hint keys-line">Keys: <b id="keys-hint">D F J K</b> · <span id="pause-hint">Esc pause · ` quick restart</span>
+        · [ ] music · ; ' hit sound · Alt+scroll volume</p>
+    </div>
+    <div class="fanchant-ticker" aria-label="Fanchant">
+      <span class="fanchant-label">Fanchant</span>
+      <span class="fanchant-window"><span class="fanchant-track" id="fanchant-track"></span></span>
     </div>
   </section>
 
   <section class="stage-browser">
     <div class="stage-browser-head">
       <div>
-        <h1>Pick your stage</h1>
-        <p class="hint" id="stage-count">Tutorials first, then originals and your maps.
-          ↑ ↓ choose a set · ← → difficulty · Enter play.</p>
+        <h1>Photocard binder</h1>
+        <p class="hint" id="stage-count">Tutorials first, then your maps.</p>
       </div>
-      <div class="hero-actions">
-        <button id="btn-map-kpop" class="btn primary">🎤 Map a K-pop song</button>
-        <button id="btn-import-map" class="btn">Import map / song</button>
-      </div>
+      <button id="daily-spotlight" class="daily-tile" title="Today's spotlight stage — click to select it">
+        <span aria-hidden="true">★</span> Daily Spotlight · <b id="daily-title">—</b>
+      </button>
+    </div>
+    <div class="hero-actions">
+      <button id="btn-map-kpop" class="btn primary small">🎤 Map a K-pop song</button>
+      <button id="btn-import-map" class="btn small">Import map / song</button>
+      <span class="hint binder-keys">↑ ↓ song · ← → difficulty · Enter play · Alt+scroll volume</span>
     </div>
     <div class="filters">
       <input id="search" type="search" placeholder="Search title, artist, mapper…" autocomplete="off">
@@ -81,20 +96,24 @@
 
 <!-- ============ SETTINGS ============ -->
 <main id="screen-settings" class="screen">
-  <h1>Settings</h1>
-  <p class="sub">Saved automatically and applied instantly. The preview on the right
-     mirrors your skin, note size, lane width, cover and judgement height.
-     Customize notes/receptors/colors/images in the 🎨 Skin tab.</p>
   <div class="settings-layout">
-    <div class="settings-main">
+    <aside class="settings-rail card">
+      <h1>Settings</h1>
+      <p class="sub">Make the stage yours.<br>Saved automatically, applied instantly.</p>
       <div class="settings-tabs" role="tablist" aria-label="Settings tabs">
-        <button class="settings-tab active" data-tab="gameplay" role="tab">🎮 Gameplay</button>
-        <button class="settings-tab" data-tab="graphics" role="tab">✨ Graphics &amp; Effects</button>
-        <button class="settings-tab" data-tab="skin" role="tab">🎨 Skin</button>
-        <button class="settings-tab" data-tab="audio" role="tab">🔊 Audio</button>
-        <button class="settings-tab" data-tab="controls" role="tab">⌨️ Controls</button>
-        <button class="settings-tab" data-tab="general" role="tab">⚙️ General</button>
+        <button class="settings-tab active" data-tab="gameplay" role="tab">♥ Gameplay</button>
+        <button class="settings-tab" data-tab="graphics" role="tab">✦ Graphics &amp; effects</button>
+        <button class="settings-tab" data-tab="skin" role="tab">✦ Skin studio</button>
+        <button class="settings-tab" data-tab="audio" role="tab">♪ Audio</button>
+        <button class="settings-tab" data-tab="controls" role="tab">⌨ Controls</button>
+        <button class="settings-tab" data-tab="general" role="tab">⚙ General</button>
       </div>
+      <div class="bias-pick-card">
+        <b id="bias-pick-title">Bias pick: your stage</b>
+        <small id="bias-pick-sub">Lightstick ocean glows pink</small>
+      </div>
+    </aside>
+    <div class="settings-main">
 
       <section class="card settings-panel active" data-panel="gameplay">
         <h3>Gameplay</h3>
@@ -313,7 +332,7 @@
       </section>
 
       <section class="card settings-panel" data-panel="audio">
-        <h3>Audio</h3>
+        <h3>Volumes · Alt+scroll anywhere</h3>
         <label class="row"><span>Master volume <b id="set-master-vol-val"></b></span>
           <input type="range" id="set-master-vol" min="0" max="1" step="0.05"></label>
         <label class="row"><span>Music volume <b id="set-music-vol-val"></b></span>
@@ -322,7 +341,9 @@
           <input type="range" id="set-sfx-vol" min="0" max="1" step="0.05"></label>
         <label class="row"><span>Stage preview volume <b id="set-preview-vol-val"></b></span>
           <input type="range" id="set-preview-vol" min="0" max="1" step="0.05"></label>
-        <label class="row"><span>Hit-sound style</span>
+        <h4 class="skin-h">Hit sound · tap to preview</h4>
+        <div id="hitsound-pills" class="hitsound-pills" role="radiogroup" aria-label="Hit sound style"></div>
+        <label class="row hitsound-select-row"><span>Hit-sound style</span>
           <select id="set-hitsound"></select></label>
         <p class="hint" id="set-hitsound-desc"></p>
         <div class="btn-row"><button id="btn-test-hitsound" class="btn small">▶ Test hit sound</button></div>
@@ -359,11 +380,12 @@
           <button id="btn-import-settings" class="btn small">Import settings…</button>
           <button id="btn-reset-settings" class="btn small danger">Reset all settings</button>
         </div>
-        <p class="hint">What's new in 1.5.1: the lobby and settings pages get fluid
-          glass graphics and smooth motion, gameplay stays regular, and a
-          loading fix means a stage never briefly shows the previous
-          song's background.
-          Your maps, scores and settings are kept across updates.</p>
+        <p class="hint">What's new in 1.7.0: Photocard Stage menus — photocard hero,
+          binder, fanchant ticker, lightstick ocean and album-colour tinting —
+          with the A2 wide-bar playfield as the default skin in gameplay and
+          the editor. Stream Pop stays the default hit sound; custom skins
+          still override the default look. Your maps, scores and settings
+          are kept across updates.</p>
       </section>
     </div>
 
@@ -404,6 +426,7 @@
         <button id="ed-redo" class="btn small" title="Ctrl+Y">↪ Redo</button>
         <span id="ed-autosave" class="hint"></span>
       </div>
+      <div id="ed-section-chips" class="section-chips" aria-label="Song sections"></div>
       <canvas id="editor-canvas"></canvas>
       <div class="editor-scrub">
         <input type="range" id="ed-scrub" min="0" max="1000" step="1" value="0"
@@ -428,7 +451,16 @@
     </section>
 
     <aside class="editor-side">
-      <h2 id="ed-heading">Map Editor</h2>
+      <h2 id="ed-heading">Map studio</h2>
+      <p class="hint ed-sub">Gameplay-true playfield — notes, receptors and skin match the stage exactly.</p>
+      <div class="timing-flow card-inset">
+        <h3>Timing &amp; flow</h3>
+        <div class="tf-row"><span>BPM</span><b id="ed-sum-bpm">—</b></div>
+        <div class="tf-row"><span>Offset</span><b id="ed-sum-offset">—</b></div>
+        <div class="tf-row"><span>Notes</span><b id="ed-sum-notes">—</b></div>
+        <div class="tf-row"><span>Rating</span><b id="ed-sum-rating">—</b></div>
+        <div class="tf-row"><span>Selected</span><b id="ed-sum-selected">0 notes</b></div>
+      </div>
       <div class="editor-sticky-actions">
         <button id="ed-testplay" class="btn primary" title="Test play from the playhead — Esc/quit returns here">▶ Test play</button>
         <button id="ed-testplay-selection" class="btn small" title="Test play from the start of the selection">▶ From selection</button>
@@ -579,9 +611,16 @@
 <!-- ============ RESULTS ============ -->
 <main id="screen-results" class="screen">
   <div class="results-card">
+    <p class="res-eyebrow" id="res-eyebrow">Encore stage clear!</p>
     <div id="res-grade" class="res-grade">S</div>
+    <div class="res-pb" id="res-pb" hidden>★ New personal best ★</div>
     <h1 id="res-title">Results</h1>
     <p id="res-subtitle" class="sub"></p>
+    <p class="res-scoreline" id="res-scoreline"></p>
+    <div class="res-bottom">
+      <div class="res-judgements card-inset" id="res-judgements"></div>
+      <div class="res-best-card" id="res-best-card"></div>
+    </div>
     <div id="res-stats" class="res-stats"></div>
     <canvas id="res-graph" width="640" height="120"></canvas>
     <p class="hint">Hit error — left = early, right = late (ms)</p>

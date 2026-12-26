@@ -1136,50 +1136,131 @@ function runSmoke(window) {
         await sleep(60);
         out.altArrowChannel = window.BF.volumeChannel() === 'sfx' &&
           window.BF.state.settings.sfxVolume === 0.55;
+        // --- v1.7 Photocard Stage ---
+        window.BF.state.settings = window.BF.logic.mergeSettings(null);
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(250);
+        out.photocardHero = !!document.querySelector('.photocard .detail-cover') &&
+          document.querySelector('.bias-pick-badge').textContent.includes('Bias pick') &&
+          document.querySelector('.now-eyebrow').textContent.includes('Now on stage');
+        out.binderIdentity = document.querySelector('#screen-stage h1').textContent.includes('Photocard binder') &&
+          !!document.querySelector('#daily-spotlight') &&
+          document.querySelector('#daily-title').textContent.length > 0 &&
+          !!document.querySelector('#nav-library') && !!document.querySelector('#profile-card');
+        out.fanchantTicker = document.querySelector('#fanchant-track').textContent.includes('ENCORE');
+        out.albumTint = getComputedStyle(document.documentElement)
+          .getPropertyValue('--album').trim().length > 0;
+        out.defaultSkinA2 = window.BF.state.settings.activeSkin.playfield.opacity >= 0.8 &&
+          window.BF.state.settings.activeSkin.judgementLine.show === true &&
+          window.BF.state.settings.hitsoundStyle === 'pop';
+        document.querySelector('#nav-settings').click();
+        document.querySelector('[data-tab="audio"]').click();
+        await sleep(200);
+        out.hitsoundPills = document.querySelectorAll('#hitsound-pills .hitsound-pill').length === 14 &&
+          document.querySelector('#hitsound-pills .hitsound-pill.active').dataset.style === 'pop';
+        window.BF.showResults({ mapId: 'tutorial-1', title: 'Tutorial 1', artist: 'Bias Beat',
+          difficultyName: 'Tutorial', keys: 4, rate: 1, grade: 'S', score: 999999,
+          accuracy: 98.42, maxCombo: 1058,
+          counts: { Marvelous: 742, Perfect: 18, Great: 2, Good: 0, Bad: 0, Miss: 0 },
+          errors: [0, 8, -11], isPersonalBest: true }, false);
+        await sleep(200);
+        out.encoreResults = document.querySelector('#res-eyebrow').textContent.includes('Encore') &&
+          !document.querySelector('#res-pb').hidden &&
+          document.querySelectorAll('#res-judgements .res-judge-row').length === 6 &&
+          !!document.querySelector('#res-best-card .res-best-cover');
         return out;
       })()`);
       console.log('SMOKE CHECKS ' + JSON.stringify(checks));
       const pngPath = process.env.BIASBEAT_SMOKE_PNG;
       if (pngPath) {
+        // v1.7 visual captures: seed a mockup-like binder (titles/
+        // artists + gradient photocards only — no song audio or
+        // photos), then shoot select/settings/results/editor/
+        // gameplay at 1600x1000 into the target directory.
+        const shotDir = path.dirname(pngPath);
+        fs.mkdirSync(shotDir, { recursive: true });
+        window.setSize(1600, 1000);
+        const shot = async name => {
+          await wait(650);
+          fs.writeFileSync(path.join(shotDir, name),
+            (await window.webContents.capturePage()).toPNG());
+          console.log('SMOKE SCREENSHOT ' + path.join(shotDir, name));
+        };
+        await window.webContents.executeJavaScript(`(async () => {
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+          const S = window.BF.state;
+          S.settings = window.BF.logic.mergeSettings(null);
+          const mk = (id, title, artist, diff, bpm, hue, n, dur, grade, acc) => {
+            const m = window.BF.newCustomMap({ type: 'builtin', trackId: 'tutorial-1' });
+            Object.assign(m, { id, title, artist, creator: 'Cliftan', difficultyName: diff,
+              genre: 'K-Pop', bpm, hue, durationMs: dur, keys: 4, offsetMs: 20,
+              timingPoints: [{ timeMs: 20, bpm }],
+              sections: [{ time: 0, label: 'Intro' }, { time: 12000, label: 'Verse' },
+                { time: 34000, label: 'Chorus' }, { time: 70000, label: 'Verse' },
+                { time: 98000, label: 'Chorus' }],
+              lyrics: [{ time: 34000, text: artist + '! ' + title + '!' }],
+              notes: Array.from({ length: n }, (_, i) => {
+                const note = { time: 800 + i * Math.floor((dur - 4000) / n), lane: [0,1,2,3,1,2,0,3][i % 8] };
+                if (i % 17 === 8) note.endTime = note.time + 700;
+                return note;
+              }) });
+            S.customMaps.push(m);
+            if (grade) S.scores[id] = { mapId: id, title, artist, difficultyName: diff,
+              keys: 4, rate: 1, grade, score: 900000 + n * 100, accuracy: acc, maxCombo: n };
+            return m;
+          };
+          S.customMaps = []; S.scores = {};
+          document.querySelector('#volume-overlay').hidden = true;
+          document.querySelector('#toast').hidden = true;
+          mk('shot-antifragile', 'ANTIFRAGILE', 'LE SSERAFIM', 'Comeback', 130, 24, 640, 164000, 'B', 91.2);
+          mk('shot-bp-debut', 'Bloody Paradise', 'ENHYPEN', 'Debut', 130, 344, 380, 131000, 'S', 98.42);
+          mk('shot-bp-spot', 'Bloody Paradise', 'ENHYPEN', 'Spotlight', 130, 344, 560, 131000, 'A', 96.10);
+          mk('shot-bp-come', 'Bloody Paradise', 'ENHYPEN', 'Comeback', 130, 344, 760, 131000, 'A', 94.87);
+          mk('shot-magnetic', 'Magnetic', 'ILLIT', 'Comeback', 124, 262, 700, 160000, 'A', 95.4);
+          mk('shot-litpop', 'Lit Pop', 'tripleS', 'Comeback', 128, 292, 720, 150000, 'S', 97.8);
+          mk('shot-xoxz', 'XOXZ', 'IVE', 'Comeback', 98, 212, 617, 151000, null, 0);
+          mk('shot-voices', 'Voices', 'Stray Kids', 'Comeback', 132, 168, 700, 170000, 'A', 95.9);
+          S.selectedId = 'shot-bp-come';
+          window.BF.showScreen('stage');
+          window.BF.renderSongList();
+          const list = document.querySelector('#song-list');
+          list.style.scrollBehavior = 'auto'; list.scrollTop = 0;
+          await sleep(300);
+          document.querySelector('#toast').hidden = true;
+        })()`);
+        await shot('select.png');
         await window.webContents.executeJavaScript(
-          "document.querySelector('#ed-timing-list').scrollIntoView({block:'center'});");
-        await wait(400);
-        const image = await window.webContents.capturePage();
-        fs.writeFileSync(pngPath, image.toPNG());
-        console.log('SMOKE SCREENSHOT ' + pngPath);
-        await window.webContents.executeJavaScript(
-          "window.BF.showScreen('stage'); window.BF.renderSongList();");
-        await wait(600);
-        fs.writeFileSync(pngPath.replace(/\.png$/, '-stage.png'),
-          (await window.webContents.capturePage()).toPNG());
-        await window.webContents.executeJavaScript(
-          "document.querySelector('#nav-settings').click(); document.querySelector('[data-tab=gameplay]').click();");
-        await wait(600);
-        fs.writeFileSync(pngPath.replace(/\.png$/, '-settings.png'),
-          (await window.webContents.capturePage()).toPNG());
-        await window.webContents.executeJavaScript(
-          "document.querySelector('[data-tab=graphics]').click();");
-        await wait(500);
-        fs.writeFileSync(pngPath.replace(/\.png$/, '-settings-graphics.png'),
-          (await window.webContents.capturePage()).toPNG());
-        await window.webContents.executeJavaScript(
-          "document.querySelector('[data-tab=skin]').click();");
-        await wait(600);
-        fs.writeFileSync(pngPath.replace(/\.png$/, '-settings-skin.png'),
-          (await window.webContents.capturePage()).toPNG());
-        await window.webContents.executeJavaScript(
-          "window.BF.showScreen('stage'); window.BF.renderSongList();");
-        await wait(400);
-        await window.webContents.executeJavaScript('window.BF.showDropOverlay(true);');
-        await wait(400);
-        fs.writeFileSync(pngPath.replace(/\.png$/, '-drop.png'),
-          (await window.webContents.capturePage()).toPNG());
-        await window.webContents.executeJavaScript('window.BF.showDropOverlay(false);');
-        await window.webContents.executeJavaScript(
-          "window.BF.startGame(window.BF.state.maps.find(m => m.id === 'tutorial-1') || window.BF.state.maps[0], {});");
-        await wait(6500);
-        fs.writeFileSync(pngPath.replace(/\.png$/, '-game.png'),
-          (await window.webContents.capturePage()).toPNG());
+          "document.querySelector('#nav-settings').click(); document.querySelector('[data-tab=audio]').click();");
+        await shot('settings.png');
+        await window.webContents.executeJavaScript(`window.BF.showResults({
+          mapId: 'shot-bp-come', title: 'Bloody Paradise', artist: 'ENHYPEN',
+          difficultyName: 'Comeback', keys: 4, rate: 1, grade: 'S', score: 1248530,
+          accuracy: 98.42, maxCombo: 1058,
+          counts: { Marvelous: 742, Perfect: 18, Great: 2, Good: 0, Bad: 0, Miss: 0 },
+          errors: Array.from({ length: 120 }, (_, i) => Math.round(Math.sin(i) * 28)),
+          isPersonalBest: true }, false);`);
+        await shot('results.png');
+        await window.webContents.executeJavaScript(`(async () => {
+          const m = JSON.parse(JSON.stringify(
+            window.BF.state.customMaps.find(x => x.id === 'shot-xoxz')));
+          m.audio = { type: 'file', fileName: 'IVE - XOXZ.mp3' };
+          await window.BF.editor.open(m);
+          window.BF.editor._test.fitBars(2);
+          window.BF.editor._test.seek(34300);
+          document.querySelector('#toast').hidden = true;
+          window.BF.editor._test.setSelectionNotes(
+            window.BF.editor._test.state().notes.filter(n => n.time >= 30000 && n.time <= 38000));
+        })()`);
+        await shot('editor.png');
+        await window.webContents.executeJavaScript(`(async () => {
+          const m = window.BF.state.customMaps.find(x => x.id === 'shot-bp-come');
+          window.BF.state.settings.countdownMs = 0;
+          window.BF.state.settings.countInBeats = 0;
+          window.BF.state.settings.noFail = true;
+          await window.BF.startGame(m, {});
+        })()`);
+        await wait(1600);
+        await shot('gameplay.png');
         await window.webContents.executeJavaScript('window.BF.game.quit();');
       }
       const ok = checks.songCards === 3 && checks.builtinCount === 0 && checks.tutorialCount === 3 &&
@@ -1219,7 +1300,10 @@ function runSmoke(window) {
         checks.scrubSeek && checks.seekTimeInput && checks.zoomPresets &&
         checks.stickyActions && checks.flipHalfBeat && checks.filenameMeta &&
         checks.testPlayFromPlayhead && checks.testPlayReturnsToSpot &&
-        checks.altScrollMaster && checks.altArrowChannel;
+        checks.altScrollMaster && checks.altArrowChannel &&
+        checks.photocardHero && checks.binderIdentity && checks.fanchantTicker &&
+        checks.albumTint && checks.defaultSkinA2 && checks.hitsoundPills &&
+        checks.encoreResults;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {

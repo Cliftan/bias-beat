@@ -104,7 +104,7 @@
   function placeholderFill(ctx, W, H, hue) {
     const grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, 'hsl(' + hue + ',65%,18%)');
-    grad.addColorStop(0.6, 'hsl(' + ((hue + 40) % 360) + ',65%,24%)');
+    grad.addColorStop(0.6, 'hsl(' + ((hue + 16) % 360) + ',62%,22%)');
     grad.addColorStop(1, '#090614');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
     for (let i = 0; i < 90; i++) {
@@ -469,26 +469,41 @@
     layer.height = Math.max(1, Math.round(H * dpr));
     const c = layer.getContext('2d');
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (skin.playfield.opacity > 0) {
+    // v1.7 A2 field: one dark rounded lane field (cached layer, so
+    // the rounding/clip costs nothing per frame). Custom skins with
+    // a transparent playfield keep the old see-through lanes.
+    const fieldBottom = receptorY + 52;
+    const roundedField = skin.playfield.opacity > 0;
+    if (roundedField) {
+      c.save();
+      roundRect(c, fieldX - 6, -18, fieldW + 12, fieldBottom + 18, 20);
+      c.clip();
       c.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
-      c.fillRect(fieldX, 0, fieldW, receptorY + 40);
+      c.fillRect(fieldX - 6, -18, fieldW + 12, fieldBottom + 18);
     }
     for (let lane = 0; lane < G.map.keys; lane++) {
       const x = fieldX + lane * laneW;
       if (skin.laneTint.alternate && lane % 2) {
         c.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity);
-        c.fillRect(x, 0, laneW, receptorY + 40);
+        c.fillRect(x, 0, laneW, fieldBottom);
       } else if (!skin.laneTint.alternate && skin.laneTint.opacity > 0) {
         c.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity * 0.5);
-        c.fillRect(x, 0, laneW, receptorY + 40);
+        c.fillRect(x, 0, laneW, fieldBottom);
       } else {
         c.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
-        c.fillRect(x, 0, laneW, receptorY + 40);
+        c.fillRect(x, 0, laneW, fieldBottom);
       }
       if (skin.laneSeparators.show) {
         c.strokeStyle = skinCore.hexToRgba(skin.laneSeparators.color, skin.laneSeparators.opacity);
-        c.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 50);
+        c.strokeRect(x + 0.5, -10, laneW - 1, fieldBottom + 10);
       }
+    }
+    if (roundedField) {
+      c.restore();
+      c.strokeStyle = 'rgba(255,255,255,0.10)';
+      c.lineWidth = 1;
+      roundRect(c, fieldX - 6, -18, fieldW + 12, fieldBottom + 18, 20);
+      c.stroke();
     }
     if (skin.judgementLine.show) {
       c.save();
@@ -498,7 +513,7 @@
       if (skin.judgementLine.style === 'glow') {
         c.shadowColor = skin.judgementLine.color; c.shadowBlur = 12;
       }
-      c.beginPath(); c.moveTo(fieldX, receptorY); c.lineTo(fieldX + fieldW, receptorY); c.stroke();
+      c.beginPath(); c.moveTo(fieldX - 26, receptorY); c.lineTo(fieldX + fieldW + 26, receptorY); c.stroke();
       c.restore();
     }
     G.fieldCache = { key, skin, canvas: layer };
@@ -530,7 +545,7 @@
     ctx.drawImage(backgroundLayer(W, H, dpr), 0, 0, W, H);
 
     const keys = G.map.keys;
-    const laneW = Math.min((keys === 7 ? 74 : 96) * (G.settings.laneWidthScale || 1), (W * 0.86) / keys);
+    const laneW = Math.min((keys === 7 ? 82 : 110) * (G.settings.laneWidthScale || 1), (W * 0.86) / keys);
     const fieldW = laneW * keys;
     const fieldX = (W - fieldW) / 2;
     const receptorY = H * 0.86;
@@ -610,8 +625,8 @@
       if (n.endTime == null && headDt < -170) continue; // don't draw taps far below receptors
       if (n.judged && n.endTime == null) continue;
       if (n.holdState === 'complete' || n.holdState === 'missed' || n.holdState === 'skipped') continue;
-      const x = fieldX + n.lane * laneW + 5;
-      const w = laneW - 10;
+      const x = fieldX + n.lane * laneW + 4;
+      const w = laneW - 8;
       const headY = receptorY - (headDt / approachMs) * receptorY;
       const broken = n.holdState === 'broken';
       const color = broken ? '#666666' : laneColor(n.lane);
@@ -686,8 +701,8 @@
     // Receptors + key labels.
     const binds = keybinds();
     for (let lane = 0; lane < keys; lane++) {
-      const x = fieldX + lane * laneW + 5;
-      const w = laneW - 10;
+      const x = fieldX + lane * laneW + 4;
+      const w = laneW - 8;
       skinRender.drawReceptor(ctx, skin, {
         x, y: receptorY, w, h: noteH, color: receptorColor(lane), lane,
         down: G.keysDown.has(lane),
