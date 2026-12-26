@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (pending test)
+
+<!-- Batch pending changes here (see RELEASES.md). Clifton tests a
+     private build first; this section becomes the next release's
+     notes only when he asks to publish. -->
+
+- _Nothing pending yet._
+
 ## v1.7.0 — 2026-12-26
 
 - **Photocard Stage redesign (A3 menus).** Stage select is now a

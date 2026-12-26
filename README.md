@@ -270,8 +270,16 @@ node tools/make-kpop-starter-pack.js
 
 ## Releasing an update
 
+Changes batch up and are tested privately first — no public
+release per tiny change. See [RELEASES.md](RELEASES.md) for the
+full policy: pending changelog, private test builds (Actions →
+"Test build (private)"), and publishing only on approval.
+
+Publishing, once approved:
+
 1. Bump `version` in `package.json` (and `APP_VERSION` in
-   `src/core/config.js`), update `CHANGELOG.md`, commit.
+   `src/core/config.js`), move the Unreleased section of
+   `CHANGELOG.md` under the new version, commit.
 2. Tag and push: `git tag v1.2.0 && git push origin main v1.2.0`
 3. GitHub Actions (`.github/workflows/release.yml`) runs the tests on a
    Windows runner, builds the NSIS installer, and publishes a GitHub
