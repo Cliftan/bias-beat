@@ -655,22 +655,28 @@
     };
   }
 
-  /* Auto-detect beat-grid phase from audio (editor "Auto-detect").
-   * samples: mono Float32Array (or plain array), sampleRate Hz, bpm the
-   * chart BPM. Builds an onset-strength envelope (positive energy flux
-   * in 5ms hops, high-passed by sample differencing so kicks/snares/
-   * vocal attacks stand out), then scores every candidate phase by the
-   * onset strength landing on grid beats, with a small bonus for the
-   * stronger downbeat every 4 beats. Returns {offsetMs, confidence}
-   * where confidence is best/mean score (>= ~1.5 is a clear grid), or
-   * null when there is not enough audio/onsets to judge. */
-  /* Onset-strength envelope shared by beat-phase and tempo-segment
-   * detection: positive energy flux in 5ms hops, two flavours
-   * mean-normalized and summed — differenced (high-frequency
-   * attacks: hats/snares) + raw energy (kick/body). Either alone
-   * misreads some songs (diff locks onto Hype Boy's offbeat hats,
-   * raw drifts on ANTIFRAGILE); together they landed within 9ms on
-   * all six measured starter songs. */
+  /* Auto-detect beat-grid phase / tempo from audio (editor
+   * "Auto-detect"). samples: mono Float32Array (or plain array),
+   * sampleRate Hz. Builds onset-strength envelopes (positive energy
+   * flux in 5ms hops) in three flavours, mean-normalized:
+   *  - broadband: differenced (hats/snares/vocal attacks) + raw
+   *    energy (kick/body), weighted 1 : 1.5. Either alone misreads
+   *    some songs (diff locks onto Hype Boy's offbeat hats, raw
+   *    drifts on ANTIFRAGILE).
+   *  - low: one-pole low-pass ~140Hz, then differenced. The diff
+   *    sharpens the kick/808 attack (raw low energy smears across
+   *    sustained 808s and peaks late). This is the downbeat/kick
+   *    witness for the half-beat guard: broadband alone locked
+   *    half a beat off on IVE – XOXZ (offbeat 808s, 333ms vs the
+   *    true 20ms at 44.1kHz) and ILLIT – Magnetic, while the low
+   *    envelope's argmax was within 10ms on every measured song.
+   * Phase scoring combines both (broadband/mean + 1.5*low/mean,
+   * low scored with a downbeat bonus at the best bar rotation),
+   * then a guard compares kick strength at the winning phase vs
+   * phase+half-beat: if the kick clearly prefers the half-beat
+   * flip (>1.15x) the result flips; if the kick barely
+   * distinguishes them the result is flagged ambiguous so the
+   * editor can warn instead of silently landing offbeat. */
   function onsetEnvelope(samples, sampleRate) {
     const sr = Number(sampleRate) || 44100;
     if (!samples || samples.length < sr * 4) return null;
@@ -678,21 +684,28 @@
     const hopMs = hop / sr * 1000; // actual frame duration (no drift)
     const frames = Math.floor(samples.length / hop);
     const onset = new Float32Array(frames);
+    const low = new Float32Array(frames);
     let total = 0;
-    for (const mode of ['diff', 'raw']) {
+    for (const mode of ['diff', 'raw', 'lowdiff']) {
       const env = new Float32Array(frames);
-      let prevEnergy = 0, prevSample = 0, sum = 0;
+      let prevEnergy = 0, prevSample = 0, lp = 0, prevLp = 0, sum = 0;
+      const alpha = 1 - Math.exp(-2 * Math.PI * 140 / sr);
       for (let f = 0; f < frames; f++) {
         let energy = 0;
         const start = f * hop;
         for (let i = start; i < start + hop; i++) {
+          let v;
           if (mode === 'diff') {
-            const d = samples[i] - prevSample;
+            v = samples[i] - prevSample;
             prevSample = samples[i];
-            energy += d * d;
+          } else if (mode === 'lowdiff') {
+            lp += alpha * (samples[i] - lp);
+            v = lp - prevLp;
+            prevLp = lp;
           } else {
-            energy += samples[i] * samples[i];
+            v = samples[i];
           }
+          energy += v * v;
         }
         energy = Math.sqrt(energy / hop);
         const flux = Math.max(0, energy - prevEnergy);
@@ -703,51 +716,130 @@
       if (sum <= 0) continue;
       total += sum;
       const weight = (mode === 'raw' ? 1.5 : 1) / (sum / frames);
-      for (let f = 0; f < frames; f++) onset[f] += env[f] * weight;
+      const target = mode === 'lowdiff' ? low : onset;
+      for (let f = 0; f < frames; f++) target[f] += env[f] * weight;
     }
     if (total <= 0) return null;
-    return { onset, hopMs, durationMs: frames * hopMs };
+    // Distance-weighted (+-10ms) smoothing, precomputed once so grid
+    // scoring is one lookup per beat: a plain max would tie across
+    // the whole window and bias the winning phase early.
+    const smooth = arr => {
+      const out = new Float32Array(frames);
+      for (let f = 0; f < frames; f++) {
+        let s = 0;
+        for (let j = -2; j <= 2; j++) {
+          const v = arr[f + j];
+          if (v) s += v * (1 - Math.abs(j) / 3);
+        }
+        out[f] = s;
+      }
+      return out;
+    };
+    return {
+      onset, low, hopMs, durationMs: frames * hopMs,
+      onsetSmooth: smooth(onset), lowSmooth: smooth(low)
+    };
   }
   /* Mean onset strength landing on a beat grid (phaseMs + k*beatMs)
    * inside [startMs, endMs), with a small downbeat bonus every 4
-   * beats. Distance-weighted within +-10ms: a plain max would tie
-   * across the whole window and bias the winning phase early. */
+   * beats. */
   function gridScore(env, beatMs, phaseMs, startMs, endMs) {
-    const { onset, hopMs } = env;
+    const arr = env.onsetSmooth || env.onset;
+    const hopMs = env.hopMs;
     let s = 0, beats = 0;
     const firstK = Math.ceil((startMs - phaseMs) / beatMs);
     for (let k = firstK; ; k++) {
       const t = phaseMs + k * beatMs;
       if (t >= endMs) break;
       if (t < startMs) continue;
-      const f = Math.round(t / hopMs);
-      let best = 0;
-      for (let j = -2; j <= 2; j++) {
-        best += (onset[f + j] || 0) * (1 - Math.abs(j) / 3);
-      }
+      const best = arr[Math.round(t / hopMs)] || 0;
       s += best * (((k % 4) + 4) % 4 === 0 ? 1.25 : 1);
       beats++;
     }
     return beats ? s / beats : 0;
   }
+  /* Kick/downbeat strength on a grid: low envelope with a stronger
+   * downbeat bonus (1.8x on bar starts, 1.15x on beat 3), taking
+   * the best of the 4 bar rotations — the song may not start on
+   * beat 1, and a half-beat-shifted grid must not win just by
+   * inheriting the true downbeats as its "beat 3"s. */
+  function kickScore(env, beatMs, phaseMs, startMs, endMs) {
+    const arr = env.lowSmooth || env.low;
+    if (!arr) return 0;
+    const hopMs = env.hopMs;
+    const sums = [0, 0, 0, 0];
+    let beats = 0;
+    const firstK = Math.ceil((startMs - phaseMs) / beatMs);
+    for (let k = firstK; ; k++) {
+      const t = phaseMs + k * beatMs;
+      if (t >= endMs) break;
+      if (t < startMs) continue;
+      sums[((k % 4) + 4) % 4] += arr[Math.round(t / hopMs)] || 0;
+      beats++;
+    }
+    if (!beats) return 0;
+    let best = 0;
+    for (let rot = 0; rot < 4; rot++) {
+      const s = (1.8 * sums[rot] + sums[(rot + 1) % 4] +
+        1.15 * sums[(rot + 2) % 4] + sums[(rot + 3) % 4]) / beats;
+      if (s > best) best = s;
+    }
+    return best;
+  }
+  const LOW_WEIGHT = 1.5;
+  /* Combined broadband+kick phase search at one BPM. Returns the
+   * winning phase with its score, confidence (score / mean score
+   * over all phases; the combined score's mean is 1 + LOW_WEIGHT,
+   * so >= ~2.8 is a clear grid), and the half-beat guard verdict. */
   function bestPhaseFor(env, bpm, startMs, endMs) {
     const beatMs = 60000 / bpm;
-    let bestPhase = 0, bestScore = -1, sum = 0, count = 0;
+    const rows = [];
+    let sumB = 0, sumL = 0;
     for (let p = 0; p < beatMs; p += env.hopMs) {
-      const s = gridScore(env, beatMs, p, startMs, endMs);
-      sum += s; count++;
-      if (s > bestScore) { bestScore = s; bestPhase = p; }
+      const b = gridScore(env, beatMs, p, startMs, endMs);
+      const l = kickScore(env, beatMs, p, startMs, endMs);
+      rows.push({ p, b, l });
+      sumB += b; sumL += l;
     }
+    if (!rows.length) return null;
+    const meanB = sumB / rows.length || 1;
+    const meanL = sumL / rows.length || 1;
+    const combined = (b, l) => b / meanB + LOW_WEIGHT * (l / meanL);
+    let bestPhase = 0, bestScore = -1, sum = 0;
+    for (const r of rows) {
+      const s = combined(r.b, r.l);
+      sum += s;
+      if (s > bestScore) { bestScore = s; bestPhase = r.p; }
+    }
+    // Fine refine at 1ms steps around the coarse winner.
     for (let p = bestPhase - env.hopMs; p <= bestPhase + env.hopMs; p += 1) {
       const wrapped = ((p % beatMs) + beatMs) % beatMs;
-      const s = gridScore(env, beatMs, wrapped, startMs, endMs);
+      const s = combined(
+        gridScore(env, beatMs, wrapped, startMs, endMs),
+        kickScore(env, beatMs, wrapped, startMs, endMs));
       if (s > bestScore) { bestScore = s; bestPhase = wrapped; }
     }
-    const mean = count ? sum / count : 0;
+    // Half-beat guard: does the kick actually live on this grid,
+    // or on the offbeats?
+    const kickHere = kickScore(env, beatMs, bestPhase, startMs, endMs);
+    const halfPhase = (bestPhase + beatMs / 2) % beatMs;
+    const kickHalf = kickScore(env, beatMs, halfPhase, startMs, endMs);
+    const kickRatio = kickHere > 0 ? kickHalf / kickHere : 0;
+    let flipped = false;
+    if (kickRatio > 1.15) {
+      bestPhase = halfPhase;
+      flipped = true;
+    }
+    const mean = sum / rows.length;
     return {
       phaseMs: Math.round(bestPhase) % Math.round(beatMs),
       score: bestScore,
-      confidence: mean > 0 ? Math.round(bestScore / mean * 100) / 100 : 0
+      confidence: mean > 0 ? Math.round(bestScore / mean * 100) / 100 : 0,
+      // Kick barely distinguishes beat from offbeat (XOXZ measured
+      // ~1.0): the editor warns and offers a one-click flip.
+      ambiguous: !flipped && kickRatio > 0.88,
+      flipped,
+      kickRatio: Math.round(kickRatio * 100) / 100
     };
   }
 
@@ -756,7 +848,89 @@
     if (!env) return null;
     const useBpm = Number(bpm) > 0 ? Number(bpm) : 120;
     const best = bestPhaseFor(env, useBpm, 0, env.durationMs);
-    return { offsetMs: best.phaseMs, confidence: best.confidence };
+    if (!best) return null;
+    return {
+      offsetMs: best.phaseMs, confidence: best.confidence,
+      ambiguous: best.ambiguous, flipped: best.flipped,
+      kickRatio: best.kickRatio
+    };
+  }
+
+  /* Single-tempo BPM + phase detection (editor "Auto-detect" on a
+   * fresh song — no BPM needs typing first). Searches 60-200 BPM
+   * with the same combined broadband+kick score; a mild prior
+   * prefers the 90-160 heartland (and the reference BPM when the
+   * mapper already typed one) so half/double reads don't win on
+   * grid strength alone. Returns {bpm, offsetMs, confidence,
+   * margin, ambiguous, flipped, alternatives} or null. margin is
+   * best/runner-up adjusted score excluding harmonics and +-2 BPM
+   * neighbours; confidence is the phase confidence at the winning
+   * BPM. A half-time read (85 for a 170 song) is musically valid —
+   * the editor says so and the mapper can double it. */
+  function detectTempoAndPhase(samples, sampleRate, opts) {
+    const env = onsetEnvelope(samples, sampleRate);
+    if (!env) return null;
+    const o = opts || {};
+    const referenceBpm = Number(o.referenceBpm) > 0 ? Number(o.referenceBpm) : 0;
+    const endMs = env.durationMs;
+    const candidates = [];
+    for (let bpm = 60; bpm <= 200; bpm++) {
+      const beatMs = 60000 / bpm;
+      let sumB = 0, sumL = 0;
+      const rows = [];
+      for (let p = 0; p < beatMs; p += env.hopMs) {
+        const b = gridScore(env, beatMs, p, 0, endMs);
+        const l = kickScore(env, beatMs, p, 0, endMs);
+        rows.push({ p, b, l });
+        sumB += b; sumL += l;
+      }
+      const meanB = sumB / rows.length || 1;
+      const meanL = sumL / rows.length || 1;
+      let bestScore = -1, bestPhase = 0;
+      for (const r of rows) {
+        const s = r.b / meanB + LOW_WEIGHT * (r.l / meanL);
+        if (s > bestScore) { bestScore = s; bestPhase = r.p; }
+      }
+      let prior = 1 - Math.min(0.18, Math.abs(Math.log2(bpm / 125)) * 0.10);
+      if (referenceBpm) {
+        const ratio = bpm / referenceBpm;
+        prior *= 1 - Math.min(0.25, Math.abs(Math.log2(ratio)) * 0.12);
+        if (Math.abs(ratio - 2) < 0.06 || Math.abs(ratio - 0.5) < 0.03) prior *= 0.82;
+      }
+      candidates.push({ bpm, phaseMs: bestPhase, score: bestScore, adjusted: bestScore * prior });
+    }
+    candidates.sort((a, b) => b.adjusted - a.adjusted);
+    const winner = candidates[0];
+    if (!winner || winner.score < (1 + LOW_WEIGHT) * 1.35) return null;
+    const harmonic = ratio =>
+      [0.5, 2 / 3, 0.75, 1.5, 2].some(h => Math.abs(ratio - h) < 0.04);
+    const runnerUp = candidates.find(c =>
+      Math.abs(c.bpm - winner.bpm) > 2 && !harmonic(c.bpm / winner.bpm));
+    const refined = bestPhaseFor(env, winner.bpm, 0, endMs);
+    return {
+      bpm: winner.bpm,
+      offsetMs: refined.phaseMs,
+      confidence: refined.confidence,
+      margin: runnerUp
+        ? Math.round(winner.adjusted / runnerUp.adjusted * 100) / 100 : null,
+      ambiguous: refined.ambiguous,
+      flipped: refined.flipped,
+      kickRatio: refined.kickRatio,
+      alternatives: candidates.slice(1, 4).map(c => c.bpm)
+    };
+  }
+
+  /* Parse a seek-to-time entry: "83", "83.5", "1:23", "1:23.4"
+   * -> milliseconds, or null when it isn't a time. */
+  function parseSeekTime(text) {
+    const s = String(text == null ? '' : text).trim();
+    if (!s) return null;
+    const m = s.match(/^(?:(\d+):([0-5]?\d(?:\.\d{1,3})?)|(\d+(?:\.\d{1,3})?))$/);
+    if (!m) return null;
+    const mins = m[1] ? Number(m[1]) : 0;
+    const secs = Number(m[2] != null ? m[2] : m[3]);
+    if (!m[1] && secs >= 600) return null; // bare number is seconds, sanity cap
+    return Math.round((mins * 60 + secs) * 1000);
   }
 
   /* Tempo per segment (editor "Detect BPM changes"): split the song
@@ -1036,6 +1210,7 @@
     analyzeTempoSegments, suggestTempoChange,
     DEFAULT_SETTINGS, mergeSettings, calibrationOffset, duplicateBinds,
     effectivePositionMs, normalizeChartOffset, offsetFromTaps, detectBeatPhase,
+    detectTempoAndPhase, parseSeekTime,
     previewPointMs, leadInMs, countInSchedule, countInDisplay,
     volumeHotkey, stepVolume,
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,

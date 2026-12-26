@@ -7,18 +7,26 @@ const logic = require('../src/core/logic.js');
 // 1x1 transparent PNG.
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 
-test('presets: 7 skins, 4K colors are first four of 7K (pre-v1.4 look)', () => {
-  assert.equal(skin.PRESET_IDS.length, 7);
+test('presets: 10 skins, 4K colors are first four of 7K (pre-v1.4 look)', () => {
+  assert.equal(skin.PRESET_IDS.length, 10);
   for (const id of skin.PRESET_IDS) {
     const s = skin.presetSkin(id);
     assert.equal(s.laneColors7.length, 7);
     assert.deepEqual(s.laneColors4, s.laneColors7.slice(0, 4));
-    assert.equal(s.noteShape, 'rounded');
-    assert.equal(s.receptorStyle, 'outline');
     assert.equal(s.receptorFollowLane, true);
-    assert.equal(s.playfield.opacity, 0);
     assert.equal(s.judgementLine.show, false);
   }
+  // Original 7 keep the exact pre-v1.4 look; v1.6.1 mania-inspired
+  // presets carry their own shape/playfield overrides.
+  for (const id of skin.PRESET_IDS.slice(0, 7)) {
+    const s = skin.presetSkin(id);
+    assert.equal(s.noteShape, 'rounded');
+    assert.equal(s.receptorStyle, 'outline');
+    assert.equal(s.playfield.opacity, 0);
+  }
+  assert.equal(skin.presetSkin('mania-classic').noteShape, 'bar');
+  assert.ok(skin.presetSkin('tournament-dark').playfield.opacity > 0.5);
+  assert.equal(skin.presetSkin('pastel-pop').noteShape, 'circle');
   assert.equal(skin.presetSkin('nope').basePreset, 'seoul-neon');
   // Lightstick's old '#fff' normalizes to #ffffff.
   assert.equal(skin.presetSkin('lightstick').laneColors7[6], '#ffffff');

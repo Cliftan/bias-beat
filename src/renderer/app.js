@@ -716,14 +716,82 @@
     }
     return state.settings[field];
   }
-  function adjustVolume(kind, delta) {
+  function adjustVolume(kind, delta, opts) {
     const field = VOLUME_FIELDS[kind];
     if (!field) return null;
-    return setVolume(kind, logic.stepVolume(state.settings[field], delta));
+    const value = setVolume(kind, logic.stepVolume(state.settings[field], delta), opts);
+    showVolumeOverlay(kind);
+    return value;
   }
   window.BF.setVolume = setVolume;
   window.BF.adjustVolume = adjustVolume;
   window.BF.syncVolumeUi = syncVolumeUi;
+  function updateHitsoundDesc() {
+    const el = $('set-hitsound-desc');
+    if (!el) return;
+    const style = state.settings.hitsoundStyle;
+    el.textContent = window.BF.hitsound.HITSOUND_DESCRIPTIONS[style] || '';
+  }
+  window.BF.updateHitsoundDesc = updateHitsoundDesc;
+
+  /* osu!-style volume controls, available on every screen:
+   * Alt+scroll adjusts master; the overlay popup's rows adjust
+   * their own channel on hover+scroll; Alt+Left/Right selects the
+   * effect/music channel (osu! semantics), Alt+Up/Down adjusts
+   * the selected channel in 5% steps. [ ] and ; ' keep working. */
+  let volumeChannel = 'master';
+  let volumeOverlayTimer = null;
+  function showVolumeOverlay(kind) {
+    if (kind && VOLUME_FIELDS[kind]) volumeChannel = kind;
+    const overlay = $('volume-overlay');
+    if (!overlay) return;
+    const s = state.settings;
+    overlay.querySelectorAll('.vol-row').forEach(row => {
+      const k = row.dataset.kind;
+      const v = s[VOLUME_FIELDS[k]];
+      row.classList.toggle('selected', k === volumeChannel);
+      row.querySelector('.vol-fill').style.width = Math.round(v * 100) + '%';
+      row.querySelector('.vol-pct').textContent = Math.round(v * 100) + '%';
+    });
+    overlay.hidden = false;
+    clearTimeout(volumeOverlayTimer);
+    volumeOverlayTimer = setTimeout(() => {
+      overlay.hidden = true;
+      volumeChannel = 'master';
+    }, 2600);
+  }
+  window.BF.showVolumeOverlay = showVolumeOverlay;
+  window.BF.volumeChannel = () => volumeChannel;
+  document.querySelectorAll('#volume-overlay .vol-row').forEach(row => {
+    row.addEventListener('mouseenter', () => showVolumeOverlay(row.dataset.kind));
+  });
+  window.addEventListener('wheel', e => {
+    const row = e.target && e.target.closest
+      ? e.target.closest('#volume-overlay .vol-row') : null;
+    if (!e.altKey && !row) return;
+    if (!e.deltaY) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const kind = row ? row.dataset.kind : 'master';
+    adjustVolume(kind, e.deltaY < 0 ? 0.05 : -0.05, { toast: false });
+  }, { passive: false, capture: true });
+  window.addEventListener('keydown', e => {
+    if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'TEXTAREA' || tag === 'SELECT' ||
+        (tag === 'INPUT' && e.target.type !== 'range')) return;
+    // A lane/pause/restart bind on an arrow key always wins.
+    const reserved = [...state.settings.keybinds4, ...state.settings.keybinds7,
+      state.settings.pauseKey, state.settings.restartKey];
+    if (reserved.includes(e.code)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === 'ArrowLeft') showVolumeOverlay('sfx');
+    else if (e.code === 'ArrowRight') showVolumeOverlay('music');
+    else adjustVolume(volumeChannel, e.code === 'ArrowUp' ? 0.05 : -0.05,
+      { toast: false });
+  }, true);
 
   /* ---------- export as packaged mapset (.biasbeatset) ---------- */
   async function exportPackage(map) {
@@ -1237,6 +1305,7 @@
     set('set-sfx-vol', s.sfxVolume);
     set('set-preview-vol', s.previewVolume);
     set('set-hitsound', s.hitsoundStyle);
+    updateHitsoundDesc();
     check('set-mute-blur', s.muteOnBlur);
     check('set-auto-update', s.autoCheckUpdates);
     set('mod-rate', String(s.rate));
@@ -2099,7 +2168,13 @@
     range('set-music-vol', 'musicVolume');
     range('set-sfx-vol', 'sfxVolume');
     range('set-preview-vol', 'previewVolume');
+    // Hit-sound picker options come from the core style list so
+    // new families appear without touching markup.
+    $('set-hitsound').innerHTML = window.BF.hitsound.HITSOUND_STYLES.map(id =>
+      '<option value="' + id + '">' + window.BF.hitsound.HITSOUND_LABELS[id] +
+      '</option>').join('');
     select('set-hitsound', 'hitsoundStyle');
+    $('set-hitsound').addEventListener('change', updateHitsoundDesc);
     $('btn-test-hitsound').onclick = async () => {
       window.BF.audio.ensureCtx();
       if (window.BF.audio.ctx.state === 'suspended') {

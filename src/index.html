@@ -323,16 +323,10 @@
         <label class="row"><span>Stage preview volume <b id="set-preview-vol-val"></b></span>
           <input type="range" id="set-preview-vol" min="0" max="1" step="0.05"></label>
         <label class="row"><span>Hit-sound style</span>
-          <select id="set-hitsound">
-            <option value="pro">Pro Click (new default)</option>
-            <option value="neon">Neon Snap</option>
-            <option value="classic">Classic ping</option>
-            <option value="soft">Soft bell</option>
-            <option value="click">Click</option>
-            <option value="off">Off</option>
-          </select></label>
+          <select id="set-hitsound"></select></label>
+        <p class="hint" id="set-hitsound-desc"></p>
         <div class="btn-row"><button id="btn-test-hitsound" class="btn small">▶ Test hit sound</button></div>
-        <p class="hint">Pro Click is a loud resonant click in the style of top osu! skins: instant attack, clear ring on every hit, brighter on Marvelous/Perfect, a soft tick on clean hold releases, and a little shimmer every 100 combo. Switch styles and hit Test to A/B them; ; ' adjusts hit-sound volume in game.</p>
+        <p class="hint">Pro Click is a loud resonant click in the style of top osu! skins: instant attack, clear ring on every hit, brighter on Marvelous/Perfect, a soft tick on clean hold releases, and a little shimmer every 100 combo. Switch styles and hit Test to A/B them. Volume anywhere, osu!-style: Alt+scroll adjusts master, hover the volume popup rows and scroll for music/hit-sound, Alt+←/→ picks a channel and Alt+↑/↓ adjusts it; [ ] and ; ' still work in game.</p>
         <label class="row check"><input type="checkbox" id="set-mute-blur"> Mute when window loses focus</label>
       </section>
 
@@ -400,27 +394,47 @@
             <option value="6">1/6</option><option value="8">1/8</option>
           </select>
         </label>
-        <label>Zoom <input type="range" id="ed-zoom" min="0.08" max="0.6" step="0.02" value="0.22"></label>
+        <label>Zoom <input type="range" id="ed-zoom" min="0" max="100" step="1" value="62" title="Timeline zoom (log scale)"></label>
+        <div class="tool-group" role="group" aria-label="Fit bars in view">
+          <button class="btn small" data-fit-bars="1" title="Zoom so 1 bar fills the view">1 bar</button>
+          <button class="btn small" data-fit-bars="2" title="Zoom so 2 bars fill the view">2 bars</button>
+          <button class="btn small" data-fit-bars="4" title="Zoom so 4 bars fill the view">4 bars</button>
+        </div>
         <button id="ed-undo" class="btn small" title="Ctrl+Z">↩ Undo</button>
         <button id="ed-redo" class="btn small" title="Ctrl+Y">↪ Redo</button>
         <span id="ed-autosave" class="hint"></span>
       </div>
       <canvas id="editor-canvas"></canvas>
+      <div class="editor-scrub">
+        <input type="range" id="ed-scrub" min="0" max="1000" step="1" value="0"
+          aria-label="Scrub through the whole song" title="Scrub through the whole song">
+      </div>
       <div class="editor-transport">
         <button id="ed-play" class="btn primary">▶ Preview</button>
         <button id="ed-stop" class="btn">⏹</button>
         <span id="ed-time" class="mono">0:00.0 / 0:00</span>
+        <label class="seek-label">Go to
+          <input id="ed-seek-time" type="text" size="7" placeholder="1:23.4"
+            title="Seek to a time: 83, 83.5 or 1:23.4, then Enter">
+        </label>
+        <button id="ed-seek-go" class="btn small">Seek</button>
         <label>Rate
           <select id="ed-rate"><option value="0.5">0.5x</option><option value="0.75">0.75x</option>
           <option value="1" selected>1x</option></select>
         </label>
         <label class="check"><input type="checkbox" id="ed-metronome"> Metronome</label>
-        <span class="hint">Scroll = seek · click = place · drag = hold · Shift+drag = select · drag gold ◆/waveform = shift grid · Space = preview · ? = shortcuts</span>
+        <span class="hint">Scroll = seek · scrub bar = whole song · click waveform = seek · click = place · drag = hold · Shift+drag = select · drag gold ◆ or Alt+drag = shift grid · Space = preview · ? = shortcuts</span>
       </div>
     </section>
 
     <aside class="editor-side">
       <h2 id="ed-heading">Map Editor</h2>
+      <div class="editor-sticky-actions">
+        <button id="ed-testplay" class="btn primary" title="Test play from the playhead — Esc/quit returns here">▶ Test play</button>
+        <button id="ed-testplay-selection" class="btn small" title="Test play from the start of the selection">▶ From selection</button>
+        <button id="ed-testplay-start" class="btn small" title="Test play from the beginning">⏮ From start</button>
+        <button id="ed-save" class="btn" title="Save stage (Ctrl+S)">💾 Save</button>
+      </div>
       <label>Title <input id="ed-title" type="text"></label>
       <label>Artist <input id="ed-artist" type="text"></label>
       <label>Mapper <input id="ed-creator" type="text"></label>
@@ -451,7 +465,8 @@
       </div>
       <div class="btn-row wrap">
         <button id="ed-set-firstbeat" class="btn small" title="Make the playhead position a beat (B)">📍 Set first beat here (B)</button>
-        <button id="ed-autodetect" class="btn small" title="Analyze the attached song and align the grid to its beats">✨ Auto-detect</button>
+        <button id="ed-autodetect" class="btn small" title="Analyze the attached song: detects BPM + first beat together">✨ Auto-detect BPM + beat</button>
+        <button id="ed-flip-halfbeat" class="btn small" title="Shift this section's grid by half a beat (fix an offbeat lock)">⇋ Flip half beat</button>
       </div>
       <div class="btn-row wrap">
         <button id="ed-tap" class="btn small" title="Play the song and tap on each beat (T)">👆 Tap along (T)</button>
@@ -519,8 +534,6 @@
 
       <h3>Map file</h3>
       <div class="btn-row wrap">
-        <button id="ed-testplay" class="btn primary">▶ Test play</button>
-        <button id="ed-save" class="btn">💾 Save</button>
         <button id="ed-duplicate" class="btn">Duplicate</button>
         <button id="ed-export" class="btn">Export…</button>
         <button id="ed-export-package" class="btn" title="Zip the chart with its song audio, osu!-style">Export package…</button>
@@ -546,7 +559,7 @@
           <input type="range" id="pause-sfx-vol" min="0" max="1" step="0.05"></label>
         <label class="row"><span>🔊 Master <b id="pause-master-val"></b></span>
           <input type="range" id="pause-master-vol" min="0" max="1" step="0.05"></label>
-        <p class="hint">Hotkeys in game: [ ] music · ; ' hit sound</p>
+        <p class="hint">Hotkeys: [ ] music · ; ' hit sound · Alt+scroll master · Alt+arrows pick/adjust channel</p>
       </div>
       <button id="pause-resume" class="btn primary big">Resume</button>
       <button id="pause-restart" class="btn big">Restart</button>
@@ -600,6 +613,15 @@
   </div>
 </div>
 <div id="toast" hidden></div>
+<div id="volume-overlay" hidden role="group" aria-label="Volume">
+  <div class="vol-row" data-kind="master"><span class="vol-label">🔊 Master</span>
+    <span class="vol-bar"><span class="vol-fill"></span></span><b class="vol-pct"></b></div>
+  <div class="vol-row" data-kind="music"><span class="vol-label">🎵 Music</span>
+    <span class="vol-bar"><span class="vol-fill"></span></span><b class="vol-pct"></b></div>
+  <div class="vol-row" data-kind="sfx"><span class="vol-label">🔔 Hit sound</span>
+    <span class="vol-bar"><span class="vol-fill"></span></span><b class="vol-pct"></b></div>
+  <p class="vol-hint">Alt+scroll = master · hover a row + scroll · Alt+←/→ pick channel · Alt+↑/↓ adjust</p>
+</div>
 <input type="file" id="file-audio" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" hidden>
 <input type="file" id="file-bg" accept="image/*" hidden>
 <input type="file" id="file-skin-image" accept="image/png,.png" hidden>

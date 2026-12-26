@@ -38,7 +38,7 @@
     Good: '#38b6ff', Bad: '#ff9f43', Miss: '#ff3860'
   };
 
-  /* The 7 built-in presets. laneColors7 is the canonical palette;
+  /* Built-in presets. laneColors7 is the canonical palette;
    * the 4K set defaults to its first four entries, matching the
    * pre-v1.4 renderer exactly so existing users see no change. */
   const PRESETS = {
@@ -55,7 +55,28 @@
     'sky-pop': { name: 'Sky Pop',
       laneColors7: ['#38b6ff', '#7df9ff', '#a5f3fc', '#60a5fa', '#38b6ff', '#67e8f9', '#93c5fd'] },
     'mono-ink': { name: 'Mono Ink',
-      laneColors7: ['#f5f0ff', '#cbd5e1', '#94a3b8', '#e2e8f0', '#f5f0ff', '#cbd5e1', '#a5b4fc'] }
+      laneColors7: ['#f5f0ff', '#cbd5e1', '#94a3b8', '#e2e8f0', '#f5f0ff', '#cbd5e1', '#a5b4fc'] },
+    // v1.6.1 mania-inspired presets (original colours/assets):
+    // what top osu!mania skins share is readability — high-
+    // contrast lane colours on a dark field, bar notes, clear
+    // receptors, restrained effects.
+    'mania-classic': { name: 'Mania Classic',
+      laneColors7: ['#ffffff', '#38b6ff', '#ffffff', '#ffd166', '#ffffff', '#38b6ff', '#ffffff'],
+      overrides: { noteShape: 'bar', receptorStyle: 'bar',
+        playfield: { color: '#000000', opacity: 0.55 },
+        laneTint: { alternate: true, color: '#ffffff', opacity: 0.03 },
+        hitEffect: 'ring' } },
+    'tournament-dark': { name: 'Tournament Dark',
+      laneColors7: ['#e2e8f0', '#64748b', '#e2e8f0', '#ff4fa3', '#e2e8f0', '#64748b', '#e2e8f0'],
+      overrides: { noteShape: 'bar', receptorStyle: 'outline',
+        playfield: { color: '#000000', opacity: 0.7 },
+        laneSeparators: { show: true, color: '#ffffff', opacity: 0.16 },
+        hitEffect: 'flash' } },
+    'pastel-pop': { name: 'Pastel Pop',
+      laneColors7: ['#ffb7d5', '#a5d8ff', '#fff3b0', '#b2f2bb', '#d0bfff', '#ffc9c9', '#99e9f2'],
+      overrides: { noteShape: 'circle', receptorStyle: 'ring',
+        playfield: { color: '#1a1233', opacity: 0.35 },
+        hitEffect: 'burst' } }
   };
   const PRESET_IDS = Object.keys(PRESETS);
 
@@ -94,7 +115,7 @@
   function presetSkin(presetId) {
     const id = PRESETS[presetId] ? presetId : 'seoul-neon';
     const colors7 = PRESETS[id].laneColors7.slice();
-    return {
+    const skin = {
       name: PRESETS[id].name,
       basePreset: id,
       laneColors4: colors7.slice(0, 4),
@@ -116,6 +137,12 @@
       hitEffectColor: '#ffd166',
       images: emptyImages()
     };
+    const overrides = PRESETS[id].overrides || {};
+    for (const key of Object.keys(overrides)) {
+      skin[key] = (overrides[key] && typeof overrides[key] === 'object')
+        ? Object.assign({}, skin[key], overrides[key]) : overrides[key];
+    }
+    return skin;
   }
 
   /* Validate one image entry: {dataUrl, name} with a PNG data URL

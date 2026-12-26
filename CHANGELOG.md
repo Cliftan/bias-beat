@@ -1,5 +1,46 @@
 # Changelog
 
+## v1.6.1 — 2026-12-26
+
+Editor friction fixes from the live XOXZ mapping demo, osu!-style
+volume, and a researched hit-sound picker:
+
+- **Auto-detect finds BPM + first beat together** — no typing the
+  BPM first. A low-frequency kick envelope now witnesses the
+  downbeat: if broadband detection locks half a beat off (the
+  XOXZ offbeat-808 bug, 333ms vs true 20ms) the guard flips it,
+  and when beat vs offbeat is genuinely ambiguous it warns and
+  offers the new **⇋ Flip half beat** button instead of silently
+  landing offbeat. Validated on 8 real songs at 44.1kHz: every
+  phase within 9ms, every BPM correct (What is Love? reads as
+  85 half-time, noted in the toast). Confidence + margin shown.
+- **Timeline scrub bar** under the editor canvas (whole song),
+  **Go to** seek box (`83`, `83.5`, `1:23.4`), and clicking /
+  dragging the waveform strip now seeks (Alt+drag still shifts
+  the grid, as does dragging the gold ◆).
+- **Test play from the playhead**, from the selection start, or
+  from the beginning — quitting returns to the editor at exactly
+  that spot. Notes before the start are skipped, not missed.
+- **Zoom presets** (1/2/4 bars in view) and a log-scale zoom
+  slider that no longer overshoots to minimum.
+- **Sticky Test play / Save bar** at the top of the editor
+  sidebar — no more scrolling to the bottom.
+- **Filename metadata**: `IVE_-_XOXZ__SPOTISAVER.mp3` now parses
+  to artist IVE, title XOXZ (downloader junk stripped).
+- **osu!-style volume**: Alt+scroll = master on every screen;
+  volume popup with Master/Music/Hit-sound rows (hover + scroll
+  per channel); Alt+←/→ selects effect/music channel, Alt+↑/↓
+  adjusts it in 5% steps. `[ ]` and `; '` unchanged.
+- **8 new hit-sound styles** researched from the osu!/mania skin
+  families players copy — Sharp Tick (WhiteCat/Phosphor),
+  Aesthetic Punch (Redon Aesthetic), Stream Pop, Hand Clap,
+  Deep Thock (taiko Don), Rimshot Stick (taiko Kat), Glass
+  Chime (HueShift Glow), Argon Polish (osu!lazer Argon) — all
+  original synthesis, judgement-brightness variants, hold tick,
+  descriptions in Settings → Audio. Pro Click stays default.
+- **3 mania-inspired skin presets**: Mania Classic, Tournament
+  Dark, Pastel Pop (original colours, readability-first).
+
 ## v1.4.10 — 2026-12-25
 
 - **New default hit sound: Pro Click**, modelled on the measured

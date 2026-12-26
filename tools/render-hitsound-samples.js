@@ -211,6 +211,34 @@ function main() {
     }
   });
 
+  // v1.6.1 picker options: each family alone (4 hits) + over the
+  // music bed (8th-note stream), numbered for Clifton to pick from.
+  const families = [
+    ['tick', 'sharp-tick'], ['punch', 'aesthetic-punch'],
+    ['pop', 'stream-pop'], ['clap', 'hand-clap'],
+    ['thock', 'deep-thock'], ['rim', 'rimshot-stick'],
+    ['glass', 'glass-chime'], ['argon', 'argon-polish']
+  ];
+  let n = 11;
+  for (const [style, slug] of families) {
+    make(String(n).padStart(2, '0') + '-' + slug + '.wav', 1.6, (buf, rng) => {
+      for (let i = 0; i < 4; i++) {
+        mixVoice(buf, 0.1 + i * 0.35, style,
+          { judgement: i === 2 ? 'Marvelous' : 'Perfect' }, 0, rng);
+      }
+    });
+    n++;
+    make(String(n).padStart(2, '0') + '-' + slug + '-over-music-bed.wav', 4.0, (buf, rng) => {
+      musicBed(buf, 4.0);
+      const beat = 60 / 124;
+      for (let i = 0; i < 16; i++) {
+        mixVoice(buf, 0.05 + i * beat / 2, style,
+          { judgement: i % 4 === 0 ? 'Marvelous' : 'Perfect', combo: i + 1 }, 0, rng);
+      }
+    });
+    n++;
+  }
+
   fs.writeFileSync(path.join(outDir, 'analysis.json'), JSON.stringify(results, null, 2));
   for (const r of results) console.log(r.file, 'peak', r.peak, '(' + r.peakDbfs + ' dBFS)',
     'rms', r.rmsDbfs, 'dBFS', r.clipped ? 'CLIPPED' : 'no clip');

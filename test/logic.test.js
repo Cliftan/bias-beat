@@ -362,3 +362,73 @@ test('detectBeatPhase: finds grid phase of a click track', () => {
   assert.equal(logic.detectBeatPhase(new Float32Array(sr), sr, bpm), null, 'too short');
   assert.equal(logic.detectBeatPhase(new Float32Array(sr * 10), sr, bpm), null, 'silence');
 });
+
+/* Synthetic song: pitch-drop kick on every beat, high-passed
+ * noise clap on every offbeat — the XOXZ/Magnetic trap where
+ * broadband-only detection locks half a beat off. Amplitudes match
+ * the measured real-song balance (clap wins broadband, kick wins
+ * the low band). */
+function offbeatTrapTrack(sr, bpm, phase, durSec) {
+  const beatMs = 60000 / bpm;
+  const samples = new Float32Array(sr * durSec);
+  let seed = 42;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648 * 2 - 1;
+  };
+  for (let t = phase; t < durSec * 1000; t += beatMs) {
+    let start = Math.round(t / 1000 * sr), ph = 0;
+    for (let i = 0; i < sr * 0.12 && start + i < samples.length; i++) {
+      const f = 55 + 85 * Math.exp(-i / (sr * 0.02));
+      ph += 2 * Math.PI * f / sr;
+      samples[start + i] += 0.95 * Math.sin(ph) * Math.exp(-i / (sr * 0.055));
+    }
+    start = Math.round((t + beatMs / 2) / 1000 * sr);
+    let prev = 0;
+    for (let i = 0; i < sr * 0.06 && start + i < samples.length; i++) {
+      const n = rnd(), hp = n - prev;
+      prev = n;
+      samples[start + i] += 0.38 * hp * Math.exp(-i / (sr * 0.014));
+    }
+  }
+  return samples;
+}
+
+test('detectBeatPhase: half-beat guard beats the offbeat-clap trap', () => {
+  const sr = 44100, bpm = 98, phase = 20;
+  const samples = offbeatTrapTrack(sr, bpm, phase, 60);
+  const r = logic.detectBeatPhase(samples, sr, bpm);
+  assert.ok(r, 'result');
+  const beatMs = 60000 / bpm;
+  const err = Math.abs(((r.offsetMs - phase + beatMs / 2) % beatMs + beatMs) % beatMs - beatMs / 2);
+  assert.ok(err <= 20, 'phase ' + r.offsetMs + ' vs ' + phase + ' (err ' + err + ')');
+});
+
+test('detectTempoAndPhase: finds BPM + offset with no BPM given', () => {
+  const sr = 44100;
+  for (const [bpm, phase] of [[98, 20], [131, 290], [100, 268]]) {
+    const samples = offbeatTrapTrack(sr, bpm, phase, 60);
+    const r = logic.detectTempoAndPhase(samples, sr, { referenceBpm: 120 });
+    assert.ok(r, 'result for ' + bpm);
+    assert.equal(r.bpm, bpm, 'bpm ' + r.bpm + ' vs ' + bpm);
+    const beatMs = 60000 / bpm;
+    const err = Math.abs(((r.offsetMs - phase + beatMs / 2) % beatMs + beatMs) % beatMs - beatMs / 2);
+    assert.ok(err <= 20, 'phase ' + r.offsetMs + ' vs ' + phase);
+    assert.ok(r.confidence > 1.5, 'confidence ' + r.confidence);
+    assert.ok(r.margin == null || r.margin > 1, 'margin ' + r.margin);
+  }
+  assert.equal(logic.detectTempoAndPhase(new Float32Array(sr * 10), sr), null, 'silence');
+});
+
+test('parseSeekTime: seconds and m:ss forms', () => {
+  assert.equal(logic.parseSeekTime('83'), 83000);
+  assert.equal(logic.parseSeekTime('83.5'), 83500);
+  assert.equal(logic.parseSeekTime('1:23'), 83000);
+  assert.equal(logic.parseSeekTime('1:23.4'), 83400);
+  assert.equal(logic.parseSeekTime('0:34.31'), 34310);
+  assert.equal(logic.parseSeekTime(' 2:00 '), 120000);
+  assert.equal(logic.parseSeekTime(''), null);
+  assert.equal(logic.parseSeekTime('abc'), null);
+  assert.equal(logic.parseSeekTime('1:75'), null);
+  assert.equal(logic.parseSeekTime('-5'), null);
+});

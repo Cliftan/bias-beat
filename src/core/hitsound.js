@@ -20,15 +20,44 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const HITSOUND_STYLES = ['pro', 'neon', 'classic', 'soft', 'click', 'off'];
+  const HITSOUND_STYLES = ['pro', 'tick', 'punch', 'pop', 'clap', 'thock',
+    'rim', 'glass', 'argon', 'neon', 'classic', 'soft', 'click', 'off'];
   const DEFAULT_HITSOUND_STYLE = 'pro';
   const HITSOUND_LABELS = {
-    pro: 'Pro Click (new default)',
+    pro: 'Pro Click (default)',
+    tick: 'Sharp Tick',
+    punch: 'Aesthetic Punch',
+    pop: 'Stream Pop',
+    clap: 'Hand Clap',
+    thock: 'Deep Thock',
+    rim: 'Rimshot Stick',
+    glass: 'Glass Chime',
+    argon: 'Argon Polish',
     neon: 'Neon Snap',
     classic: 'Classic ping',
     soft: 'Soft bell',
     click: 'Click',
     off: 'Off'
+  };
+  /* One-line character + researched skin family per style, shown
+   * in Settings so the picker reads like a menu. All sounds are
+   * original synthesis inspired by these families — no samples
+   * copied from any skin. */
+  const HITSOUND_DESCRIPTIONS = {
+    pro: 'Loud narrowband ~2.2kHz resonant click — BTMC FREEDOM DiVE family (hitsounds by Kazu), measured and re-synthesized. Current default.',
+    tick: 'Dry high tick, almost no ring; every tap countable in bursts — WhiteCat / Phosphor finger-control family.',
+    punch: 'Woody click + drum body, warmer than Pro — Redon Aesthetic HD family, reused across many skins.',
+    pop: 'Soft rounded pop, clear but quiet — stream-skin family (PlayerMan / Muffin), no buzz in dense choruses.',
+    clap: 'Layered hand-clap + shaker top, like pop production — osu! clap addition family, made for K-pop choruses.',
+    thock: 'Deep drum-centre thump, weighty and dark — taiko Don family.',
+    rim: 'Dry stick-on-rim crack, bright and percussive — taiko Kat / drum-set family.',
+    glass: 'Ethereal glass-bottle chime, inharmonic sparkle — HueShift Glow family.',
+    argon: 'Clean modern hit, strong transient + polished tail — osu!(lazer) Argon family.',
+    neon: 'Broadband snap + pitched thock + sparkle — Bias Beat original.',
+    classic: 'Plain 1320Hz ping — the original Bias Beat sound.',
+    soft: 'Gentle 880Hz bell.',
+    click: 'Short 2200Hz square click.',
+    off: 'No hit sound.'
   };
 
   /* Layer fields:
@@ -140,6 +169,126 @@
     return { gain: 0.80, layers };
   }
 
+  /* v1.6.1 picker options, from researching which osu!/mania skin
+   * hitsounds players actually copy (osucatalog descriptors, skin
+   * forum threads, Argon release notes). Each family is an
+   * original synthesis of the described character — frequencies
+   * and decays are recipes, not measurements of skin samples
+   * (only Pro Click above is measurement-based). Judgement scales
+   * brightness only; the timing transient always sits at t=0;
+   * hold-release and Bad/Miss reuse the Neon voices so feedback
+   * language stays consistent across styles. */
+  const FAMILY_VOICES = {
+    // WhiteCat "short sharp click" / Phosphor crisp airy tick.
+    tick: { gain: 0.9, layers: bright => [
+      layer('noise', 0.34 * bright, 0.0003, 0.022,
+        { filter: { type: 'bandpass', freq: 5600, q: 0.8 } }),
+      layer('osc', 0.20 * bright, 0.0003, 0.035,
+        { wave: 'triangle', freq: 3400, freqEnd: 3000 }),
+      layer('osc', 0.08 * bright, 0.0003, 0.02,
+        { wave: 'sine', freq: 6200, freqEnd: 5800 })
+    ] },
+    // Redon Aesthetic: clicky drum-knock with punch.
+    punch: { gain: 0.78, layers: bright => [
+      layer('noise', 0.26 * bright, 0.0004, 0.02,
+        { filter: { type: 'bandpass', freq: 2500, q: 0.9 } }),
+      layer('osc', 0.34, 0.0006, 0.085,
+        { wave: 'triangle', freq: 950, freqEnd: 620 }),
+      layer('osc', 0.18, 0.0008, 0.055,
+        { wave: 'sine', freq: 320, freqEnd: 190 }),
+      layer('osc', 0.09 * bright, 0.0005, 0.035,
+        { wave: 'sine', freq: 1900, freqEnd: 1700 })
+    ] },
+    // Stream skins: soft short pop at reduced gain, no buzz.
+    pop: { gain: 0.68, layers: bright => [
+      layer('osc', 0.42, 0.0008, 0.055,
+        { wave: 'sine', freq: 880, freqEnd: 460 }),
+      layer('noise', 0.12 * bright, 0.0006, 0.018,
+        { filter: { type: 'lowpass', freq: 1600, q: 0.7 } }),
+      layer('osc', 0.05 * bright, 0.0006, 0.025,
+        { wave: 'sine', freq: 2600, freqEnd: 2400 })
+    ] },
+    // osu! clap addition: three bursts + body + shaker top.
+    clap: { gain: 0.95, layers: bright => [
+      layer('noise', 0.30 * bright, 0.0004, 0.03,
+        { filter: { type: 'bandpass', freq: 1800, q: 1.0 } }),
+      layer('noise', 0.24 * bright, 0.0004, 0.03,
+        { filter: { type: 'bandpass', freq: 1700, q: 1.0 }, delaySec: 0.011 }),
+      layer('noise', 0.28 * bright, 0.0004, 0.09,
+        { filter: { type: 'bandpass', freq: 1800, q: 0.9 }, delaySec: 0.023 }),
+      layer('noise', 0.10 * bright, 0.0005, 0.055,
+        { filter: { type: 'highpass', freq: 6500, q: 0.7 } }),
+      layer('osc', 0.08, 0.001, 0.05,
+        { wave: 'sine', freq: 420, freqEnd: 300 })
+    ] },
+    // Taiko Don: deep drum-centre thump + quiet timing tick.
+    thock: { gain: 0.82, layers: bright => [
+      layer('noise', 0.10 * bright, 0.0004, 0.012,
+        { filter: { type: 'bandpass', freq: 2400, q: 1.0 } }),
+      layer('osc', 0.52, 0.001, 0.16,
+        { wave: 'sine', freq: 210, freqEnd: 92 }),
+      layer('osc', 0.20, 0.0008, 0.07,
+        { wave: 'triangle', freq: 520, freqEnd: 340 }),
+      layer('noise', 0.14, 0.0006, 0.025,
+        { filter: { type: 'lowpass', freq: 900, q: 0.7 } })
+    ] },
+    // Taiko Kat / rim: dry stick crack, no low end.
+    rim: { gain: 0.74, layers: bright => [
+      layer('noise', 0.30 * bright, 0.0003, 0.022,
+        { filter: { type: 'highpass', freq: 3500, q: 0.7 } }),
+      layer('osc', 0.24 * bright, 0.0004, 0.045,
+        { wave: 'sine', freq: 1750, freqEnd: 1650 }),
+      layer('osc', 0.14 * bright, 0.0004, 0.035,
+        { wave: 'sine', freq: 3150, freqEnd: 3000 }),
+      layer('osc', 0.16, 0.0005, 0.055,
+        { wave: 'triangle', freq: 760, freqEnd: 560 })
+    ] },
+    // HueShift Glow: glass-bottle inharmonic chime.
+    glass: { gain: 0.62, layers: bright => [
+      layer('noise', 0.12 * bright, 0.0004, 0.015,
+        { filter: { type: 'bandpass', freq: 5200, q: 0.9 } }),
+      layer('osc', 0.26 * bright, 0.0006, 0.17,
+        { wave: 'sine', freq: 2637, freqEnd: 2637 }),
+      layer('osc', 0.15 * bright, 0.0006, 0.13,
+        { wave: 'sine', freq: 3951, freqEnd: 3951 }),
+      layer('osc', 0.08 * bright, 0.0006, 0.09,
+        { wave: 'sine', freq: 5274, freqEnd: 5274 }),
+      layer('osc', 0.07, 0.001, 0.12,
+        { wave: 'sine', freq: 1318, freqEnd: 1318 })
+    ] },
+    // Argon: modern transient + body + quiet polished tail.
+    argon: { gain: 0.76, layers: bright => [
+      layer('noise', 0.28 * bright, 0.0004, 0.018,
+        { filter: { type: 'bandpass', freq: 3000, q: 0.8 } }),
+      layer('osc', 0.30, 0.0006, 0.065,
+        { wave: 'triangle', freq: 1180, freqEnd: 820 }),
+      layer('osc', 0.16, 0.0008, 0.055,
+        { wave: 'sine', freq: 360, freqEnd: 240 }),
+      layer('osc', 0.07 * bright, 0.0006, 0.04,
+        { wave: 'sine', freq: 2360, freqEnd: 2100 }),
+      layer('noise', 0.05, 0.002, 0.14,
+        { filter: { type: 'bandpass', freq: 1800, q: 0.7 }, delaySec: 0.02 })
+    ] }
+  };
+  function familyVoice(style, opts) {
+    const judgement = opts.judgement || 'Perfect';
+    if ((opts.kind || 'hit') === 'hold-release') return neonVoice(opts);
+    if (judgement === 'Bad' || judgement === 'Miss') return neonVoice(opts);
+    const bright = judgement === 'Marvelous' ? 1.12
+      : judgement === 'Perfect' ? 1.0
+      : judgement === 'Great' ? 0.9 : 0.78;
+    const spec = FAMILY_VOICES[style];
+    const layers = spec.layers(bright);
+    const combo = Number(opts.combo) || 0;
+    if (combo > 0 && combo % 100 === 0) {
+      layers.push(
+        layer('osc', 0.08, 0.002, 0.24, { wave: 'sine', freq: 1568, freqEnd: 1568 }),
+        layer('osc', 0.055, 0.002, 0.24, { wave: 'sine', freq: 2093, freqEnd: 2093 })
+      );
+    }
+    return { gain: spec.gain, layers };
+  }
+
   /* Pre-v1.4.9 voices, preserved exactly so A/B in Settings is a
    * fair comparison and nobody loses the sound they liked. */
   function legacyVoice(style, opts) {
@@ -164,7 +313,10 @@
     opts = opts || {};
     const s = HITSOUND_STYLES.includes(style) ? style : DEFAULT_HITSOUND_STYLE;
     if (s === 'off') return { gain: 0, layers: [] };
-    return s === 'pro' ? proVoice(opts) : s === 'neon' ? neonVoice(opts) : legacyVoice(s, opts);
+    if (s === 'pro') return proVoice(opts);
+    if (s === 'neon') return neonVoice(opts);
+    if (FAMILY_VOICES[s]) return familyVoice(s, opts);
+    return legacyVoice(s, opts);
   }
 
   /* Chords: each extra simultaneous voice is scaled down so a
@@ -200,7 +352,7 @@
   }
 
   return {
-    HITSOUND_STYLES, DEFAULT_HITSOUND_STYLE, HITSOUND_LABELS,
+    HITSOUND_STYLES, DEFAULT_HITSOUND_STYLE, HITSOUND_LABELS, HITSOUND_DESCRIPTIONS,
     hitsoundVoice, chordGain, envelopeAt, peakBound, voiceDurationSec
   };
 });

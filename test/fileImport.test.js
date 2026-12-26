@@ -110,3 +110,21 @@ test('.biasbeat export round-trips and legacy .biasbeat.json still imports', () 
   assert.equal(parsers.parseAnyMapFile('round-trip.biasbeat.json', text).title, 'Round Trip');
   assert.equal(parsers.parseAnyMapFile('round-trip.json', text).notes.length, 2);
 });
+
+test('parseFileNameMeta: strips downloader junk, parses Artist - Title', () => {
+  assert.deepEqual(fileImport.parseFileNameMeta('IVE_-_XOXZ__SPOTISAVER.mp3'),
+    { artist: 'IVE', title: 'XOXZ' });
+  assert.deepEqual(fileImport.parseFileNameMeta('NewJeans_-_Hype_Boy__SPOTISAVER.mp3'),
+    { artist: 'NewJeans', title: 'Hype Boy' });
+  assert.deepEqual(fileImport.parseFileNameMeta('ILLIT - Magnetic (Official Audio).mp3'),
+    { artist: 'ILLIT', title: 'Magnetic' });
+  assert.deepEqual(fileImport.parseFileNameMeta('KiiiKiii - 404 (New Era).mp3'),
+    { artist: 'KiiiKiii', title: '404 (New Era)' });
+  assert.deepEqual(fileImport.parseFileNameMeta('Smoke Artist - Solo Song.wav'),
+    { artist: 'Smoke Artist', title: 'Solo Song' });
+  assert.deepEqual(fileImport.parseFileNameMeta('TWICE – What is Love.mp3'),
+    { artist: 'TWICE', title: 'What is Love' });
+  assert.equal(fileImport.guessTitleFromFileName('IVE_-_XOXZ__SPOTISAVER.mp3'), 'XOXZ');
+  assert.equal(fileImport.guessArtistFromFileName('IVE_-_XOXZ__SPOTISAVER.mp3'), 'IVE');
+  assert.equal(fileImport.guessArtistFromFileName('just-a-song.mp3'), 'Unknown Artist');
+});

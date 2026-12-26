@@ -3,7 +3,7 @@
 A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
 focused on K-pop: learn with 3 guided tutorial stages, then import
 and play your own beatmaps or map real songs yourself with the
-built-in beatmap editor. Current release: **v1.6.0**.
+built-in beatmap editor. Current release: **v1.6.1**.
 
 **[⬇ Download](https://github.com/Cliftan/bias-beat/releases/latest)** ·
 **[🎵 Beatmap Library](https://bias-beat-library.onrender.com)** ·
@@ -110,8 +110,12 @@ chart and song onto the window together and they pair automatically).
 - **Song select**: difficulties group into beatmap sets; big detail
   panel (background art, difficulty rows, best scores), highlight
   previews that start at the chorus, ↑ ↓ / ← → / Enter navigation.
-- **Volume in game**: `[` `]` music · `;` `'` hit sound, or the
-  sliders in the pause menu — applied live and saved.
+- **Volume, osu!-style**: `Alt`+scroll adjusts master anywhere
+  (menus, editor, gameplay); the volume popup's Master/Music/
+  Hit-sound rows adjust on hover+scroll; `Alt`+`←`/`→` picks the
+  effect/music channel and `Alt`+`↑`/`↓` adjusts it. `[` `]` music
+  and `;` `'` hit sound still work in game, as do the pause-menu
+  sliders — applied live and saved.
 - Mods: rate 0.80x–1.25x, Mirror, Random, No-fail.
 - **Count-in**: metronome clicks on the beat grid before the song
   starts (default 4; Off/2/4/8 + volume in Settings → Gameplay),
@@ -123,7 +127,8 @@ chart and song onto the window together and they pair automatically).
   separators, judgement line, judgement/combo colors, hit effects
   (burst/ring/flash/off), and custom PNG images for tap notes, hold
   head/body/tail and receptors (all lanes or per lane). Start from
-  the 7 preset skins, save named skins, and export/import
+  the 10 preset skins (incl. mania-inspired Mania Classic /
+  Tournament Dark / Pastel Pop), save named skins, and export/import
   `.biasbeat-skin.json` files (images embedded) to share.
 - **Tabbed Settings** (Gameplay / Graphics & Effects / Skin / Audio /
   Controls / General) with a live preview: scroll speed, audio offset
@@ -133,10 +138,14 @@ chart and song onto the window together and they pair automatically).
   UI scale, FPS cap (Display vsync / 120 / 240 / 360 / Unlimited —
   above-refresh caps need a restart to apply), FPS counter,
   fullscreen (also F11), reduce motion,
-  master/music/hit-sound/preview volumes, hit-sound styles (Neon Snap
-  default — instant layered snap built for timing feedback, brighter
-  on Marvelous/Perfect, hold-release tick, 100-combo shimmer; Classic
-  ping / Soft bell / Click / Off kept for A/B), mute on
+  master/music/hit-sound/preview volumes, 14 hit-sound styles
+  (Pro Click default — BTMC FREEDOM DiVE-style resonant click;
+  plus Sharp Tick, Aesthetic Punch, Stream Pop, Hand Clap, Deep
+  Thock, Rimshot Stick, Glass Chime, Argon Polish, Neon Snap,
+  Classic ping, Soft bell, Click, Off — each researched from the
+  osu!/mania skin families players copy, all original synthesis,
+  brighter on Marvelous/Perfect with hold-release tick and
+  100-combo shimmer), mute on
   focus loss, remappable lane + pause/restart keys, settings
   export/import. Settings persist between sessions and across updates
   (saved on change and flushed on close, with a last-known-good

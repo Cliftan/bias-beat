@@ -682,7 +682,7 @@ function runSmoke(window) {
         // every voice type fires without error, test button works.
         const hsSel = document.querySelector('#set-hitsound');
         out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'pro' &&
-          !!hsSel && hsSel.value === 'pro' && hsSel.options.length === 6 &&
+          !!hsSel && hsSel.value === 'pro' && hsSel.options.length === 14 &&
           hsSel.options[0].value === 'pro';
         try {
           window.BF.audio.ensureCtx();
@@ -1071,6 +1071,71 @@ function runSmoke(window) {
         ed._test.toggleLoop();
         out.loopOff = ed._test.loop().enabled === false;
         out.shortcutsButton = !!document.querySelector('#ed-shortcuts');
+
+        // --- v1.6.1 editor friction fixes ---
+        // Scrub bar seeks across the whole song (120s map).
+        const scrub = document.querySelector('#ed-scrub');
+        scrub.value = '500';
+        scrub.dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(80);
+        out.scrubSeek = Math.abs(ed._test.playheadMs() - 60000) < 1500;
+        // Seek-to-time box: 0:34.3 -> 34300ms.
+        document.querySelector('#ed-seek-time').value = '0:34.3';
+        document.querySelector('#ed-seek-go').click();
+        await sleep(80);
+        out.seekTimeInput = Math.abs(ed._test.playheadMs() - 34300) < 100;
+        // Zoom presets: 1 bar is more zoomed than 4 bars.
+        ed._test.fitBars(4);
+        const zoom4 = ed._test.zoom();
+        ed._test.fitBars(1);
+        out.zoomPresets = ed._test.zoom() > zoom4 * 2;
+        // Sticky actions visible without scrolling the sidebar.
+        out.stickyActions = !!document.querySelector('.editor-sticky-actions #ed-testplay') &&
+          !!document.querySelector('.editor-sticky-actions #ed-save') &&
+          !!document.querySelector('#ed-testplay-selection');
+        // Flip half beat shifts the section grid by half a beat.
+        // Playhead is in section 2 (150 BPM point at 30s): flip
+        // shifts that section's anchor by half its beat (200ms).
+        const flipIdx = ed._test.points().length - 1;
+        const beforeFlip = ed._test.points()[flipIdx].timeMs;
+        document.querySelector('#ed-flip-halfbeat').click();
+        await sleep(80);
+        out.flipHalfBeat = ed._test.points()[flipIdx].timeMs - beforeFlip ===
+          Math.round(30000 / ed._test.points()[flipIdx].bpm);
+        edState.undo();
+        // Filename metadata: SPOTISAVER junk stripped.
+        const meta = window.BF.fileImport.parseFileNameMeta('IVE_-_XOXZ__SPOTISAVER.mp3');
+        out.filenameMeta = meta.artist === 'IVE' && meta.title === 'XOXZ';
+        // Test play from playhead (34.3s): game starts there, notes
+        // before are skipped, quit returns to the same editor spot.
+        ed._test.setViewTime(34300);
+        await ed._test.testPlayFrom(34300);
+        await sleep(700);
+        out.testPlayFromPlayhead = window.BF.game.isRunning() &&
+          window.BF.game.startAtMs() === 34300 &&
+          window.BF.game.positionMs() > 30000;
+        window.BF.game.quit();
+        await sleep(250);
+        out.testPlayReturnsToSpot =
+          document.querySelector('#screen-editor').classList.contains('active') &&
+          Math.abs(ed._test.playheadMs() - 34300) < 100;
+        // osu!-style volume: Alt+scroll = master, Alt+arrows pick +
+        // adjust channel, overlay shows. Editor Alt+drag grid is a
+        // drag, not a scroll, so no conflict.
+        window.BF.state.settings.masterVolume = 0.5;
+        window.BF.state.settings.sfxVolume = 0.5;
+        window.dispatchEvent(new WheelEvent('wheel',
+          { deltaY: -120, altKey: true, bubbles: true, cancelable: true }));
+        await sleep(60);
+        out.altScrollMaster = window.BF.state.settings.masterVolume === 0.55 &&
+          !document.querySelector('#volume-overlay').hidden;
+        window.dispatchEvent(new KeyboardEvent('keydown',
+          { code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown',
+          { code: 'ArrowUp', altKey: true, bubbles: true, cancelable: true }));
+        await sleep(60);
+        out.altArrowChannel = window.BF.volumeChannel() === 'sfx' &&
+          window.BF.state.settings.sfxVolume === 0.55;
         return out;
       })()`);
       console.log('SMOKE CHECKS ' + JSON.stringify(checks));
@@ -1139,7 +1204,7 @@ function runSmoke(window) {
         checks.previewCacheHit && checks.previewRevisitNoDecode &&
         checks.previewRapidNavNoDecode && checks.leadInCoversFirstNote && checks.volumeHotkeys &&
         checks.pauseSlidersShown && checks.pauseSlidersPersist &&
-        checks.skinPanelActive && checks.skinPresetButtons === 7 &&
+        checks.skinPanelActive && checks.skinPresetButtons === 10 &&
         checks.skinLaneColorInputs === 4 && checks.skinEdited && checks.skin7kPickers &&
         checks.skinImageImported && checks.skinSaved && checks.skinPersisted &&
         checks.skinReset && checks.skinExportImport && checks.countInSchedule &&
@@ -1150,7 +1215,11 @@ function runSmoke(window) {
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
         checks.timingPointAdded && checks.timingSnapShifts &&
         checks.patternDuplicated && checks.patternMirrored && checks.patternUndo &&
-        checks.loopOn && checks.loopOff && checks.shortcutsButton;
+        checks.loopOn && checks.loopOff && checks.shortcutsButton &&
+        checks.scrubSeek && checks.seekTimeInput && checks.zoomPresets &&
+        checks.stickyActions && checks.flipHalfBeat && checks.filenameMeta &&
+        checks.testPlayFromPlayhead && checks.testPlayReturnsToSpot &&
+        checks.altScrollMaster && checks.altArrowChannel;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {

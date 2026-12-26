@@ -132,28 +132,54 @@
     return { pairs, audioOnly: audios.filter(a => !usedAudio.has(a)), unsupported };
   }
 
-  function guessTitleFromFileName(name) {
+  /* Downloader junk that rides along in song file names
+   * ("IVE_-_XOXZ__SPOTISAVER.mp3" -> artist IVE, title XOXZ).
+   * Stripped as whole tokens / bracketed tags, never from inside a
+   * real word. */
+  const FILE_NAME_JUNK = [
+    /\bspotisaver\b/gi, /\bspotifydownloader\b/gi, /\by2mate\b/gi,
+    /\bofficial\s+(audio|video|mv|music\s+video|lyric\s+video)\b/gi,
+    /\blyrics?\b/gi, /\baudio\b/gi, /\bhd\b/gi, /\b4k\b/gi,
+    /\b320\s?kbps\b/gi, /\bmp3\b/gi
+  ];
+  function cleanFileNamePart(s) {
+    let out = String(s || '')
+      .replace(/\[[^\]]*\]/g, ' ')
+      // Drop parentheticals only when they're downloader junk or a
+      // feature credit — "(New Era)" is part of the title.
+      .replace(/\(([^)]*)\)/g, (m, inner) =>
+        /official|lyric|audio|video|feat|spotisaver|mv\b/i.test(inner) ? ' ' : m)
+      .replace(/[_]+/g, ' ');
+    for (const re of FILE_NAME_JUNK) out = out.replace(re, ' ');
+    return out.replace(/\s+/g, ' ').replace(/^[\s\-–—]+|[\s\-–—]+$/g, '').trim();
+  }
+  /* "Artist - Title" (hyphen / en / em dash, underscores as spaces)
+   * -> {artist, title}; no separator -> title only. */
+  function parseFileNameMeta(name) {
     const stem = baseName(name).replace(/\.[^.]+$/, '');
-    // "Artist - Title" -> "Title"; otherwise the cleaned stem.
-    const parts = stem.split(/\s+-\s+/);
-    const title = (parts.length > 1 ? parts.slice(1).join(' - ') : stem)
-      .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
-    return title || 'My Comeback Stage';
+    const parts = stem.split(/\s+[-–—]\s+|_[-–—]_/);
+    if (parts.length > 1) {
+      const artist = cleanFileNamePart(parts[0]);
+      const title = cleanFileNamePart(parts.slice(1).join(' - '));
+      if (artist && title) return { artist, title };
+      if (title) return { artist: 'Unknown Artist', title };
+    }
+    return {
+      artist: 'Unknown Artist',
+      title: cleanFileNamePart(stem) || 'My Comeback Stage'
+    };
+  }
+  function guessTitleFromFileName(name) {
+    return parseFileNameMeta(name).title;
   }
   function guessArtistFromFileName(name) {
-    const stem = baseName(name).replace(/\.[^.]+$/, '');
-    const parts = stem.split(/\s+-\s+/);
-    if (parts.length > 1) {
-      const artist = parts[0].replace(/[_]+/g, ' ').trim();
-      if (artist) return artist;
-    }
-    return 'Unknown Artist';
+    return parseFileNameMeta(name).artist;
   }
 
   return {
     MAP_EXTS, AUDIO_EXTS, PACKAGE_EXTS, MAX_MAP_BYTES, MAX_AUDIO_BYTES, MAX_PACKAGE_BYTES,
     baseName, fileKind, isSupportedName, extractFilePathsFromArgv,
     sizeError, pairFiles, matchScore,
-    guessTitleFromFileName, guessArtistFromFileName
+    guessTitleFromFileName, guessArtistFromFileName, parseFileNameMeta
   };
 });

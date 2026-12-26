@@ -121,9 +121,17 @@
     G.settings = map.tutorial ? Object.assign({}, settings, { noFail: true }) : settings;
     G.returnTo = opts.returnTo || 'stage';
     G.testPlay = !!opts.testPlay;
+    // Editor test play can start mid-song (playhead / selection).
+    // Notes before the start point are skipped, not missed.
+    G.startAtMs = Math.max(0, Math.round(Number(opts.startAtMs) || 0));
+    if (map.durationMs && G.startAtMs > Math.max(0, map.durationMs - 1000)) {
+      G.startAtMs = 0;
+    }
     const mods = { mirror: settings.mirror, random: settings.random, randomSeed: Date.now() % 100000 };
     G.notes = logic.applyMods(map.notes, map.keys, mods).map(n => Object.assign({}, n, {
-      judged: false, holdState: null, holdTicks: 0
+      judged: n.time < G.startAtMs,
+      holdState: n.time < G.startAtMs && n.endTime != null ? 'skipped' : null,
+      holdTicks: 0
     }));
     resetCounts();
     G.combo = 0; G.maxCombo = 0; G.score = 0; G.health = 100;
@@ -164,23 +172,28 @@
     G.bgFadeStart = bgImage ? performance.now() : 0;
     const durationMs = G.audioBuffer ? G.audioBuffer.duration * 1000 : map.durationMs;
     G.durationMs = durationMs;
+    if (G.startAtMs > Math.max(0, durationMs - 1000)) G.startAtMs = 0;
     // Lead-in guarantees the first note is visible/readable at stage
-    // start, even when the countdown setting is Skip.
-    const firstNoteMs = G.notes.length ? G.notes[0].time : Infinity;
+    // start, even when the countdown setting is Skip. For a mid-song
+    // test-play start, the "first note" is the first unskipped one
+    // and the lead-in is measured back from the start point.
+    const firstPlayable = G.notes.find(n => !n.judged);
+    const firstNoteMs = firstPlayable ? firstPlayable.time : Infinity;
     // Metronome count-in on the chart's beat grid (v1.4): clicks
     // before song time 0, last click one beat before the first
     // downbeat, so they line up with the tempo. Lead-in extends to
     // fit them; first notes stay visible approaching throughout.
-    G.countInClicks = logic.countInSchedule({
+    // Mid-song starts skip the count-in (the music itself is the cue).
+    G.countInClicks = G.startAtMs > 0 ? [] : logic.countInSchedule({
       bpm: map.bpm, offsetMs: map.offsetMs, beats: settings.countInBeats
     });
-    G.leadInMs = logic.leadInMs({ countdownMs: settings.countdownMs,
-      firstNoteMs, scrollSpeed: settings.scrollSpeed,
+    G.leadInMs = logic.leadInMs({ countdownMs: G.startAtMs > 0 ? 0 : settings.countdownMs,
+      firstNoteMs: firstNoteMs - G.startAtMs, scrollSpeed: settings.scrollSpeed,
       countInFirstClickMs: G.countInClicks.length ? G.countInClicks[0].songMs : null });
     skinRender.preloadSkinImages(activeSkin());
     const playOpts = {
       rate: settings.rate, bpm: map.bpm, offsetMs: map.offsetMs,
-      startFromMs: -G.leadInMs, durationMs,
+      startFromMs: G.startAtMs - G.leadInMs, durationMs,
       countInClicks: G.countInClicks, countInVolume: settings.countInVolume,
       onEnded: () => { if (G.running && !G.finished) finish(); }
     };
@@ -211,8 +224,9 @@
   }
   function restart() {
     const map = G.map, returnTo = G.returnTo, testPlay = G.testPlay;
+    const startAtMs = G.startAtMs || 0;
     G.running = false; loop.stop(); stopAudio();
-    start(map, { returnTo, testPlay });
+    start(map, { returnTo, testPlay, startAtMs });
   }
   async function pause() {
     if (!G.running || G.paused || G.finished) return;
@@ -595,7 +609,7 @@
       if (tailDt < -260) continue;
       if (n.endTime == null && headDt < -170) continue; // don't draw taps far below receptors
       if (n.judged && n.endTime == null) continue;
-      if (n.holdState === 'complete' || n.holdState === 'missed') continue;
+      if (n.holdState === 'complete' || n.holdState === 'missed' || n.holdState === 'skipped') continue;
       const x = fieldX + n.lane * laneW + 5;
       const w = laneW - 10;
       const headY = receptorY - (headDt / approachMs) * receptorY;
@@ -811,6 +825,7 @@
     isRunning: () => G.running,
     isPaused: () => G.paused,
     leadInMs: () => G.leadInMs || 0,
+    startAtMs: () => G.startAtMs || 0,
     countIn: () => G.countInClicks.map(c => Object.assign({}, c)),
     positionMs: () => effectivePos(0),
     frameStats: () => Object.assign(loop.stats(),

@@ -5,7 +5,12 @@ const logic = require('../src/core/logic.js');
 
 test('hitsound: Pro Click is the default style', () => {
   assert.equal(hs.DEFAULT_HITSOUND_STYLE, 'pro');
-  assert.deepEqual(hs.HITSOUND_STYLES, ['pro', 'neon', 'classic', 'soft', 'click', 'off']);
+  assert.deepEqual(hs.HITSOUND_STYLES, ['pro', 'tick', 'punch', 'pop', 'clap',
+    'thock', 'rim', 'glass', 'argon', 'neon', 'classic', 'soft', 'click', 'off']);
+  for (const id of hs.HITSOUND_STYLES) {
+    assert.ok(hs.HITSOUND_LABELS[id], 'label for ' + id);
+    assert.ok(hs.HITSOUND_DESCRIPTIONS[id], 'description for ' + id);
+  }
   assert.equal(logic.DEFAULT_SETTINGS.hitsoundStyle, 'pro');
   assert.equal(logic.mergeSettings(null).hitsoundStyle, 'pro');
 });
@@ -133,4 +138,31 @@ test('hitsound: envelope attacks fast and decays to silence', () => {
   assert.ok(hs.envelopeAt(edge, 0.001) >= edge.peak * 0.8);
   assert.ok(hs.envelopeAt(edge, 0.02) <= 0.001);
   assert.ok(hs.envelopeAt(edge, 0.01) < hs.envelopeAt(edge, 0.002));
+});
+
+
+test('hitsound: v1.6.1 family options are present, safe and distinct', () => {
+  const families = ['tick', 'punch', 'pop', 'clap', 'thock', 'rim', 'glass', 'argon'];
+  for (const style of families) {
+    const voice = hs.hitsoundVoice(style, { judgement: 'Perfect' });
+    assert.ok(voice.layers.length >= 3, style + ' layered');
+    // Timing transient at t=0 with fast attack (osu! <=5ms guidance).
+    assert.ok(voice.layers.some(l => (l.delaySec || 0) === 0 && l.attackSec <= 0.001),
+      style + ' timing edge');
+    assert.ok(hs.peakBound(voice) <= 1.0, style + ' headroom ' + hs.peakBound(voice));
+    assert.ok(hs.voiceDurationSec(voice) <= 0.18, style + ' stream-safe decay');
+    // Hold release + Bad speak the shared feedback language.
+    assert.ok(hs.hitsoundVoice(style, { kind: 'hold-release' }).layers.length > 0,
+      style + ' hold tick');
+    assert.ok(hs.hitsoundVoice(style, { judgement: 'Bad' }).layers.length > 0,
+      style + ' bad thud');
+    // Deliberate choice survives settings merge; default stays pro.
+    assert.equal(logic.mergeSettings({ hitsoundStyle: style }).hitsoundStyle, style);
+  }
+  // Character anchors: tick is shortest/highest, thock is lowest.
+  assert.ok(hs.voiceDurationSec(hs.hitsoundVoice('tick', {})) <
+    hs.voiceDurationSec(hs.hitsoundVoice('glass', {})));
+  const thockFund = Math.min(...hs.hitsoundVoice('thock', {}).layers
+    .filter(l => l.kind === 'osc').map(l => l.freq));
+  assert.ok(thockFund <= 250, 'thock fundamental low');
 });

@@ -346,31 +346,84 @@
       (idx === 0 ? 'First beat set at playhead ' : 'Section ' + (idx + 1) + ' beat set at ') +
       logic.formatTime(at));
   }
-  function autoDetectOffset() {
+  /* ✨ Auto-detect: on a one-tempo map this finds BPM + first beat
+   * together (no typing the BPM first); on later tempo sections it
+   * re-aligns that section's phase at its own BPM. The half-beat
+   * guard in logic.js flips an offbeat lock when the kick clearly
+   * disagrees, and flags ambiguity so we warn + offer ⇋ Flip
+   * instead of silently landing on the offbeats (XOXZ demo bug). */
+  async function autoDetectOffset() {
     readForm();
     const mono = monoSamples();
     if (!mono) {
       window.BF.toast('Attach the song file first — auto-detect listens to the audio.');
-      return;
+      return null;
     }
     const pts = points();
     const idx = sectionIndexAt(E.viewTimeMs);
     const segStart = idx === 0 ? 0 : pts[idx].timeMs;
     const segEnd = Math.min(
-      idx + 1 < pts.length ? pts[idx + 1].timeMs : E.map.durationMs || segStart + 60000,
-      segStart + 60000);
+      idx + 1 < pts.length ? pts[idx + 1].timeMs : E.map.durationMs || segStart + 180000,
+      segStart + 180000);
     const sr = E.audioBuffer.sampleRate;
     const slice = mono.subarray(
       Math.floor(segStart / 1000 * sr), Math.floor(segEnd / 1000 * sr));
+    window.BF.toast('✨ Analyzing the song…');
+    await new Promise(r => setTimeout(r, 30)); // let the toast paint
+    const warn = r => r && r.ambiguous
+      ? ' ⚠ Beat vs offbeat is ambiguous in this song — check with Metronome + Preview, ⇋ Flip half beat if it feels off.'
+      : '';
+    if (idx === 0 && pts.length === 1) {
+      const currentBpm = pts[0].bpm;
+      const tempo = logic.detectTempoAndPhase(slice, sr, { referenceBpm: currentBpm });
+      if (!tempo) {
+        window.BF.toast('Auto-detect could not find a clear tempo — try Tap along.');
+        return null;
+      }
+      if (Math.abs(tempo.bpm - currentBpm) <= 2) {
+        // Mapper's BPM is already right (maybe fractional): keep it,
+        // just align the phase at that BPM.
+        const result = logic.detectBeatPhase(slice, sr, currentBpm);
+        if (!result) {
+          window.BF.toast('Auto-detect could not find a clear beat grid — try Tap along.');
+          return null;
+        }
+        const anchor = anchorForPhase(0, result.offsetMs, currentBpm);
+        applySectionTiming(0, { timeMs: anchor },
+          'Auto-detect: ' + currentBpm + ' BPM confirmed, first beat at ' + anchor +
+          ' ms (confidence ' + result.confidence + ')' + warn(result));
+        return result;
+      }
+      const anchor = anchorForPhase(0, tempo.offsetMs, tempo.bpm);
+      const halfTime = tempo.alternatives.includes(tempo.bpm * 2)
+        ? ' (half-time read — double the BPM if you prefer)' : '';
+      applySectionTiming(0, { bpm: tempo.bpm, timeMs: anchor },
+        'Auto-detect: ' + tempo.bpm + ' BPM, first beat at ' + anchor + ' ms' +
+        ' (confidence ' + tempo.confidence +
+        (tempo.margin ? ', margin ' + tempo.margin + 'x over next tempo' : '') + ')' +
+        halfTime + warn(tempo));
+      return tempo;
+    }
     const result = logic.detectBeatPhase(slice, sr, pts[idx].bpm);
     if (!result) {
       window.BF.toast('Auto-detect could not find a clear beat grid — try Tap along.');
-      return;
+      return null;
     }
     const anchor = anchorForPhase(idx, segStart + result.offsetMs);
     applySectionTiming(idx, { timeMs: anchor },
       'Auto-detect: section ' + (idx + 1) + ' beat at ' + anchor + ' ms' +
-      (result.confidence >= 2 ? ' (clear grid)' : ' (weak grid — check with metronome)'));
+      ' (confidence ' + result.confidence + ')' + warn(result));
+    return result;
+  }
+  /* Shift the current section's grid by half a beat — the manual
+   * fix when auto-detect (or a human) locked onto the offbeats. */
+  function flipHalfBeat() {
+    readForm();
+    const idx = sectionIndexAt(E.viewTimeMs);
+    const p = points()[idx];
+    const half = Math.round(30000 / p.bpm);
+    applySectionTiming(idx, { timeMs: p.timeMs + half },
+      'Flipped section ' + (idx + 1) + ' grid by half a beat (+' + half + ' ms)');
   }
   function updateTapInfo() {
     const info = $('ed-tap-info');
@@ -625,6 +678,10 @@
     [', . (Shift)', 'Nudge section grid ∓1ms (∓10ms)'],
     ['Alt+drag / drag ◆', 'Shift section grid, notes stay put'],
     ['Wheel (Shift)', 'Seek (faster)'],
+    ['Scrub bar / Go to', 'Seek anywhere: drag, or type 1:23.4 + Enter'],
+    ['Click waveform', 'Seek there (Alt+drag shifts the grid)'],
+    ['1/2/4 bar buttons', 'Zoom presets: fit bars in view'],
+    ['Alt+scroll / Alt+arrows', 'Volume (osu!-style): master / pick + adjust channel'],
     ['?', 'This shortcut list']
   ];
   function showShortcuts() {
@@ -774,6 +831,47 @@
     const t = E.viewTimeMs / 1000;
     $('ed-time').textContent = Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0') +
       ' / ' + logic.formatTime(E.map.durationMs || 0);
+    const scrub = $('ed-scrub');
+    if (scrub && document.activeElement !== scrub && E.map.durationMs) {
+      scrub.value = String(Math.round(
+        logic.clamp(E.viewTimeMs / E.map.durationMs, 0, 1) * 1000));
+    }
+  }
+  /* Seek-to-time box: "83", "83.5" or "1:23.4". */
+  function seekFromInput() {
+    const input = $('ed-seek-time');
+    const ms = logic.parseSeekTime(input.value);
+    if (ms == null) {
+      window.BF.toast('Type a time like 83, 83.5 or 1:23.4, then Enter.');
+      return false;
+    }
+    seek(ms);
+    return true;
+  }
+  /* Zoom: log-scale slider (fine control at both ends, no more
+   * overshooting to minimum) + fit-bars presets. */
+  const ZOOM_MIN = 0.03, ZOOM_MAX = 0.8;
+  function zoomFromSlider(v) {
+    return ZOOM_MIN * Math.pow(ZOOM_MAX / ZOOM_MIN, logic.clamp(v, 0, 100) / 100);
+  }
+  function sliderFromZoom(px) {
+    return Math.round(100 * Math.log(logic.clamp(px, ZOOM_MIN, ZOOM_MAX) / ZOOM_MIN) /
+      Math.log(ZOOM_MAX / ZOOM_MIN));
+  }
+  function setZoom(pxPerMs) {
+    E.pxPerMs = logic.clamp(pxPerMs, ZOOM_MIN, ZOOM_MAX);
+    const slider = $('ed-zoom');
+    if (slider) slider.value = String(sliderFromZoom(E.pxPerMs));
+    draw();
+  }
+  function fitBars(bars) {
+    const cv = canvas();
+    const beatMs = 60000 / logic.bpmAtTime(points(), E.viewTimeMs);
+    // Playhead sits at 78% height; fit the bars in the visible span
+    // above it with a little headroom.
+    const spanMs = bars * 4 * beatMs;
+    setZoom((cv.clientHeight * 0.86) / spanMs);
+    window.BF.toast('Zoom: ' + bars + (bars === 1 ? ' bar' : ' bars') + ' in view.');
   }
   function seek(ms) {
     const wasPlaying = E.playing;
@@ -1010,7 +1108,14 @@
     const waveX = g.fieldX + g.fieldW + 18;
     const onHandle = x >= g.fieldX - 104 && x < g.fieldX - 64;
     const onWaveform = x >= waveX && x <= waveX + 64;
-    if (e.button === 0 && (onHandle || onWaveform || e.altKey)) {
+    if (e.button === 0 && onWaveform && !e.altKey) {
+      // Waveform strip: click/drag scrubs the view to that time.
+      // Alt+drag on it (or dragging the gold ◆) shifts the grid.
+      E.drag = { kind: 'scrub', targetMs: Math.max(0, yToTime(y)) };
+      if (!E.playing) seek(E.drag.targetMs);
+      return;
+    }
+    if (e.button === 0 && (onHandle || e.altKey)) {
       readForm();
       const section = sectionIndexAt(Math.max(0, yToTime(y)));
       E.drag = {
@@ -1056,7 +1161,11 @@
   function onPointerMove(e) {
     if (!E.drag || !E.map) return;
     const { x, y } = pointerPos(e);
-    if (E.drag.kind === 'offset') {
+    if (E.drag.kind === 'scrub') {
+      E.drag.targetMs = Math.max(0, yToTime(y));
+      if (E.playing) { E.viewTimeMs = E.drag.targetMs; updateTimeLabel(); draw(); }
+      else seek(E.drag.targetMs);
+    } else if (E.drag.kind === 'offset') {
       // Dragging down moves this section's bar lines later in the
       // song (its anchor grows); other sections are untouched.
       const deltaMs = Math.round((y - E.drag.startY) / E.pxPerMs);
@@ -1104,7 +1213,9 @@
     const drag = E.drag;
     E.drag = null;
     canvas().style.cursor = '';
-    if (drag.kind === 'select') {
+    if (drag.kind === 'scrub') {
+      seek(drag.targetMs); // one preview restart at the drop point
+    } else if (drag.kind === 'select') {
       const laneLo = Math.min(drag.startLane, drag.currentLane);
       const laneHi = Math.max(drag.startLane, drag.currentLane);
       const sel = editorModel().notesInRange(
@@ -1150,6 +1261,19 @@
     draw(); updateStats(); scheduleAutosave();
   }
 
+  /* Test play from a song position; quitting/results return to the
+   * editor at exactly this spot. */
+  async function testPlayFrom(startAtMs) {
+    const at = logic.clamp(Math.round(startAtMs) || 0, 0,
+      Math.max(0, (E.map.durationMs || 0) - 500));
+    E.returnViewMs = at;
+    stopPreview(false);
+    E.viewTimeMs = at;
+    await save(true);
+    window.BF.startGame(window.BF.parsers.cleanMap(E.map),
+      { returnTo: 'editor', testPlay: true, startAtMs: at });
+  }
+
   /* ---------- wiring ---------- */
   function init() {
     const cv = canvas();
@@ -1169,7 +1293,21 @@
         document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b === btn));
       };
     });
-    $('ed-zoom').oninput = e => { E.pxPerMs = Number(e.target.value); draw(); };
+    $('ed-zoom').value = String(sliderFromZoom(E.pxPerMs));
+    $('ed-zoom').oninput = e => { E.pxPerMs = zoomFromSlider(Number(e.target.value)); draw(); };
+    document.querySelectorAll('[data-fit-bars]').forEach(btn => {
+      btn.onclick = () => fitBars(Number(btn.dataset.fitBars));
+    });
+    $('ed-scrub').addEventListener('input', e => {
+      if (E.map && E.map.durationMs) {
+        seek(Number(e.target.value) / 1000 * E.map.durationMs);
+      }
+    });
+    $('ed-seek-go').onclick = seekFromInput;
+    $('ed-seek-time').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); seekFromInput(); e.target.blur(); }
+    });
+    $('ed-flip-halfbeat').onclick = flipHalfBeat;
     $('ed-snap').onchange = draw;
     $('ed-undo').onclick = () => { if (E.state.undo()) { E.selectedIndex = -1; syncTimingToMap(); afterEdit(); restartPreviewForGrid(); } };
     $('ed-redo').onclick = () => { if (E.state.redo()) { E.selectedIndex = -1; syncTimingToMap(); afterEdit(); restartPreviewForGrid(); } };
@@ -1250,9 +1388,19 @@
       try {
         stopPreview(false);
         E.map.audio = await window.BF.storage.storeFile('audio', file);
+        // Fill in still-default metadata from the cleaned file name
+        // ("IVE_-_XOXZ__SPOTISAVER.mp3" -> IVE / XOXZ).
+        const meta = window.BF.fileImport.parseFileNameMeta(file.name);
+        if (!E.map.title || /^(Untitled|My Comeback Stage)$/.test(E.map.title)) {
+          E.map.title = meta.title;
+        }
+        if (!E.map.artist || E.map.artist === 'Unknown Artist') {
+          E.map.artist = meta.artist;
+        }
+        fillForm();
         await loadAudio();
         if (!E.audioBuffer) throw new Error('That audio file could not be decoded by Chromium.');
-        window.BF.toast('Song attached: ' + file.name + ' — now set BPM/offset and chart it.');
+        window.BF.toast('Song attached: ' + file.name + ' — hit ✨ Auto-detect BPM + beat, then chart it.');
         draw(); scheduleAutosave();
       } catch (err) { window.BF.toast('Attach failed: ' + err.message); }
     });
@@ -1297,10 +1445,15 @@
       afterEdit();
     };
 
-    $('ed-testplay').onclick = async () => {
-      stopPreview(false);
-      await save(true);
-      window.BF.startGame(window.BF.parsers.cleanMap(E.map), { returnTo: 'editor', testPlay: true });
+    $('ed-testplay').onclick = () => testPlayFrom(playheadMs());
+    $('ed-testplay-start').onclick = () => testPlayFrom(0);
+    $('ed-testplay-selection').onclick = () => {
+      const sel = selectedNotes();
+      if (!sel.length) {
+        window.BF.toast('Select notes first (Shift+drag) — or Test play runs from the playhead.');
+        return;
+      }
+      testPlayFrom(Math.min(...sel.map(n => n.time)));
     };
     $('ed-save').onclick = () => save(false);
     $('ed-duplicate').onclick = async () => {
@@ -1414,12 +1567,21 @@
   window.BF.editor = {
     init, open, draw,
     stopPreview: () => stopPreview(false),
-    onReturnFromTestPlay: () => { draw(); updateStats(); },
+    onReturnFromTestPlay: () => {
+      if (E.returnViewMs != null) {
+        E.viewTimeMs = E.returnViewMs;
+        E.returnViewMs = null;
+        updateTimeLabel();
+        syncTimingToMap();
+      }
+      draw(); updateStats();
+    },
     currentMap: () => E.map,
     frameStats: () => previewLoop.stats(),
     _test: {
       state: () => E.state, seek, nudgeOffset, setFirstBeatHere,
-      autoDetectOffset, tapBeat, applyTaps,
+      autoDetectOffset, flipHalfBeat, tapBeat, applyTaps,
+      fitBars, seekFromInput, testPlayFrom, zoom: () => E.pxPerMs, playheadMs,
       addTimingPoint, removeTimingPoint, detectTempoChanges,
       points, snap,
       selection: () => [...E.selection],
