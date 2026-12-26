@@ -42,24 +42,7 @@ jobs:
         run: npm test
 
       - name: Stamp admin version (CI only, not committed)
-        shell: pwsh
-        run: |
-          node -e "
-            const fs = require('fs');
-            const logic = require('./src/core/logic.js');
-            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            const version = logic.adminBuildVersion(pkg.version, process.env.GITHUB_RUN_NUMBER);
-            pkg.version = version;
-            pkg.build.publish[0].releaseType = 'prerelease';
-            pkg.build.publish[0].channel = 'beta';
-            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
-            const cfg = 'src/core/config.js';
-            fs.writeFileSync(cfg, fs.readFileSync(cfg, 'utf8')
-              .replace(/APP_VERSION: '[^']+'/, \"APP_VERSION: '\" + version + \"'\"));
-            fs.appendFileSync(process.env.GITHUB_ENV,
-              'ADMIN_VERSION=' + version + '\nADMIN_TAG=v' + version + '\n');
-            console.log('Admin version: ' + version);
-          "
+        run: node tools/stamp-admin-version.js
 
       - name: Build NSIS installer and publish prerelease
         run: npx electron-builder --win nsis --x64 --publish always
