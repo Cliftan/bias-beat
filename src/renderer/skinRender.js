@@ -9,6 +9,48 @@
   const skinCore = window.BF.skin;
 
   const imageCache = new Map(); // dataUrl -> {img, ready}
+  /* Note sprites (v1.7.2): dense charts lagged with on-screen note
+   * count — every visible note/hold head/tail was 2-3 canvas paths
+   * per frame at 1.45x size. Pre-render each (shape,color,size)
+   * once at 2x and blit with drawImage. */
+  const spriteCache = new Map();
+  function noteSprite(skin, color, w, h, glow, highlight) {
+    const key = [skin.noteShape, color, Math.round(w), Math.round(h),
+      glow ? 1 : 0, highlight === false ? 0 : 1].join('|');
+    let spr = spriteCache.get(key);
+    if (spr) return spr;
+    const pad = glow ? 4 : 1;
+    const scale = 2;
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil((w + pad * 2) * scale);
+    cv.height = Math.ceil((h + pad * 2) * scale);
+    const c = cv.getContext('2d');
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    const x = pad, y = pad + h / 2;
+    if (glow) {
+      c.fillStyle = skinCore.hexToRgba(color, 0.30);
+      shapePath(c, skin.noteShape, x - 3, y - h / 2 - 3, w + 6, h + 6);
+      c.fill();
+    }
+    c.fillStyle = color;
+    shapePath(c, skin.noteShape, x, y - h / 2, w, h);
+    c.fill();
+    if (highlight !== false) {
+      if (skin.noteShape === 'rounded') {
+        c.fillStyle = 'rgba(255,255,255,0.55)';
+        roundRectPath(c, x + 6, y - h / 2 + 3, w - 12, Math.max(3, h * 0.22), 3);
+        c.fill();
+      } else if (skin.noteShape !== 'bar') {
+        c.fillStyle = 'rgba(255,255,255,0.35)';
+        shapePath(c, skin.noteShape, x + w * 0.18, y - h * 0.34, w * 0.64, h * 0.34);
+        c.fill();
+      }
+    }
+    spr = { cv, pad, w: w + pad * 2, h: h + pad * 2 };
+    if (spriteCache.size > 256) spriteCache.clear();
+    spriteCache.set(key, spr);
+    return spr;
+  }
   let onImageReady = null;
   function setOnImageReady(cb) { onImageReady = cb; }
 
@@ -95,27 +137,8 @@
       ctx.restore();
       return;
     }
-    // Glow without shadowBlur (the single most expensive canvas op
-    // in dense charts): a translucent underlay pill behind the note.
-    if (opts.glow) {
-      ctx.fillStyle = skinCore.hexToRgba(color, 0.30);
-      shapePath(ctx, skin.noteShape, x - 3, y - h / 2 - 3, w + 6, h + 6);
-      ctx.fill();
-    }
-    ctx.fillStyle = color;
-    shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
-    ctx.fill();
-    if (opts.highlight !== false) {
-      if (skin.noteShape === 'rounded') {
-        ctx.fillStyle = 'rgba(255,255,255,0.55)';
-        roundRectPath(ctx, x + 6, y - h / 2 + 3, w - 12, Math.max(3, h * 0.22), 3);
-        ctx.fill();
-      } else if (skin.noteShape !== 'bar') {
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
-        shapePath(ctx, skin.noteShape, x + w * 0.18, y - h * 0.34, w * 0.64, h * 0.34);
-        ctx.fill();
-      }
-    }
+    const spr = noteSprite(skin, color, w, h, !!opts.glow, opts.highlight);
+    ctx.drawImage(spr.cv, x - spr.pad, y - h / 2 - spr.pad, spr.w, spr.h);
   }
 
   /* Hold body between tailY (top) and headY (bottom), centered in
@@ -133,13 +156,14 @@
       ctx.restore();
       return;
     }
+    // Plain rect, not a rounded path: bodies are the largest
+    // fills on screen in slider-dense charts and their ends sit
+    // under the head/tail sprites anyway.
     ctx.fillStyle = skinCore.hexToRgba(color, holding ? 0.85 : 0.52);
-    roundRectPath(ctx, x + w * 0.14, topY, w * 0.72, height, 10);
-    ctx.fill();
+    ctx.fillRect(x + w * 0.14, topY, w * 0.72, height);
     if (holding) {
       ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      roundRectPath(ctx, x + w * 0.14 + 4, topY + 2, 5, Math.max(0, height - 4), 3);
-      ctx.fill();
+      ctx.fillRect(x + w * 0.14 + 4, topY, 5, height);
     }
   }
 
