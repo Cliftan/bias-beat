@@ -619,3 +619,161 @@ input[type="color"] { border-radius: 11px; }
 body.reduce-motion .screen.active, body.reduce-motion .overlay-card,
 body.reduce-motion #toast { animation: none; }
 body.reduce-motion .btn:hover, body.reduce-motion .song-card:hover { transform: none; }
+
+/* ============================================================
+ * v1.5.1 fluid lobby/settings layer — motion lives on the
+ * lobby (stage select), settings, editor and results pages.
+ * Gameplay screen/HUD intentionally stays regular (canvas).
+ * Transform/opacity animations only; reduce-motion disables.
+ * ============================================================ */
+
+/* Slow-drifting aurora behind lobby/settings (never gameplay:
+ * topbar/screens sit above; game screen is opaque canvas). */
+#bg-glow { overflow: hidden; }
+#bg-glow::before, #bg-glow::after {
+  content: ""; position: absolute; border-radius: 50%;
+  filter: blur(70px); opacity: 0.55; will-change: transform;
+}
+#bg-glow::before {
+  width: 55vmax; height: 55vmax; left: -18vmax; top: -28vmax;
+  background: radial-gradient(circle, rgba(255,79,163,0.5), transparent 65%);
+  animation: aurora-a 26s ease-in-out infinite alternate;
+}
+#bg-glow::after {
+  width: 60vmax; height: 60vmax; right: -22vmax; top: -30vmax;
+  background: radial-gradient(circle, rgba(124,92,255,0.55), transparent 65%);
+  animation: aurora-b 32s ease-in-out infinite alternate;
+}
+@keyframes aurora-a {
+  from { transform: translate3d(0,0,0) scale(1); }
+  to { transform: translate3d(9vmax,6vmax,0) scale(1.18); }
+}
+@keyframes aurora-b {
+  from { transform: translate3d(0,0,0) scale(1.12); }
+  to { transform: translate3d(-10vmax,8vmax,0) scale(0.96); }
+}
+
+/* Screen transitions: slightly longer, springier settle */
+.screen.active { animation: screen-in .34s var(--ease); }
+#screen-game.active { animation: none; }
+@keyframes screen-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.995); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Lobby: song cards cascade in, glide on hover/selection */
+@keyframes card-in {
+  from { transform: translateX(26px); }
+  to { transform: none; }
+}
+.song-list .song-card { animation: card-in .38s var(--ease) both; }
+.song-list .song-card:nth-child(2) { animation-delay: .02s; }
+.song-list .song-card:nth-child(3) { animation-delay: .04s; }
+.song-list .song-card:nth-child(4) { animation-delay: .06s; }
+.song-list .song-card:nth-child(5) { animation-delay: .08s; }
+.song-list .song-card:nth-child(6) { animation-delay: .10s; }
+.song-list .song-card:nth-child(7) { animation-delay: .12s; }
+.song-list .song-card:nth-child(8) { animation-delay: .14s; }
+.song-list .song-card:nth-child(n+9) { animation-delay: .16s; }
+.song-card {
+  transition: transform .28s var(--ease), border-color .22s var(--ease),
+    background .28s var(--ease), box-shadow .28s var(--ease);
+}
+.song-card:hover { transform: translateX(-6px) translateY(-1px) scale(1.008); }
+.song-card.selected { transform: translateX(-8px) scale(1.012); }
+.song-cover { transition: transform .35s var(--ease), box-shadow .35s var(--ease); }
+.song-card:hover .song-cover, .song-card.selected .song-cover {
+  transform: scale(1.06); box-shadow: 0 10px 28px rgba(0,0,0,.45);
+}
+.diff-chip { transition: transform .2s var(--ease), background .2s var(--ease), box-shadow .2s var(--ease); }
+.diff-chip:hover { transform: translateY(-2px); }
+.diff-chip:active { transform: translateY(0) scale(0.96); }
+
+/* Lobby detail panel: content settles in on selection change */
+@keyframes detail-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.detail-card > * { animation: detail-in .32s var(--ease) both; }
+.detail-card > *:nth-child(2) { animation-delay: .04s; }
+.detail-card > *:nth-child(3) { animation-delay: .08s; }
+.detail-card > *:nth-child(4) { animation-delay: .08s; }
+.detail-cover { transition: box-shadow .35s var(--ease); }
+.difficulty-row {
+  transition: transform .24s var(--ease), border-color .2s var(--ease),
+    background .24s var(--ease), box-shadow .24s var(--ease);
+}
+.difficulty-row:hover { transform: translateX(4px); }
+.difficulty-row.active { transform: translateX(6px); }
+.preview-bar { transition: opacity .3s var(--ease); }
+.play-btn { position: relative; overflow: hidden; transition: transform .22s var(--ease), filter .22s var(--ease), box-shadow .22s var(--ease); }
+.play-btn:hover { transform: translateY(-2px) scale(1.015); }
+.play-btn:active { transform: translateY(0) scale(0.98); }
+.play-btn::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.38) 50%, transparent 65%);
+  transform: translateX(-120%); pointer-events: none;
+}
+.play-btn:hover::after { transform: translateX(120%); transition: transform .65s var(--ease); }
+
+/* Nav + settings tabs: fluid pill motion */
+.nav-btn, .settings-tab {
+  transition: color .22s var(--ease), background .28s var(--ease),
+    box-shadow .28s var(--ease), transform .18s var(--ease);
+}
+.nav-btn:hover, .settings-tab:hover { transform: translateY(-1px); }
+.nav-btn:active, .settings-tab:active { transform: scale(0.97); }
+.brand-mark { transition: transform .35s var(--ease); }
+.brand:hover .brand-mark { transform: rotate(-6deg) scale(1.08); }
+
+/* Settings: panel crossfade/slide on tab switch, row micro-motion */
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+.settings-panel.active { animation: panel-in .3s var(--ease); }
+.settings-panel label.row {
+  border-radius: 10px; padding-left: 8px; padding-right: 8px; margin: 0 -8px;
+  transition: background .2s var(--ease);
+}
+.settings-panel label.row:hover { background: rgba(255,255,255,0.04); }
+.settings-preview { transition: box-shadow .35s var(--ease), transform .35s var(--ease); }
+.settings-preview:hover { transform: translateY(-2px); }
+.keybind:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(255,255,255,.13), 0 5px 14px rgba(0,0,0,.35); }
+.skin-swatch { transition: transform .24s var(--ease), box-shadow .24s var(--ease); }
+input[type="range"]::-webkit-slider-thumb { transition: transform .18s var(--ease), box-shadow .18s var(--ease); }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.28); }
+
+/* Buttons/inputs everywhere outside gameplay */
+.btn { transition: background .2s var(--ease), transform .2s var(--ease), box-shadow .24s var(--ease), filter .2s var(--ease); }
+input, select, textarea { transition: border-color .2s var(--ease), box-shadow .24s var(--ease), background .2s var(--ease); }
+.filters select, .filters input[type="search"] { transition: border-color .2s var(--ease), box-shadow .24s var(--ease), transform .2s var(--ease); }
+.filters select:hover, .filters input[type="search"]:hover { transform: translateY(-1px); }
+
+/* Results/editor keep gentle motion */
+.results-card { animation: panel-in .42s var(--ease); }
+.res-stat { transition: transform .22s var(--ease), background .22s var(--ease); }
+.res-stat:hover { transform: translateY(-3px); background: rgba(6,4,16,.62); }
+.markers li:hover { transform: translateX(3px); }
+.markers li { transition: background .16s var(--ease), transform .2s var(--ease); }
+
+/* Reduce motion: kill every fluid animation above */
+@media (prefers-reduced-motion: reduce) {
+  #bg-glow::before, #bg-glow::after, .song-list .song-card,
+  .detail-card > *, .settings-panel.active, .results-card { animation: none; }
+  .song-card, .song-cover, .difficulty-row, .play-btn, .nav-btn,
+  .settings-tab, .btn, .res-stat, .markers li { transition: none; }
+  .song-card:hover, .song-card.selected, .difficulty-row:hover,
+  .difficulty-row.active, .play-btn:hover, .res-stat:hover { transform: none; }
+}
+body.reduce-motion #bg-glow::before, body.reduce-motion #bg-glow::after,
+body.reduce-motion .song-list .song-card, body.reduce-motion .detail-card > *,
+body.reduce-motion .settings-panel.active, body.reduce-motion .results-card { animation: none; }
+body.reduce-motion .song-card:hover, body.reduce-motion .song-card.selected,
+body.reduce-motion .difficulty-row:hover, body.reduce-motion .difficulty-row.active,
+body.reduce-motion .play-btn:hover, body.reduce-motion .res-stat:hover,
+body.reduce-motion .nav-btn:hover, body.reduce-motion .settings-tab:hover { transform: none; }
+
+/* Gameplay stays regular + full performance: no aurora motion */
+body[data-screen="game"] #bg-glow::before,
+body[data-screen="game"] #bg-glow::after { animation-play-state: paused; opacity: 0; }

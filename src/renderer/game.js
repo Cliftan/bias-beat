@@ -686,34 +686,19 @@
     }
     ctx.lineWidth = 1;
 
-    // HUD: glass pills for score/accuracy (right) and song (left),
-    // combo, judgement, health, progress.
+    // HUD: score, accuracy, combo, judgement, health, progress.
+    // (Regular pre-v1.5 look — modernization is lobby/settings only.)
     const acc = logic.accuracy(G.counts);
-    const pill = (x, y, w, h) => {
-      ctx.fillStyle = 'rgba(10,6,26,0.55)';
-      roundRect(ctx, x, y, w, h, 16); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1;
-      roundRect(ctx, x, y, w, h, 16); ctx.stroke();
-    };
-    ctx.font = '800 28px "Segoe UI", sans-serif';
-    const scoreText = String(G.score).padStart(7, '0');
-    const scoreW = Math.max(150, ctx.measureText(scoreText).width + 36);
-    pill(W - 24 - scoreW, 20, scoreW, 66);
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#fff';
-    ctx.fillText(scoreText, W - 42, 54);
-    ctx.font = '700 16px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
-    ctx.fillText(acc.toFixed(2) + '%', W - 42, 78);
-    ctx.font = '700 15px "Segoe UI", sans-serif';
-    const titleText = G.map.title + ' — ' + G.map.artist;
-    const titleW = Math.min(W * 0.42, ctx.measureText(titleText).width + 36);
-    pill(24, 20, titleW, 66);
+    ctx.fillStyle = '#fff'; ctx.font = '800 30px "Segoe UI", sans-serif';
+    ctx.fillText(String(G.score).padStart(7, '0'), W - 28, 46);
+    ctx.font = '600 17px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
+    ctx.fillText(acc.toFixed(2) + '%', W - 28, 74);
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,255,255,0.94)';
-    ctx.fillText(titleText, 42, 48, titleW - 36);
-    ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '600 13px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 42, 70);
-
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 15px "Segoe UI", sans-serif';
+    ctx.fillText(G.map.title + ' — ' + G.map.artist, 28, 40);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '13px "Segoe UI", sans-serif';
+    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 28, 62);
     if (pos < 0) {
       // Ready state: title, countdown, and the first notes already
       // falling into view so the start is never a surprise.
@@ -749,8 +734,7 @@
     } else if (G.combo >= 2 && G.settings.showCombo) {
       ctx.textAlign = 'center';
       ctx.fillStyle = skin.comboColor; ctx.font = '900 ' + Math.round(52 * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 3;
-      ctx.fillText(G.combo + '', W / 2, H * G.settings.judgementY - 54); ctx.restore();
+      ctx.fillText(G.combo + '', W / 2, H * G.settings.judgementY - 54);
       ctx.font = '700 14px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
       ctx.fillText('COMBO', W / 2, H * G.settings.judgementY - 32);
     }
@@ -773,10 +757,7 @@
 
     // Health bar (left) + progress (top).
     const barH = H * 0.55, barY = H * 0.22;
-    ctx.fillStyle = 'rgba(10,6,26,0.55)';
-    roundRect(ctx, 24, barY - 4, 16, barH + 8, 8); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)'; roundRect(ctx, 24, barY - 4, 16, barH + 8, 8); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
     roundRect(ctx, 26, barY, 12, barH, 6); ctx.fill();
     const hpH = barH * (G.health / 100);
     const hpGrad = ctx.createLinearGradient(0, barY + barH, 0, barY);
@@ -784,11 +765,8 @@
     ctx.fillStyle = G.settings.noFail ? '#38b6ff' : hpGrad;
     roundRect(ctx, 26, barY + barH - hpH, 12, hpH, 6); ctx.fill();
     const progress = logic.clamp(pos / Math.max(1, G.durationMs || 1), 0, 1);
-    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(0, 0, W, 5);
-    const progGrad = ctx.createLinearGradient(0, 0, W, 0);
-    progGrad.addColorStop(0, '#ff4fa3'); progGrad.addColorStop(0.6, '#7c5cff');
-    progGrad.addColorStop(1, '#ffd166');
-    ctx.fillStyle = progGrad; ctx.fillRect(0, 0, W * progress, 5);
+    ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(0, 0, W, 5);
+    ctx.fillStyle = '#ff4fa3'; ctx.fillRect(0, 0, W * progress, 5);
 
     // Hit-error tick bar.
     if (G.settings.showHitError) {

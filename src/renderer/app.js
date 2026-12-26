@@ -88,6 +88,7 @@
     stopPreview();
     if (name !== 'editor') window.BF.editor.stopPreview();
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.body.dataset.screen = name;
     $('screen-' + name).classList.add('active');
     $('nav-stage').classList.toggle('active', name === 'stage' || name === 'results');
     $('nav-editor').classList.toggle('active', name === 'editor');
