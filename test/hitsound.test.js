@@ -3,16 +3,16 @@ const assert = require('node:assert');
 const hs = require('../src/core/hitsound.js');
 const logic = require('../src/core/logic.js');
 
-test('hitsound: Pro Click is the default style', () => {
-  assert.equal(hs.DEFAULT_HITSOUND_STYLE, 'pro');
-  assert.deepEqual(hs.HITSOUND_STYLES, ['pro', 'tick', 'punch', 'pop', 'clap',
+test('hitsound: Stream Pop is the default style', () => {
+  assert.equal(hs.DEFAULT_HITSOUND_STYLE, 'pop');
+  assert.deepEqual(hs.HITSOUND_STYLES, ['pop', 'pro', 'tick', 'punch', 'clap',
     'thock', 'rim', 'glass', 'argon', 'neon', 'classic', 'soft', 'click', 'off']);
   for (const id of hs.HITSOUND_STYLES) {
     assert.ok(hs.HITSOUND_LABELS[id], 'label for ' + id);
     assert.ok(hs.HITSOUND_DESCRIPTIONS[id], 'description for ' + id);
   }
-  assert.equal(logic.DEFAULT_SETTINGS.hitsoundStyle, 'pro');
-  assert.equal(logic.mergeSettings(null).hitsoundStyle, 'pro');
+  assert.equal(logic.DEFAULT_SETTINGS.hitsoundStyle, 'pop');
+  assert.equal(logic.mergeSettings(null).hitsoundStyle, 'pop');
 });
 
 test('hitsound: pro is a narrowband ~2.2kHz resonant click', () => {
@@ -33,20 +33,40 @@ test('hitsound: pro is a narrowband ~2.2kHz resonant click', () => {
 
 test('hitsound migration: old classic/missing -> neon once, choices kept', () => {
   // Pre-v1.4.9 saves have no migration flag.
-  assert.equal(logic.mergeSettings({ hitsoundStyle: 'classic' }).hitsoundStyle, 'pro');
-  assert.equal(logic.mergeSettings({}).hitsoundStyle, 'pro');
-  assert.equal(logic.mergeSettings({ hitsoundStyle: 'airhorn' }).hitsoundStyle, 'pro');
+  assert.equal(logic.mergeSettings({ hitsoundStyle: 'classic' }).hitsoundStyle, 'pop');
+  assert.equal(logic.mergeSettings({}).hitsoundStyle, 'pop');
+  assert.equal(logic.mergeSettings({ hitsoundStyle: 'airhorn' }).hitsoundStyle, 'pop');
   // Deliberate non-default choices survive the upgrade.
   for (const style of ['soft', 'click', 'off']) {
     assert.equal(logic.mergeSettings({ hitsoundStyle: style }).hitsoundStyle, style);
   }
   // After migration, re-selecting classic sticks (flag is saved).
   const migrated = logic.mergeSettings({ hitsoundStyle: 'neon' });
-  assert.equal(migrated.hitsoundStyle, 'pro', 'neon default moves to pro once');
+  assert.equal(migrated.hitsoundStyle, 'pop', 'neon default moves to current default once');
   assert.equal(migrated.hitsoundStyleMigratedV2, true);
   const reselected = Object.assign({}, migrated, { hitsoundStyle: 'neon' });
   assert.equal(logic.mergeSettings(reselected).hitsoundStyle, 'neon',
     're-selecting neon sticks');
+});
+
+test('hitsound migration V3: pro default -> pop once, choices kept', () => {
+  // v1.6.1 save on the Pro Click default (no V3 flag yet).
+  const migrated = logic.mergeSettings({
+    hitsoundStyle: 'pro', hitsoundStyleMigrated: true, hitsoundStyleMigratedV2: true
+  });
+  assert.equal(migrated.hitsoundStyle, 'pop', 'pro default moves to pop once');
+  assert.equal(migrated.hitsoundStyleMigratedV3, true);
+  // Re-selecting Pro after the move sticks.
+  const reselected = Object.assign({}, migrated, { hitsoundStyle: 'pro' });
+  assert.equal(logic.mergeSettings(reselected).hitsoundStyle, 'pro',
+    're-selecting pro sticks');
+  // Deliberate picker choices from v1.6.1 are kept.
+  for (const style of ['tick', 'punch', 'clap', 'thock', 'rim', 'glass',
+    'argon', 'neon', 'soft', 'click', 'off']) {
+    assert.equal(logic.mergeSettings({
+      hitsoundStyle: style, hitsoundStyleMigrated: true, hitsoundStyleMigratedV2: true
+    }).hitsoundStyle, style, style + ' kept');
+  }
 });
 
 test('hitsound: neon attack is sub-millisecond, decay stream-safe', () => {
@@ -114,7 +134,7 @@ test('hitsound: legacy styles preserved exactly for A/B', () => {
   assert.equal(hs.hitsoundVoice('click', {}).layers[0].freq, 2200);
   assert.equal(hs.hitsoundVoice('off', {}).layers.length, 0);
   assert.equal(hs.hitsoundVoice('nonsense', {}).layers.length,
-    hs.hitsoundVoice('pro', {}).layers.length);
+    hs.hitsoundVoice(hs.DEFAULT_HITSOUND_STYLE, {}).layers.length);
 });
 
 test('hitsound: chord gain staging bounds a 4-note chord', () => {

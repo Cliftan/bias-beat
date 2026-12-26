@@ -681,9 +681,9 @@ function runSmoke(window) {
         // Hit sound (v1.4.9): Neon Snap default, all styles listed,
         // every voice type fires without error, test button works.
         const hsSel = document.querySelector('#set-hitsound');
-        out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'pro' &&
-          !!hsSel && hsSel.value === 'pro' && hsSel.options.length === 14 &&
-          hsSel.options[0].value === 'pro';
+        out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'pop' &&
+          !!hsSel && hsSel.value === 'pop' && hsSel.options.length === 14 &&
+          hsSel.options[0].value === 'pop';
         try {
           window.BF.audio.ensureCtx();
           await window.BF.audio.ctx.resume().catch(() => {});

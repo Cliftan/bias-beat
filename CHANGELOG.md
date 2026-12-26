@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6.2 — 2026-12-26
+
+- **Stream Pop is the new default hit sound** (Clifton's pick
+  from the v1.6.1 picker). New installs start on it; existing
+  saves still on the old Pro Click default move to Stream Pop
+  once. Any other style you deliberately picked is kept, and
+  re-selecting Pro Click in Settings → Audio sticks.
+
 ## v1.6.1 — 2026-12-26
 
 Editor friction fixes from the live XOXZ mapping demo, osu!-style

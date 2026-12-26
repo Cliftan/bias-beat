@@ -20,14 +20,14 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const HITSOUND_STYLES = ['pro', 'tick', 'punch', 'pop', 'clap', 'thock',
+  const HITSOUND_STYLES = ['pop', 'pro', 'tick', 'punch', 'clap', 'thock',
     'rim', 'glass', 'argon', 'neon', 'classic', 'soft', 'click', 'off'];
-  const DEFAULT_HITSOUND_STYLE = 'pro';
+  const DEFAULT_HITSOUND_STYLE = 'pop';
   const HITSOUND_LABELS = {
-    pro: 'Pro Click (default)',
+    pro: 'Pro Click',
     tick: 'Sharp Tick',
     punch: 'Aesthetic Punch',
-    pop: 'Stream Pop',
+    pop: 'Stream Pop (default)',
     clap: 'Hand Clap',
     thock: 'Deep Thock',
     rim: 'Rimshot Stick',
@@ -44,10 +44,10 @@
    * original synthesis inspired by these families — no samples
    * copied from any skin. */
   const HITSOUND_DESCRIPTIONS = {
-    pro: 'Loud narrowband ~2.2kHz resonant click — BTMC FREEDOM DiVE family (hitsounds by Kazu), measured and re-synthesized. Current default.',
+    pro: 'Loud narrowband ~2.2kHz resonant click — BTMC FREEDOM DiVE family (hitsounds by Kazu), measured and re-synthesized.',
     tick: 'Dry high tick, almost no ring; every tap countable in bursts — WhiteCat / Phosphor finger-control family.',
     punch: 'Woody click + drum body, warmer than Pro — Redon Aesthetic HD family, reused across many skins.',
-    pop: 'Soft rounded pop, clear but quiet — stream-skin family (PlayerMan / Muffin), no buzz in dense choruses.',
+    pop: 'Soft rounded pop, clear but quiet — stream-skin family (PlayerMan / Muffin), no buzz in dense choruses. Current default.',
     clap: 'Layered hand-clap + shaker top, like pop production — osu! clap addition family, made for K-pop choruses.',
     thock: 'Deep drum-centre thump, weighty and dark — taiko Don family.',
     rim: 'Dry stick-on-rim crack, bright and percussive — taiko Kat / drum-set family.',

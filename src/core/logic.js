@@ -441,9 +441,10 @@
     sfxVolume: 0.5,
     masterVolume: 1,
     previewVolume: 0.8,
-    hitsoundStyle: 'pro', // pro | neon | classic | soft | click | off (v1.4.10)
+    hitsoundStyle: 'pop', // Stream Pop default (v1.6.2); see hitsound.js
     hitsoundStyleMigrated: true, // one-time classic->neon default move
     hitsoundStyleMigratedV2: true, // one-time neon/classic->pro default move
+    hitsoundStyleMigratedV3: true, // one-time pro->pop default move (v1.6.2)
     muteOnBlur: false,
     skin: 'seoul-neon', // accent/preset id (pre-v1.4 field, kept)
     activeSkin: null, // full skin object; mergeSettings fills from preset
@@ -531,6 +532,15 @@
       out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
     }
     out.hitsoundStyleMigratedV2 = true;
+    // v1.6.2: Stream Pop becomes default (Clifton's pick from the
+    // v1.6.1 picker). Pro Click was the previous default, so a
+    // pre-v1.6.2 save on 'pro' moves once; every other style was
+    // a deliberate picker choice and is kept. Re-selecting Pro
+    // afterwards sticks via the V3 flag.
+    if (src.hitsoundStyleMigratedV3 !== true && out.hitsoundStyle === 'pro') {
+      out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
+    }
+    out.hitsoundStyleMigratedV3 = true;
     out.muteOnBlur = bool(src.muteOnBlur, false);
     out.skin = SKIN_IDS.includes(src.skin) ? src.skin : 'seoul-neon';
     // v1.4 skin editor: pre-v1.4 saves have no activeSkin, so build
