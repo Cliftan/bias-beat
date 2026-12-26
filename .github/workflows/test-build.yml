@@ -44,6 +44,23 @@ jobs:
       - name: Stamp admin version (CI only, not committed)
         run: node tools/stamp-admin-version.js
 
+      # Pre-create tag+prerelease: electron-builder's parallel
+      # publish tasks otherwise race creating the release (one
+      # wins, the other fails 422 "valid tag") and can leave a
+      # half-uploaded prerelease on the admin feed.
+      - name: Pre-create admin prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          $notes = "Admin test build from commit $env:GITHUB_SHA. " +
+            "Installs with Settings -> General -> Admin test channel on " +
+            "auto-update to this; stable installs ignore it. $env:NOTE"
+          gh release create "$env:ADMIN_TAG" --prerelease `
+            --target "$env:GITHUB_SHA" `
+            --title "Admin test build $env:ADMIN_VERSION" --notes $notes
+
       - name: Build NSIS installer and publish prerelease
         run: npx electron-builder --win nsis --x64 --publish always
         env:
@@ -60,11 +77,6 @@ jobs:
           # latest.yml copy keeps generic tooling working.
           Copy-Item dist/beta.yml dist/latest.yml -Force
           gh release upload "$env:ADMIN_TAG" dist/latest.yml --clobber
-          $notes = "Admin test build from commit $env:GITHUB_SHA. " +
-            "Installs with Settings -> General -> Admin test channel on " +
-            "auto-update to this; stable installs ignore it. $env:NOTE"
-          gh release edit "$env:ADMIN_TAG" --prerelease `
-            --title "Admin test build $env:ADMIN_VERSION" --notes $notes
           gh release view "$env:ADMIN_TAG"
 
       - name: Upload admin installer artifact
