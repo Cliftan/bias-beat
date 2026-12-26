@@ -6,7 +6,8 @@
      private build first; this section becomes the next release's
      notes only when he asks to publish. -->
 
-- Modernized buttons: glass gradient + album-tint glow + shine sweep on PLAY, Edit/Export/Duplicate/Delete, mod pills, Map/Import, filters, Daily Spotlight and nav (transform/opacity only; shine/glow off with Effects: Off or Reduce motion).
+- Pro Product buttons (Linear/Stripe direction): 10–14px radius, one solid coral-pink primary, quiet bordered secondaries, ghost Delete, optically centred icon+label text at consistent heights, segmented ✓ mod toggles (no checkbox squares), hover lift / press scale 0.98 / focus ring animations across detail, nav, filters, settings, editor and results (transform/opacity only; off with Effects: Off or Reduce motion).
+- Album-open PLAY transition: pressing PLAY flips the photocard cover open like an album (~420ms, transform/opacity only) over the playfield while countdown/audio already run underneath; skipped instantly under Reduce motion or Effects: Off.
 - Favourites + bias pick: ♥ toggle on song cards/detail (or press F), persisted, with ♥ Favourites / ♥ Bias artist filters and a Favourites-first sort; pick your bias group/artist in the Settings rail (from your binder artists or custom text, Auto = highest-scoring stage as before) or from a song's detail — their songs get the ♥ Bias pick badge, profile shows the pick + favourite count, and Daily Spotlight prefers favourites, then bias songs.
 - Admin test channel: Settings → General toggle (default off) auto-updates Clifton's install to prerelease test builds (`<next-patch>-beta.<run>`); players stay on stable, turning it off returns a test install to stable.
 - Chart generator: Supersonic calibration (contrast/eighth-groove/motif/onset targets, sparse intro/bridge, bright same-hold-set mode, nested-tier seeding). Tooling only; no game change.

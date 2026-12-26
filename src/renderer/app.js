@@ -1268,9 +1268,34 @@
       toast('This stage has no notes yet — open it in the editor and chart it (or auto-chart).');
       return;
     }
+    albumOpenTransition(map);
     window.BF.game.start(map, opts || {});
   }
   window.BF.startGame = startGame;
+
+  /* Fast album-open transition (~420ms): the photocard cover flips
+   * open over the playfield while the game/countdown already run
+   * underneath — no delay to audio sync. Instant (skipped) under
+   * reduce motion or Effects: Off. */
+  let albumOpenTimer = null;
+  function albumOpenTransition(map) {
+    const el = $('album-open');
+    if (!el || reduceMotionNow() ||
+        (state.settings && state.settings.effects === 'off')) return;
+    const cover = el.querySelector('.album-open-cover');
+    cover.setAttribute('style', coverStyle(map));
+    cover.textContent = '';
+    const span = document.createElement('span');
+    span.innerHTML = initials(map);
+    cover.appendChild(span);
+    applyCoverBackground(cover, map);
+    el.hidden = false;
+    el.classList.remove('play');
+    void el.offsetWidth; // restart CSS animation
+    el.classList.add('play');
+    clearTimeout(albumOpenTimer);
+    albumOpenTimer = setTimeout(() => { el.hidden = true; }, 440);
+  }
 
   function showResults(result, fromEditor) {
     showScreen('results');

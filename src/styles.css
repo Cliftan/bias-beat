@@ -1438,3 +1438,156 @@ body.reduce-motion .btn:hover, body.reduce-motion .daily-tile:hover,
 body.reduce-motion .mod-pill:hover, body.reduce-motion .nav-btn:hover {
   transform: none;
 }
+
+/* ===== Pro Product buttons (direction 3, Linear/Stripe) =====
+ * One primary, quiet bordered secondaries, ghost destructive,
+ * segmented ✓ toggles. Optical centering: inline-flex, fixed
+ * heights, line-height 1, icon gap. Animations transform/
+ * opacity/background only; off with Effects Off / reduce motion. */
+.btn, .nav-btn, .settings-tab, .diff-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 8px; line-height: 1; text-align: center; vertical-align: middle;
+  border-radius: 12px; font-weight: 650; letter-spacing: .1px;
+  min-height: 40px; padding: 0 18px;
+  background: rgba(255,255,255,.055);
+  border: 1px solid rgba(255,255,255,.16);
+  box-shadow: 0 1px 2px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.07);
+  transition: transform .16s var(--ease), background .16s var(--ease),
+    border-color .16s var(--ease), box-shadow .18s var(--ease),
+    color .16s var(--ease), filter .16s var(--ease);
+}
+.btn::after, .nav-btn.active::after { display: none; }
+.btn:hover, .nav-btn:hover, .settings-tab:hover, .diff-chip:hover {
+  transform: translateY(-1px);
+  background: rgba(255,255,255,.11);
+  border-color: rgba(255,255,255,.28);
+  box-shadow: 0 6px 16px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.1);
+}
+.btn:active, .nav-btn:active, .settings-tab:active, .diff-chip:active {
+  transform: translateY(0) scale(.98); transition-duration: .05s;
+  background: rgba(255,255,255,.16);
+}
+.btn:focus-visible, .nav-btn:focus-visible, .settings-tab:focus-visible,
+.diff-chip:focus-visible, .mod-pill:focus-within, .fav-btn:focus-visible {
+  outline: 2px solid #7dd3fc; outline-offset: 2px;
+}
+.btn.small { min-height: 36px; padding: 0 14px; font-size: 13.5px; border-radius: 10px; }
+.btn.big { min-height: 52px; padding: 0 26px; font-size: 16px; border-radius: 14px; }
+.btn.primary, .btn.tool.active, .nav-btn.active, .settings-tab.active {
+  background: linear-gradient(92deg, #ff7a59, #ff4fa3 70%);
+  border: 1px solid rgba(255,255,255,.22); color: #fff;
+  box-shadow: 0 8px 22px rgba(255,79,163,.38), inset 0 1px 0 rgba(255,255,255,.35);
+}
+.btn.primary:hover, .btn.tool.active:hover, .nav-btn.active:hover,
+.settings-tab.active:hover {
+  background: linear-gradient(92deg, #ff8666, #ff5cae 70%);
+  filter: brightness(1.05);
+  box-shadow: 0 12px 28px rgba(255,79,163,.48), inset 0 1px 0 rgba(255,255,255,.4);
+}
+.play-btn {
+  min-height: 58px; border-radius: 14px; font-size: 19px;
+  letter-spacing: 2.5px; font-weight: 800; padding: 0 26px;
+}
+.play-btn:hover { transform: translateY(-1px) scale(1.005); }
+.play-btn:active { transform: scale(.985); }
+.btn.danger {
+  background: rgba(255,56,96,.07); border-color: rgba(255,56,96,.38);
+  color: #ff8fab; box-shadow: none;
+}
+.btn.danger:hover {
+  background: rgba(255,56,96,.16); border-color: rgba(255,56,96,.65);
+  color: #ffb3c2; box-shadow: 0 6px 16px rgba(255,56,96,.22);
+}
+.fav-btn-labelled.active {
+  background: linear-gradient(92deg, #ff7a59, #ff4fa3 70%);
+  border-color: rgba(255,255,255,.22); color: #fff;
+}
+/* Segmented mod toggles: no checkbox squares, animated ✓ */
+.mod-pill {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 7px; min-height: 40px; padding: 0 16px; margin: 0;
+  border-radius: 12px; line-height: 1; font-weight: 650; cursor: pointer;
+  background: rgba(255,255,255,.055);
+  border: 1px solid rgba(255,255,255,.16);
+  box-shadow: 0 1px 2px rgba(0,0,0,.28);
+  transition: transform .16s var(--ease), background .18s var(--ease),
+    border-color .16s var(--ease), box-shadow .18s var(--ease), color .16s var(--ease);
+}
+.mod-pill:hover { transform: translateY(-1px); background: rgba(255,255,255,.11);
+  border-color: rgba(255,255,255,.28); }
+.mod-pill:active { transform: scale(.98); transition-duration: .05s; }
+.mod-pill input[type="checkbox"] {
+  position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0;
+}
+.mod-pill.check::before {
+  content: "✓"; font-weight: 800; font-size: 14px; line-height: 1;
+  width: 0; opacity: 0; transform: scale(.4) rotate(-30deg);
+  transition: width .18s var(--ease), opacity .15s var(--ease),
+    transform .2s var(--ease);
+}
+.mod-pill.check:has(input:checked)::before {
+  width: 14px; opacity: 1; transform: scale(1) rotate(0);
+}
+.mod-pill:has(input:checked) {
+  background: linear-gradient(92deg, #ffb52e, #ff4fa3 85%);
+  border-color: rgba(255,255,255,.25); color: #fff;
+  box-shadow: 0 8px 20px rgba(255,140,80,.35), inset 0 1px 0 rgba(255,255,255,.35);
+}
+.mod-pill select { font: inherit; line-height: 1; }
+.daily-tile { border-radius: 14px; }
+.daily-tile:hover { transform: translateY(-1px); }
+.daily-tile:active { transform: scale(.985); }
+.filters select, .filters input[type="search"] { border-radius: 12px; min-height: 40px; }
+.bias-pick-card select, .bias-pick-custom input { border-radius: 12px; min-height: 40px; }
+body.effects-off .btn, body.effects-off .btn.primary, body.effects-off .mod-pill,
+body.effects-off .nav-btn.active, body.effects-off .daily-tile { box-shadow: none; }
+body.reduce-motion .btn, body.reduce-motion .nav-btn, body.reduce-motion .mod-pill,
+body.reduce-motion .settings-tab, body.reduce-motion .diff-chip,
+body.reduce-motion .mod-pill.check::before { transition: none; }
+body.reduce-motion .btn:hover, body.reduce-motion .btn:active,
+body.reduce-motion .mod-pill:hover, body.reduce-motion .mod-pill:active,
+body.reduce-motion .play-btn:hover, body.reduce-motion .daily-tile:hover {
+  transform: none;
+}
+
+/* Album-open PLAY transition: cover flips open like an album,
+ * ~420ms, transform/opacity only, game runs underneath. */
+#album-open {
+  position: fixed; inset: 0; z-index: 60; pointer-events: none;
+  display: grid; place-items: center; perspective: 1200px;
+  background: radial-gradient(700px 500px at 50% 45%, rgba(20,12,42,.55), rgba(9,6,20,.88));
+  animation: album-open-fade .42s var(--ease) forwards;
+}
+#album-open[hidden] { display: none; }
+.album-open-card {
+  position: relative; width: min(46vh, 420px); aspect-ratio: 1;
+  transform-style: preserve-3d;
+  animation: album-open-card .42s var(--ease) forwards;
+}
+.album-open-cover {
+  position: absolute; inset: 0; border-radius: 18px; overflow: hidden;
+  display: grid; place-items: center; color: #fff;
+  font-size: 96px; font-weight: 900; letter-spacing: 2px;
+  background-size: cover; background-position: center;
+  box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.4);
+  transform-origin: left center; backface-visibility: hidden;
+  animation: album-open-flip .42s cubic-bezier(.2,.7,.25,1) forwards;
+}
+.album-open-spine {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 10px;
+  border-radius: 18px 0 0 18px;
+  background: linear-gradient(90deg, rgba(0,0,0,.55), rgba(255,255,255,.25), transparent);
+}
+@keyframes album-open-flip {
+  0% { transform: rotateY(0deg) scale(1); opacity: 1; }
+  55% { opacity: 1; }
+  100% { transform: rotateY(-102deg) scale(1.04); opacity: 0; }
+}
+@keyframes album-open-card {
+  0% { transform: scale(.92) translateY(14px); }
+  100% { transform: scale(1.06) translateY(-6px); }
+}
+@keyframes album-open-fade {
+  0% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; }
+}
+body.reduce-motion #album-open, body.effects-off #album-open { display: none; }
