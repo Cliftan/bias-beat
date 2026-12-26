@@ -127,6 +127,7 @@
       $('modal').hidden = false;
     });
   }
+  window.BF.modal = modal;
   window.BF.confirmModal = (title, body) => modal(title, '<p>' + escapeHtml(body) + '</p>',
     [{ label: 'Cancel', value: false }, { label: 'Yes, do it', value: true, primary: true }]);
 
@@ -328,7 +329,7 @@
         '<span class="badge diff">' + stars + '</span>' +
         '<span class="badge">' + set.maps.length + (set.maps.length === 1 ? ' difficulty' : ' difficulties') + '</span>' +
         '<span class="badge">' + [...new Set(set.maps.map(m => m.keys + 'K'))].join(' / ') + '</span>' +
-        '<span class="badge">' + Math.round(map.bpm) + ' BPM</span>' +
+        '<span class="badge">' + logic.bpmRangeLabel(map) + '</span>' +
         (map.source === 'tutorial'
           ? '<span class="badge mine">🎓 Tutorial</span>' +
             (state.tutorialDone[map.id] ? '<span class="badge">✓ Completed</span>' : '')
@@ -404,7 +405,7 @@
       '<div class="detail-meta">' +
         '<span>🎧 ' + escapeHtml(map.genre || 'K-Pop') + '</span>' +
         '<span>✏️ ' + escapeHtml(map.creator) + '</span>' +
-        '<span>♩ ' + Math.round(map.bpm) + ' BPM</span>' +
+        '<span>♩ ' + logic.bpmRangeLabel(map) + '</span>' +
         '<span>⏱ ' + logic.formatTime(map.durationMs) + '</span>' +
         '<span>' + set.maps.length + (set.maps.length === 1 ? ' difficulty' : ' difficulties') + '</span>' +
       '</div>' +
@@ -1033,7 +1034,7 @@
       const first = unpaired[0].map.map;
       const choice = await modal('Attach the song audio',
         '<p>Imported <b>' + escapeHtml(first.title) + '</b> [' + escapeHtml(first.difficultyName) + '] — ' +
-        first.notes.length + ' notes, ' + first.keys + 'K, ' + Math.round(first.bpm) + ' BPM' +
+        first.notes.length + ' notes, ' + first.keys + 'K, ' + logic.bpmRangeLabel(first) +
         (unpaired.length > 1 ? ', plus ' + (unpaired.length - 1) + ' more map(s) without a song' : '') + '.</p>' +
         '<p>Map files don\'t contain the song itself. Attach your audio file' +
         (first.audio && first.audio.fileName ? ' (<b>' + escapeHtml(first.audio.fileName) + '</b>)' : '') +

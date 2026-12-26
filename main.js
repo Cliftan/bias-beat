@@ -1029,11 +1029,56 @@ function runSmoke(window) {
         await sleep(500);
         out.editorActive = document.querySelector('#screen-editor').classList.contains('active');
         out.editorCanvas = !!document.querySelector('#editor-canvas');
+
+        // --- v1.6 timing points + pattern tools ---
+        const ed = window.BF.editor;
+        const edMap = ed.currentMap();
+        edMap.durationMs = 120000;
+        ed._test.setViewTime(30000);
+        document.querySelector('#ed-timing-bpm').value = '150';
+        document.querySelector('#ed-add-timing').click();
+        await sleep(150);
+        const pts = ed._test.points();
+        out.timingPointAdded = pts.length === 2 && pts[1].bpm === 150 &&
+          pts[1].timeMs === 30000 &&
+          document.querySelectorAll('#ed-timing-list li').length === 2;
+        // Snap after the change uses 150 BPM grid (100ms 1/4 steps
+        // from 30000), before it the original grid.
+        out.timingSnapShifts = ed._test.snap(30160) === 30200 &&
+          ed._test.snap(10160) !== 10200;
+        // Pattern: place 3 notes, select, duplicate to playhead, mirror.
+        const edState = ed._test.state();
+        edState.addNotes([
+          { time: 1000, lane: 0 }, { time: 1500, lane: 1, endTime: 2000 },
+          { time: 2000, lane: 2 }]);
+        ed._test.setSelectionNotes(edState.notes.filter(n => n.time <= 2000));
+        ed._test.setViewTime(31000);
+        ed._test.duplicateSelectionToPlayhead();
+        await sleep(100);
+        out.patternDuplicated = edState.notes.some(n => n.time === 31000 && n.lane === 0) &&
+          edState.notes.some(n => n.time === 32000 && n.lane === 2);
+        ed._test.mirrorSelection();
+        await sleep(100);
+        out.patternMirrored = edState.notes.some(n => n.time === 31000 && n.lane === 3);
+        // Undo mirror, duplicate, then the timing point itself.
+        edState.undo(); edState.undo();
+        out.patternUndo = !edState.notes.some(n => n.time >= 31000);
+        // Loop toggle over selection range.
+        ed._test.setSelectionNotes(edState.notes.filter(n => n.time <= 2000));
+        ed._test.toggleLoop();
+        out.loopOn = ed._test.loop().enabled === true &&
+          ed._test.loop().startMs === 1000;
+        ed._test.toggleLoop();
+        out.loopOff = ed._test.loop().enabled === false;
+        out.shortcutsButton = !!document.querySelector('#ed-shortcuts');
         return out;
       })()`);
       console.log('SMOKE CHECKS ' + JSON.stringify(checks));
       const pngPath = process.env.BIASBEAT_SMOKE_PNG;
       if (pngPath) {
+        await window.webContents.executeJavaScript(
+          "document.querySelector('#ed-timing-list').scrollIntoView({block:'center'});");
+        await wait(400);
         const image = await window.webContents.capturePage();
         fs.writeFileSync(pngPath, image.toPNG());
         console.log('SMOKE SCREENSHOT ' + pngPath);
@@ -1102,7 +1147,10 @@ function runSmoke(window) {
         checks.countInRestartReplays && checks.countInOff &&
         checks.fpsCapUi && checks.fpsCapRestartPrompt && checks.fpsCapPromptClears &&
         checks.bgLoadedA && checks.noStaleBackground && checks.bgLoadedB &&
-        checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton;
+        checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
+        checks.timingPointAdded && checks.timingSnapShifts &&
+        checks.patternDuplicated && checks.patternMirrored && checks.patternUndo &&
+        checks.loopOn && checks.loopOff && checks.shortcutsButton;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {

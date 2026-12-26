@@ -15,6 +15,11 @@
   'use strict';
 
   function cleanMap(m) {
+    // Tempo map (v1.6): timingPoints is the source of truth when
+    // present; bpm/offsetMs always mirror its first point so old
+    // readers (and the library) still see the opening tempo.
+    const timingPoints = logic.sanitizeTimingPoints(
+      m.timingPoints, m.bpm, m.offsetMs);
     return {
       id: m.id || logic.uid('map'),
       title: String(m.title || 'Untitled Stage'),
@@ -24,9 +29,10 @@
       genre: String(m.genre || config.GENRE_DEFAULT),
       tags: Array.isArray(m.tags) ? m.tags.map(String) : [],
       keys: m.keys === 7 ? 7 : 4,
-      bpm: Number(m.bpm) || 120,
+      bpm: timingPoints[0].bpm,
       // Grid phase only: normalize by whole beats into [0, beatMs).
-      offsetMs: logic.normalizeChartOffset(m.offsetMs, Number(m.bpm) || 120),
+      offsetMs: timingPoints[0].timeMs,
+      timingPoints,
       durationMs: Number(m.durationMs) || 0,
       audio: m.audio && typeof m.audio === 'object' ? m.audio : { type: 'builtin', trackId: 'tutorial-1' },
       background: m.background || null, // {storedName} | {dataUrl} | null
@@ -75,15 +81,17 @@
     return map;
   }
 
-  /* osu!mania .osu: Metadata, CircleSize = key count, first uninherited
-   * timing point gives BPM/offset, HitObjects x -> lane, type bit 128
-   * (mania hold) with endTime as the first hitSound param field. */
+  /* osu!mania .osu: Metadata, CircleSize = key count, every
+   * uninherited timing point becomes a tempo section (first gives
+   * BPM/offset), HitObjects x -> lane, type bit 128 (mania hold)
+   * with endTime as the first hitSound param field. */
   function parseOsu(text) {
     if (!/osu file format/i.test(text) && !text.includes('[HitObjects]')) {
       throw new Error('Not an .osu file (missing osu header / HitObjects).');
     }
     const meta = {};
-    let keys = 4, bpm = 120, offsetMs = 0, section = '', audioFile = '';
+    let keys = 4, section = '', audioFile = '';
+    const timingPoints = [];
     const notes = [];
     for (const rawLine of text.split(/\r?\n/)) {
       const line = rawLine.trim();
@@ -101,9 +109,12 @@
         const p = line.split(',');
         const beatLength = parseFloat(p[1]);
         const uninherited = p.length < 7 || p[6] === '1';
-        if (uninherited && beatLength > 0 && bpm === 120 && offsetMs === 0) {
-          bpm = Math.round((60000 / beatLength) * 100) / 100;
-          offsetMs = Math.round(parseFloat(p[0])) || 0;
+        const timeMs = Math.round(parseFloat(p[0]));
+        if (uninherited && beatLength > 0 && Number.isFinite(timeMs)) {
+          timingPoints.push({
+            timeMs,
+            bpm: Math.round((60000 / beatLength) * 100) / 100
+          });
         }
       }
       if (section === '[HitObjects]') {
@@ -128,7 +139,7 @@
       creator: meta.Creator || 'Unknown Mapper',
       difficultyName: meta.Version || 'Comeback',
       genre: config.GENRE_DEFAULT,
-      keys, bpm, offsetMs,
+      keys, timingPoints,
       durationMs: Math.max(...notes.map(n => n.endTime || n.time)) + 2000,
       audio: { type: 'file', fileName: audioFile || 'audio.mp3' },
       notes, source: 'imported'
@@ -145,7 +156,8 @@
     const meta = {};
     let section = '', current = null, timing = null;
     const notes = [];
-    let bpm = 120, offsetMs = 0, maxLane = 0, modeKeys = 0;
+    const timingEntries = [];
+    let maxLane = 0, modeKeys = 0;
     const scalar = (line) => {
       const i = line.indexOf(':');
       return [line.slice(0, i).trim(), line.slice(i + 1).trim().replace(/^['"]|['"]$/g, '')];
@@ -163,12 +175,13 @@
         continue;
       }
       if (section === 'TimingPoints') {
-        if (line.startsWith('-')) { timing = {}; const rest = line.slice(1).trim(); if (rest.includes(':')) { const [k, v] = scalar(rest); timing[k] = v; } }
-        else if (timing && line.includes(':')) { const [k, v] = scalar(line); timing[k] = v; }
-        if (timing && timing.Bpm && bpm === 120) {
-          bpm = parseFloat(timing.Bpm) || 120;
-          offsetMs = Math.round(parseFloat(timing.StartTime)) || 0;
+        if (line.startsWith('-')) {
+          timing = {};
+          timingEntries.push(timing);
+          const rest = line.slice(1).trim();
+          if (rest.includes(':')) { const [k, v] = scalar(rest); timing[k] = v; }
         }
+        else if (timing && line.includes(':')) { const [k, v] = scalar(line); timing[k] = v; }
       }
       if (section === 'HitObjects') {
         if (line.startsWith('-')) {
@@ -201,7 +214,13 @@
       creator: meta.Creator || 'Unknown Mapper',
       difficultyName: meta.DifficultyName || 'Comeback',
       genre: config.GENRE_DEFAULT,
-      keys, bpm, offsetMs,
+      keys,
+      timingPoints: timingEntries
+        .map(t => ({
+          timeMs: Math.round(parseFloat(t.StartTime)) || 0,
+          bpm: parseFloat(t.Bpm) || 0
+        }))
+        .filter(t => t.bpm > 0),
       durationMs: Math.max(...parsed.map(n => n.endTime || n.time)) + 2000,
       audio: { type: 'file', fileName: meta.AudioFile || 'audio.mp3' },
       notes: parsed, source: 'imported'
@@ -209,6 +228,68 @@
     const errors = logic.validateChart(map);
     if (errors.length) throw new Error('Imported .qua chart is invalid: ' + errors[0]);
     return map;
+  }
+
+  /* Export to osu!mania .osu, writing every timing point back as an
+   * uninherited point so BPM changes survive the round-trip. */
+  function serializeOsu(map) {
+    const m = cleanMap(map);
+    const points = logic.timingPointsFor(m);
+    const lines = [
+      'osu file format v14', '',
+      '[General]',
+      'AudioFilename: ' + ((m.audio && m.audio.fileName) || 'audio.mp3'),
+      'Mode: 3', '',
+      '[Metadata]',
+      'Title:' + m.title,
+      'Artist:' + m.artist,
+      'Creator:' + m.creator,
+      'Version:' + m.difficultyName,
+      'Tags:' + (m.tags || []).join(' '), '',
+      '[Difficulty]',
+      'CircleSize:' + m.keys, '',
+      '[TimingPoints]'
+    ];
+    for (const p of points) {
+      lines.push(p.timeMs + ',' + (60000 / p.bpm).toFixed(6) + ',4,2,0,100,1,0');
+    }
+    lines.push('', '[HitObjects]');
+    for (const n of m.notes) {
+      const x = Math.round((n.lane + 0.5) * 512 / m.keys);
+      if (n.endTime != null) {
+        lines.push(x + ',192,' + n.time + ',128,0,' + n.endTime + ':0:0:0:0:');
+      } else {
+        lines.push(x + ',192,' + n.time + ',1,0,0:0:0:0:');
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  /* Export to Quaver .qua with all timing points. */
+  function serializeQua(map) {
+    const m = cleanMap(map);
+    const points = logic.timingPointsFor(m);
+    const q = s => "'" + String(s).replace(/'/g, "''") + "'";
+    const lines = [
+      'AudioFile: ' + ((m.audio && m.audio.fileName) || 'audio.mp3'),
+      'Title: ' + q(m.title),
+      'Artist: ' + q(m.artist),
+      'Creator: ' + q(m.creator),
+      'DifficultyName: ' + q(m.difficultyName),
+      'Mode: Keys' + m.keys,
+      'TimingPoints:'
+    ];
+    for (const p of points) {
+      lines.push('- StartTime: ' + p.timeMs);
+      lines.push('  Bpm: ' + p.bpm);
+    }
+    lines.push('HitObjects:');
+    for (const n of m.notes) {
+      lines.push('- StartTime: ' + n.time);
+      lines.push('  Lane: ' + (n.lane + 1));
+      if (n.endTime != null) lines.push('  EndTime: ' + n.endTime);
+    }
+    return lines.join('\n') + '\n';
   }
 
   function parseAnyMapFile(fileName, text) {
@@ -222,5 +303,8 @@
     return parseNative(text);
   }
 
-  return { cleanMap, serializeNative, parseNative, parseOsu, parseQua, parseAnyMapFile };
+  return {
+    cleanMap, serializeNative, parseNative, parseOsu, parseQua,
+    serializeOsu, serializeQua, parseAnyMapFile
+  };
 });

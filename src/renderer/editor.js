@@ -14,8 +14,13 @@
     viewTimeMs: 0, pxPerMs: 0.22, playing: false,
     audioBuffer: null, peaks: null, raf: 0,
     drag: null, selectedIndex: -1, autosaveTimer: null,
-    taps: [], formTimingBefore: null
+    taps: [], formTimingBefore: null,
+    selection: new Set(), // "time:lane" keys of selected notes
+    clipboard: [], // notes relative to clipboard anchor (min time = 0)
+    loop: { enabled: false, startMs: 0, endMs: 0 },
+    bookmarks: []
   };
+  const noteKey = n => n.time + ':' + n.lane;
 
   const $ = id => document.getElementById(id);
   function canvas() { return $('editor-canvas'); }
@@ -43,21 +48,30 @@
     const lane = Math.floor((x - g.fieldX) / g.laneW);
     return lane >= 0 && lane < g.keys ? lane : -1;
   }
+  function points() { return E.state ? E.state.timingPoints : logic.timingPointsFor(E.map); }
+  function sectionIndexAt(t) { return logic.timingPointIndexAt(points(), t); }
+  function playheadMs() {
+    return Math.round(E.playing ? window.BF.audio.audiblePositionMs() : E.viewTimeMs);
+  }
   function snap(t) {
-    return Math.max(0, Math.round(logic.snapTime(t, E.map.bpm, E.map.offsetMs, Number($('ed-snap').value))));
+    return Math.max(0, logic.snapTimeToGrid(t, points(), Number($('ed-snap').value)));
   }
 
   async function open(map) {
     stopPreview();
     E.map = map;
     E.state = window.BF.editorModel.createEditorState(map.notes,
-      { bpm: map.bpm, offsetMs: map.offsetMs });
+      { bpm: map.bpm, offsetMs: map.offsetMs, timingPoints: map.timingPoints });
     E.viewTimeMs = 0;
     E.selectedIndex = -1;
+    E.selection = new Set();
+    E.loop = { enabled: false, startMs: 0, endMs: 0 };
+    E.bookmarks = [];
     E.taps = [];
     fillForm();
-    updateFirstBeatInfo();
+    syncTimingToMap();
     updateTapInfo();
+    updateSelectionInfo();
     window.BF.showScreen('editor');
     await loadAudio();
     draw();
@@ -73,8 +87,6 @@
     $('ed-diffname').value = E.map.difficultyName;
     $('ed-genre').value = E.map.genre || config.GENRE_DEFAULT;
     $('ed-keys').value = String(E.map.keys);
-    $('ed-bpm').value = E.map.bpm;
-    $('ed-offset').value = E.map.offsetMs;
     $('ed-tags').value = (E.map.tags || []).join(', ');
     $('ed-accent').value = E.map.accentTheme || 'seoul-neon';
     const trackSel = $('ed-builtin-track');
@@ -95,36 +107,119 @@
     E.map.creator = $('ed-creator').value.trim() || 'Clifton';
     E.map.difficultyName = $('ed-diffname').value.trim() || 'Comeback';
     E.map.genre = $('ed-genre').value.trim() || config.GENRE_DEFAULT;
-    E.map.bpm = logic.clamp(Number($('ed-bpm').value) || 120, 30, 300);
-    E.map.offsetMs = Math.round(Number($('ed-offset').value) || 0);
     E.map.tags = $('ed-tags').value.split(',').map(s => s.trim()).filter(Boolean);
     E.map.accentTheme = $('ed-accent').value;
     E.map.notes = E.state.notes;
     $('ed-heading').textContent = 'Map Editor — ' + E.map.title;
-    if (E.state) E.state.setTimingLive({ bpm: E.map.bpm, offsetMs: E.map.offsetMs });
-    updateFirstBeatInfo();
+    // BPM/offset fields edit the tempo section at the playhead.
+    if (E.state) {
+      const pts = points();
+      const idx = sectionIndexAt(E.viewTimeMs);
+      const bpmInput = Number($('ed-bpm').value);
+      const offsetInput = Number($('ed-offset').value);
+      if (bpmInput > 0) pts[idx].bpm = logic.clamp(bpmInput, 30, 300);
+      if (Number.isFinite(offsetInput) && $('ed-offset').value !== '') {
+        let t = Math.round(offsetInput);
+        if (idx > 0) t = Math.max(pts[idx - 1].timeMs + 1, t);
+        if (idx + 1 < pts.length) t = Math.min(pts[idx + 1].timeMs - 1, t);
+        pts[idx].timeMs = t;
+      }
+      E.state.setTimingLive({ timingPoints: pts });
+      syncTimingToMap(false);
+    }
   }
 
-  /* ---------- first beat / offset tools ---------- */
+  /* ---------- timing points / first beat (per tempo section) ---------- */
+  function syncTimingToMap(writeForm) {
+    if (!E.state || !E.map) return;
+    const pts = points();
+    E.map.timingPoints = pts;
+    E.map.bpm = pts[0].bpm;
+    E.map.offsetMs = pts[0].timeMs;
+    if (writeForm !== false) {
+      const idx = sectionIndexAt(E.viewTimeMs);
+      $('ed-bpm').value = pts[idx].bpm;
+      $('ed-offset').value = pts[idx].timeMs;
+      const nb = $('ed-timing-bpm');
+      if (nb && document.activeElement !== nb) nb.value = pts[idx].bpm;
+    }
+    updateFirstBeatInfo();
+    renderTimingList();
+  }
   function updateFirstBeatInfo() {
     const el = $('ed-firstbeat-info');
-    if (!el || !E.map) return;
-    const beatMs = Math.round(60000 / E.map.bpm);
-    const phase = logic.normalizeChartOffset(E.map.offsetMs, E.map.bpm);
-    el.textContent = 'First beat at ' + phase + ' ms into the song' +
-      ' (one beat = ' + beatMs + ' ms at ' + E.map.bpm + ' BPM' +
-      (E.map.offsetMs !== phase ? ', raw offset ' + E.map.offsetMs + ' ms' : '') + ').';
+    if (!el || !E.map || !E.state) return;
+    const pts = points();
+    const idx = sectionIndexAt(E.viewTimeMs);
+    const p = pts[idx];
+    const beatMs = Math.round(60000 / p.bpm);
+    el.textContent = (pts.length > 1
+      ? 'Section ' + (idx + 1) + '/' + pts.length + ' · ' : '') +
+      (idx === 0
+        ? 'First beat at ' + p.timeMs + ' ms into the song'
+        : 'Tempo change at ' + logic.formatTime(p.timeMs) + ' (' + p.timeMs + ' ms)') +
+      ' · ' + p.bpm + ' BPM (one beat = ' + beatMs + ' ms). ' +
+      'Nudge / drag / tap / auto-detect adjust this section only.';
+    const info = $('ed-timing-info');
+    if (info) {
+      info.textContent = pts.length > 1
+        ? pts.length + ' tempo sections: ' +
+          pts.map(q => q.bpm + ' BPM @ ' + logic.formatTime(q.timeMs)).join(' → ') +
+          '. Grid, snap and metronome follow each section.'
+        : 'One tempo for the whole song. If the song speeds up or slows down, ' +
+          'add a timing point where the new tempo starts — grid, snap and ' +
+          'metronome follow it from there.';
+    }
   }
-  function syncTimingToMap() {
-    E.map.bpm = E.state.bpm;
-    E.map.offsetMs = E.state.offsetMs;
-    $('ed-bpm').value = E.map.bpm;
-    $('ed-offset').value = E.map.offsetMs;
-    updateFirstBeatInfo();
+  function renderTimingList() {
+    const ul = $('ed-timing-list');
+    if (!ul || !E.state) return;
+    // Don't rebuild while the mapper is typing in a row.
+    if (ul.contains(document.activeElement)) { updateTimingActive(); return; }
+    const pts = points();
+    ul.innerHTML = '';
+    pts.forEach((p, idx) => {
+      const li = document.createElement('li');
+      li.dataset.section = idx;
+      const time = document.createElement('span');
+      time.className = 'tp-time';
+      time.textContent = (idx === 0 ? '▶ ' : '⏱ ') + logic.formatTime(p.timeMs);
+      time.title = 'Seek to this timing point';
+      time.onclick = () => seek(p.timeMs);
+      const timeInput = document.createElement('input');
+      timeInput.type = 'number'; timeInput.step = '1'; timeInput.value = p.timeMs;
+      timeInput.title = idx === 0 ? 'First-beat offset (ms)' : 'Timing point time (ms)';
+      timeInput.onchange = () => editTimingPoint(idx, { timeMs: Number(timeInput.value) });
+      const bpmInput = document.createElement('input');
+      bpmInput.type = 'number'; bpmInput.min = '30'; bpmInput.max = '300';
+      bpmInput.step = '0.01'; bpmInput.value = p.bpm;
+      bpmInput.title = 'BPM from here';
+      bpmInput.onchange = () => editTimingPoint(idx, { bpm: Number(bpmInput.value) });
+      const unit = document.createElement('span');
+      unit.className = 'tp-unit'; unit.textContent = 'ms/BPM';
+      li.append(time, timeInput, bpmInput, unit);
+      if (idx > 0) {
+        const del = document.createElement('button');
+        del.className = 'del'; del.textContent = '✕';
+        del.title = 'Delete timing point';
+        del.onclick = () => removeTimingPoint(idx);
+        li.appendChild(del);
+      }
+      ul.appendChild(li);
+    });
+    updateTimingActive();
+  }
+  function updateTimingActive() {
+    const ul = $('ed-timing-list');
+    if (!ul || !E.state) return;
+    const idx = sectionIndexAt(E.viewTimeMs);
+    ul.querySelectorAll('li').forEach(li => {
+      li.classList.toggle('active-section', Number(li.dataset.section) === idx);
+    });
   }
   function restartPreviewForGrid() {
-    // Metronome clicks are scheduled from offset/BPM at preview start,
-    // so restart at the same position to hear the new grid alignment.
+    // Metronome clicks are scheduled from the tempo map at preview
+    // start, so restart at the same position to hear the new grid.
     if (E.playing) { stopPreview(true); startPreview(); }
   }
   /* One undoable timing change. Notes never move — only the grid. */
@@ -139,38 +234,142 @@
     if (message) window.BF.toast(message + ' — Ctrl+Z to undo.');
     return true;
   }
-  function nudgeOffset(deltaMs) {
-    readForm();
-    applyTiming({ offsetMs: E.map.offsetMs + deltaMs },
-      'First beat ' + (deltaMs > 0 ? '+' : '') + deltaMs + ' ms → ' +
-      logic.normalizeChartOffset(E.map.offsetMs + deltaMs, E.map.bpm) + ' ms');
+  function applySectionTiming(idx, patch, message) {
+    const pts = points();
+    if (idx < 0 || idx >= pts.length) return false;
+    if (patch.bpm != null && Number(patch.bpm) > 0) {
+      pts[idx].bpm = logic.clamp(Number(patch.bpm), 30, 300);
+    }
+    if (patch.timeMs != null && Number.isFinite(Number(patch.timeMs))) {
+      let t = Math.round(Number(patch.timeMs));
+      if (idx > 0) t = Math.max(pts[idx - 1].timeMs + 1, t);
+      if (idx + 1 < pts.length) t = Math.min(pts[idx + 1].timeMs - 1, t);
+      pts[idx].timeMs = t;
+    }
+    return applyTiming({ timingPoints: pts }, message);
   }
-  function setFirstBeatHere() {
+  function editTimingPoint(idx, patch) {
     readForm();
-    const at = Math.round(E.playing ? window.BF.audio.audiblePositionMs() : E.viewTimeMs);
-    applyTiming({ offsetMs: at },
-      'First beat set at playhead ' + logic.formatTime(at) +
-      ' (' + logic.normalizeChartOffset(at, E.map.bpm) + ' ms phase)');
+    const p = points()[idx];
+    applySectionTiming(idx, patch,
+      'Timing point ' + (idx + 1) + ': ' +
+      (patch.bpm != null ? patch.bpm + ' BPM' : patch.timeMs + ' ms') +
+      ' (was ' + p.bpm + ' BPM @ ' + p.timeMs + ' ms)');
+    syncTimingToMap();
   }
-  function autoDetectOffset() {
+  function addTimingPoint(bpmOverride) {
     readForm();
-    if (!E.audioBuffer) {
-      window.BF.toast('Attach the song file first — auto-detect listens to the audio.');
+    const at = snap(playheadMs());
+    const pts = points();
+    const bpm = logic.clamp(
+      Number(bpmOverride != null ? bpmOverride : $('ed-timing-bpm').value) ||
+      logic.bpmAtTime(pts, at), 30, 300);
+    const existing = pts.findIndex(p => Math.abs(p.timeMs - at) <= 2);
+    if (existing >= 0) {
+      applySectionTiming(existing, { bpm },
+        'Timing point at ' + logic.formatTime(at) + ' set to ' + bpm + ' BPM');
       return;
     }
+    if (at <= pts[0].timeMs) {
+      window.BF.toast('Move the playhead past the first beat to add a BPM change.');
+      return;
+    }
+    pts.push({ timeMs: at, bpm });
+    pts.sort((a, b) => a.timeMs - b.timeMs);
+    applyTiming({ timingPoints: pts },
+      'BPM change added: ' + bpm + ' BPM from ' + logic.formatTime(at));
+  }
+  function removeTimingPoint(idx) {
+    const pts = points();
+    if (idx <= 0 || idx >= pts.length) return;
+    const removed = pts.splice(idx, 1)[0];
+    applyTiming({ timingPoints: pts },
+      'Removed ' + removed.bpm + ' BPM point at ' + logic.formatTime(removed.timeMs));
+  }
+  function monoSamples() {
+    if (!E.audioBuffer) return null;
     const buf = E.audioBuffer;
     const mono = new Float32Array(buf.length);
     for (let ch = 0; ch < buf.numberOfChannels; ch++) {
       const data = buf.getChannelData(ch);
       for (let i = 0; i < buf.length; i++) mono[i] += data[i] / buf.numberOfChannels;
     }
-    const result = logic.detectBeatPhase(mono, buf.sampleRate, E.map.bpm);
+    return mono;
+  }
+  function detectTempoChanges() {
+    readForm();
+    const mono = monoSamples();
+    if (!mono) {
+      window.BF.toast('Attach the song file first — detection listens to the audio.');
+      return;
+    }
+    const segments = logic.analyzeTempoSegments(mono, E.audioBuffer.sampleRate,
+      { referenceBpm: E.map.bpm });
+    const suggestion = logic.suggestTempoChange(segments);
+    if (!suggestion) {
+      const summary = segments
+        ? segments.map(s => s.bpm).join(' / ') : '—';
+      window.BF.toast('No sustained BPM change detected (segment tempos: ' + summary +
+        '). Add a timing point manually with M if you hear one.');
+      return;
+    }
+    const pts = points().filter(p => Math.abs(p.timeMs - suggestion.timeMs) > 2000);
+    pts.push({ timeMs: suggestion.timeMs, bpm: suggestion.bpm });
+    pts.sort((a, b) => a.timeMs - b.timeMs);
+    applyTiming({ timingPoints: pts },
+      'Detected BPM change: ' + suggestion.fromBpm + ' → ' + suggestion.bpm +
+      ' BPM at ' + logic.formatTime(suggestion.timeMs) + ' — drag/nudge to fine-tune');
+    seek(suggestion.timeMs);
+  }
+  /* Shift a section anchor so its beat phase matches phaseMs
+   * (absolute song position of a beat), by the smallest wrap. */
+  function anchorForPhase(idx, phaseMs, bpm) {
+    const pts = points();
+    const beatMs = 60000 / (bpm || pts[idx].bpm);
+    let delta = ((phaseMs - pts[idx].timeMs) % beatMs + beatMs) % beatMs;
+    if (delta > beatMs / 2) delta -= beatMs;
+    return Math.round(pts[idx].timeMs + delta);
+  }
+  function nudgeOffset(deltaMs) {
+    readForm();
+    const idx = sectionIndexAt(E.viewTimeMs);
+    const p = points()[idx];
+    applySectionTiming(idx, { timeMs: p.timeMs + deltaMs },
+      (idx === 0 ? 'First beat ' : 'Section ' + (idx + 1) + ' grid ') +
+      (deltaMs > 0 ? '+' : '') + deltaMs + ' ms');
+  }
+  function setFirstBeatHere() {
+    readForm();
+    const at = playheadMs();
+    const idx = sectionIndexAt(at);
+    applySectionTiming(idx, { timeMs: at },
+      (idx === 0 ? 'First beat set at playhead ' : 'Section ' + (idx + 1) + ' beat set at ') +
+      logic.formatTime(at));
+  }
+  function autoDetectOffset() {
+    readForm();
+    const mono = monoSamples();
+    if (!mono) {
+      window.BF.toast('Attach the song file first — auto-detect listens to the audio.');
+      return;
+    }
+    const pts = points();
+    const idx = sectionIndexAt(E.viewTimeMs);
+    const segStart = idx === 0 ? 0 : pts[idx].timeMs;
+    const segEnd = Math.min(
+      idx + 1 < pts.length ? pts[idx + 1].timeMs : E.map.durationMs || segStart + 60000,
+      segStart + 60000);
+    const sr = E.audioBuffer.sampleRate;
+    const slice = mono.subarray(
+      Math.floor(segStart / 1000 * sr), Math.floor(segEnd / 1000 * sr));
+    const result = logic.detectBeatPhase(slice, sr, pts[idx].bpm);
     if (!result) {
       window.BF.toast('Auto-detect could not find a clear beat grid — try Tap along.');
       return;
     }
-    applyTiming({ offsetMs: result.offsetMs },
-      'Auto-detect: first beat at ' + result.offsetMs + ' ms' +
+    const anchor = anchorForPhase(idx, segStart + result.offsetMs);
+    applySectionTiming(idx, { timeMs: anchor },
+      'Auto-detect: section ' + (idx + 1) + ' beat at ' + anchor + ' ms' +
       (result.confidence >= 2 ? ' (clear grid)' : ' (weak grid — check with metronome)'));
   }
   function updateTapInfo() {
@@ -186,14 +385,15 @@
       return;
     }
     if (clearBtn) clearBtn.disabled = false;
-    const est = E.map && logic.offsetFromTaps(E.taps, E.map.bpm);
+    const idx = sectionIndexAt(E.viewTimeMs);
+    const est = E.map && logic.offsetFromTaps(E.taps, points()[idx].bpm);
     if (!est) {
       info.textContent = 'Tap along: ' + E.taps.length + ' tap' + (E.taps.length === 1 ? '' : 's') +
         ' — keep tapping on each beat (need at least 4).';
       if (applyBtn) applyBtn.disabled = true;
       return;
     }
-    info.textContent = 'Tap along: ' + est.taps + ' taps → first beat ' + est.offsetMs + ' ms' +
+    info.textContent = 'Tap along: ' + est.taps + ' taps → beat phase ' + est.offsetMs + ' ms' +
       (est.consistent && est.bpm ? ', BPM ≈ ' + est.bpm : '') +
       ' (±' + est.spreadMs + ' ms). Apply when ready, or keep tapping.';
     if (applyBtn) applyBtn.disabled = false;
@@ -211,18 +411,231 @@
   }
   function applyTaps() {
     readForm();
-    const est = logic.offsetFromTaps(E.taps, E.map.bpm);
+    const idx = sectionIndexAt(E.viewTimeMs);
+    const est = logic.offsetFromTaps(E.taps, points()[idx].bpm);
     if (!est) return;
-    const next = { offsetMs: est.offsetMs };
-    let msg = 'Tap along: first beat at ' + est.offsetMs + ' ms';
-    if (est.consistent && est.bpm && Math.abs(est.bpm - E.map.bpm) > 0.05) {
-      next.bpm = est.bpm;
+    const patch = { timeMs: anchorForPhase(idx, est.offsetMs, est.bpm || points()[idx].bpm) };
+    let msg = 'Tap along: section ' + (idx + 1) + ' beat at ' + patch.timeMs + ' ms';
+    if (est.consistent && est.bpm && Math.abs(est.bpm - points()[idx].bpm) > 0.05) {
+      patch.bpm = est.bpm;
       msg += ', BPM set to ' + est.bpm;
     }
-    if (applyTiming(next, msg)) {
+    if (applySectionTiming(idx, patch, msg)) {
       E.taps = [];
       updateTapInfo();
     }
+  }
+
+  /* ---------- selection + pattern tools (v1.6) ---------- */
+  const editorModel = () => window.BF.editorModel;
+  function selectedNotes() {
+    return E.state.notes.filter(n => E.selection.has(noteKey(n)));
+  }
+  function setSelection(notes) {
+    E.selection = new Set(notes.map(noteKey));
+    updateSelectionInfo();
+    draw();
+  }
+  function updateSelectionInfo() {
+    const el = $('ed-selection-info');
+    if (!el || !E.state) return;
+    const sel = selectedNotes();
+    if (!sel.length) {
+      el.textContent = 'Drag on the lanes with Move tool (or Shift+drag) to select a range. ' +
+        'Ctrl+C/V copy-paste at playhead, Ctrl+D duplicate pattern to playhead.';
+      return;
+    }
+    const start = Math.min(...sel.map(n => n.time));
+    const end = Math.max(...sel.map(n => n.endTime != null ? n.endTime : n.time));
+    const secs = Math.max(0.1, (end - start) / 1000);
+    el.textContent = sel.length + ' notes selected · ' + logic.formatTime(start) +
+      '–' + logic.formatTime(end) + ' · ' + (sel.length / secs).toFixed(1) +
+      ' notes/sec in selection. Copy, duplicate to playhead, mirror (H), flip (V), quantize (Q).';
+  }
+  function copySelection() {
+    const sel = selectedNotes();
+    if (!sel.length) { window.BF.toast('Select notes first (Shift+drag).'); return false; }
+    const anchor = Math.min(...sel.map(n => n.time));
+    E.clipboard = sel.map(n => {
+      const c = editorModel().cloneNote(n);
+      c.time -= anchor;
+      if (c.endTime != null) c.endTime -= anchor;
+      return c;
+    });
+    window.BF.toast('Copied ' + sel.length + ' notes — seek to the target chorus and Ctrl+V.');
+    return true;
+  }
+  function pasteAtPlayhead() {
+    if (!E.clipboard.length) { window.BF.toast('Clipboard empty — select notes and Ctrl+C first.'); return; }
+    const at = snap(playheadMs());
+    const pasted = E.clipboard.map(n => {
+      const c = editorModel().cloneNote(n);
+      c.time += at;
+      if (c.endTime != null) c.endTime += at;
+      return c;
+    });
+    const added = E.state.addNotes(pasted);
+    if (added) {
+      setSelection(pasted.filter(n =>
+        E.state.notes.some(m => noteKey(m) === noteKey(n))));
+      afterEdit();
+    }
+    window.BF.toast(added === pasted.length
+      ? 'Pasted ' + added + ' notes at ' + logic.formatTime(at) + '.'
+      : 'Pasted ' + added + '/' + pasted.length + ' notes (rest overlapped existing notes).');
+  }
+  function duplicateSelectionToPlayhead() {
+    const sel = selectedNotes();
+    if (!sel.length) { window.BF.toast('Select a pattern first (Shift+drag over the chorus).'); return; }
+    const start = Math.min(...sel.map(n => n.time));
+    const end = Math.max(...sel.map(n => n.time)) + 1;
+    const at = snap(playheadMs());
+    const copies = editorModel().duplicatePattern(E.state.notes, start, end, at)
+      .filter(n => E.selection.has((n.time - (at - start)) + ':' + n.lane));
+    const added = E.state.addNotes(copies);
+    if (added) {
+      setSelection(copies.filter(n =>
+        E.state.notes.some(m => noteKey(m) === noteKey(n))));
+      afterEdit();
+    }
+    window.BF.toast('Duplicated ' + added + ' notes to ' + logic.formatTime(at) +
+      (added < copies.length ? ' (' + (copies.length - added) + ' overlapped, skipped)' : '') + '.');
+  }
+  /* Replace the selection with transformed notes, one undo step.
+   * Transformed notes that would overlap anything are dropped and
+   * reported, never silently stacked. */
+  function transformSelection(transform, label) {
+    const sel = selectedNotes();
+    if (!sel.length) { window.BF.toast('Select notes first (Shift+drag).'); return; }
+    const others = E.state.notes.filter(n => !E.selection.has(noteKey(n)));
+    const pool = others.slice();
+    const kept = [];
+    for (const n of transform(sel)) {
+      if (n.time < 0 || n.lane < 0 || n.lane >= E.map.keys) continue;
+      if (editorModel().overlaps(pool, n, -1)) continue;
+      kept.push(n);
+      pool.push(n);
+    }
+    E.state.replaceAll(others.concat(kept));
+    setSelection(kept);
+    afterEdit();
+    window.BF.toast(label + ': ' + kept.length + '/' + sel.length + ' notes' +
+      (kept.length < sel.length ? ' (collisions dropped)' : '') + ' — Ctrl+Z to undo.');
+  }
+  function mirrorSelection() {
+    transformSelection(sel => editorModel().mirrorNotes(sel, E.map.keys), 'Mirrored');
+  }
+  function flipSelectionTime() {
+    const sel = selectedNotes();
+    if (!sel.length) { window.BF.toast('Select notes first (Shift+drag).'); return; }
+    const start = Math.min(...sel.map(n => n.time));
+    const end = Math.max(...sel.map(n => n.endTime != null ? n.endTime : n.time));
+    transformSelection(s => editorModel().flipNotesTime(s, start, end), 'Flipped in time');
+  }
+  function quantizeSelection() {
+    const divisor = Number($('ed-snap').value);
+    transformSelection(
+      sel => editorModel().quantizeNotes(sel, points(), divisor),
+      'Quantized to 1/' + divisor);
+  }
+  function deleteSelection() {
+    if (!E.selection.size) {
+      if (E.selectedIndex >= 0 && E.state.removeNoteAt(E.selectedIndex)) {
+        E.selectedIndex = -1; afterEdit();
+      }
+      return;
+    }
+    const removed = E.state.removeNotes([...E.selection].map(k => {
+      const [time, lane] = k.split(':').map(Number);
+      return { time, lane };
+    }));
+    E.selection = new Set();
+    updateSelectionInfo();
+    afterEdit();
+    window.BF.toast('Deleted ' + removed + ' selected notes — Ctrl+Z to undo.');
+  }
+  function toggleLoop() {
+    if (E.loop.enabled) {
+      E.loop.enabled = false;
+      $('ed-loop-toggle').classList.remove('active');
+      window.BF.toast('Section loop off.');
+      draw();
+      return;
+    }
+    const sel = selectedNotes();
+    let start, end;
+    if (sel.length) {
+      start = Math.min(...sel.map(n => n.time));
+      end = Math.max(...sel.map(n => n.endTime != null ? n.endTime : n.time));
+      end = snap(end + 1);
+      if (end <= start) end = start + 4000;
+    } else {
+      // Current tempo section, capped at 16 beats so the loop is a
+      // practice-sized chunk even in a one-tempo song.
+      const pts = points();
+      const idx = sectionIndexAt(E.viewTimeMs);
+      start = snap(E.viewTimeMs);
+      const sectionEnd = idx + 1 < pts.length ? pts[idx + 1].timeMs : (E.map.durationMs || start + 16000);
+      end = Math.min(sectionEnd, start + 16 * 60000 / pts[idx].bpm);
+    }
+    E.loop = { enabled: true, startMs: Math.round(start), endMs: Math.round(end) };
+    $('ed-loop-toggle').classList.add('active');
+    window.BF.toast('Looping ' + logic.formatTime(start) + '–' + logic.formatTime(end) +
+      ' — Preview repeats this section. L to stop.');
+    seek(start);
+    if (!E.playing) startPreview();
+    draw();
+  }
+  function addBookmark() {
+    const at = playheadMs();
+    if (!E.bookmarks.some(b => Math.abs(b - at) < 100)) {
+      E.bookmarks.push(at);
+      E.bookmarks.sort((a, b) => a - b);
+    }
+    window.BF.toast('🔖 Bookmark at ' + logic.formatTime(at) + ' (' +
+      E.bookmarks.length + ' total, [ ] to jump).');
+    draw();
+  }
+  function jumpBookmark(dir) {
+    if (!E.bookmarks.length) { window.BF.toast('No bookmarks yet — Ctrl+B adds one.'); return; }
+    const at = playheadMs();
+    const target = dir > 0
+      ? E.bookmarks.find(b => b > at + 100) || E.bookmarks[0]
+      : [...E.bookmarks].reverse().find(b => b < at - 100) ||
+        E.bookmarks[E.bookmarks.length - 1];
+    seek(target);
+  }
+  const SHORTCUTS = [
+    ['Space', 'Preview play / pause'],
+    ['1 / 2 / 3', 'Place / Move / Erase tool'],
+    ['G', 'Cycle snap divisor (1/1 → 1/8)'],
+    ['Ctrl+S', 'Save stage'],
+    ['Click, drag', 'Place tap, drag for hold (hitsound preview)'],
+    ['Shift+drag', 'Select note range'],
+    ['Ctrl+C / Ctrl+V', 'Copy selection / paste at playhead'],
+    ['Ctrl+D', 'Duplicate selected pattern to playhead'],
+    ['H / V / Q', 'Mirror / flip time / quantize selection'],
+    ['Delete', 'Delete selection (or selected note)'],
+    ['Ctrl+Z / Ctrl+Y', 'Undo / redo (notes + timing together)'],
+    ['↑ / ↓ (Shift)', 'Seek ±0.25s (±2s)'],
+    ['Ctrl+B, [ ]', 'Bookmark, jump between bookmarks'],
+    ['L', 'Loop selection / current section in preview'],
+    ['M', 'Add BPM-change timing point at playhead'],
+    ['B / T', 'Set section beat here / tap along'],
+    [', . (Shift)', 'Nudge section grid ∓1ms (∓10ms)'],
+    ['Alt+drag / drag ◆', 'Shift section grid, notes stay put'],
+    ['Wheel (Shift)', 'Seek (faster)'],
+    ['?', 'This shortcut list']
+  ];
+  function showShortcuts() {
+    const rows = SHORTCUTS.map(([k, v]) =>
+      '<tr><td>' + k + '</td><td>' + v + '</td></tr>').join('');
+    window.BF.modal('Editor shortcuts — map a chorus in minutes',
+      '<p>Fast chorus workflow: <b>✨ Auto-detect</b> the grid → <b>Shift+drag</b> ' +
+      'select the chorus → <b>Ctrl+C</b> → seek to the next chorus → <b>Ctrl+V</b> → ' +
+      '<b>H</b> mirror for variety → <b>L</b> loop-preview to check feel.</p>' +
+      '<table class="shortcut-table">' + rows + '</table>',
+      [{ label: 'Close', value: 'close', primary: true }]);
   }
 
   async function loadAudio() {
@@ -279,6 +692,7 @@
   }
   async function save(isAutosave) {
     readForm();
+    E.map.timingPoints = points();
     const map = window.BF.parsers.cleanMap(E.map);
     map.source = 'custom';
     E.map = Object.assign(E.map, map);
@@ -297,8 +711,12 @@
     const notes = E.state.notes;
     const holds = notes.filter(n => n.endTime != null).length;
     const diff = logic.difficulty(Object.assign({}, E.map, { notes }));
-    $('ed-stats').textContent = notes.length + ' notes · ' + holds + ' holds · difficulty ' +
-      diff.rating.toFixed(2) + ' (' + diff.nps.toFixed(2) + ' notes/sec)';
+    const pts = points();
+    $('ed-stats').textContent = notes.length + ' notes · ' + holds + ' holds · ★' +
+      diff.rating.toFixed(2) + ' · ' + diff.nps.toFixed(2) + ' notes/sec · ' +
+      logic.bpmRangeLabel(E.map) +
+      (pts.length > 1 ? ' (' + pts.length + ' tempo sections)' : '') +
+      (E.selection.size ? ' · ' + E.selection.size + ' selected' : '');
     $('ed-undo').disabled = !E.state.canUndo;
     $('ed-redo').disabled = !E.state.canRedo;
   }
@@ -317,6 +735,7 @@
     window.BF.audio.setVolumes(window.BF.state.settings.musicVolume, window.BF.state.settings.sfxVolume, window.BF.state.settings.masterVolume);
     const opts = {
       rate: Number($('ed-rate').value), bpm: E.map.bpm, offsetMs: E.map.offsetMs,
+      timingPoints: points(),
       startFromMs: E.viewTimeMs, metronome: $('ed-metronome').checked,
       durationMs: E.map.durationMs,
       onEnded: () => { E.playing = false; $('ed-play').textContent = '▶ Preview'; }
@@ -340,7 +759,14 @@
   function previewFrame() {
     if (!E.playing) return;
     E.viewTimeMs = Math.max(0, window.BF.audio.audiblePositionMs());
+    if (E.loop.enabled && E.viewTimeMs >= E.loop.endMs) {
+      stopPreview(false);
+      E.viewTimeMs = E.loop.startMs;
+      startPreview();
+      return;
+    }
     updateTimeLabel();
+    updateTimingActive();
     draw();
   }
   function updateTimeLabel() {
@@ -354,6 +780,7 @@
     if (wasPlaying) stopPreview(false);
     E.viewTimeMs = logic.clamp(ms, 0, Math.max(0, E.map.durationMs || 0));
     updateTimeLabel();
+    syncTimingToMap(); // BPM/offset fields follow the section here
     draw();
     if (wasPlaying) startPreview();
   }
@@ -385,27 +812,21 @@
       ctx.strokeRect(x + 0.5, -5, g.laneW - 1, H + 10);
     }
 
-    // Beat / snap lines.
-    const beatMs = 60000 / E.map.bpm;
+    // Beat / snap lines (piecewise: spacing follows tempo sections).
     const divisor = Number($('ed-snap').value);
-    const stepMs = beatMs / divisor;
     const tTop = yToTime(0), tBottom = yToTime(H);
-    const firstStep = Math.floor((tBottom - E.map.offsetMs) / stepMs);
-    const lastStep = Math.ceil((tTop - E.map.offsetMs) / stepMs);
     ctx.textAlign = 'right'; ctx.font = '11px Consolas, monospace';
-    for (let s = firstStep; s <= lastStep; s++) {
-      const t = E.map.offsetMs + s * stepMs;
-      if (t < 0) continue;
-      const y = timeToY(t);
-      const isBar = ((s % (divisor * 4)) + divisor * 4) % (divisor * 4) === 0;
-      const isBeat = ((s % divisor) + divisor) % divisor === 0;
-      ctx.strokeStyle = isBar ? 'rgba(255,209,102,0.55)' : isBeat ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.08)';
+    for (const line of logic.gridLinesInRange(points(), tBottom, tTop, divisor)) {
+      if (line.time < 0) continue;
+      const y = timeToY(line.time);
+      ctx.strokeStyle = line.isBar ? 'rgba(255,209,102,0.55)'
+        : line.isBeat ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.08)';
       ctx.beginPath(); ctx.moveTo(g.fieldX, y); ctx.lineTo(g.fieldX + g.fieldW, y); ctx.stroke();
-      if (isBar) {
+      if (line.isBar) {
         ctx.fillStyle = 'rgba(255,209,102,0.85)';
-        ctx.fillText('bar ' + (s / (divisor * 4) + 1), g.fieldX - 10, y + 4);
-        // Draggable first-beat handle on every bar line (left gutter):
-        // drag up/down to shift the whole grid, notes stay put.
+        ctx.fillText('bar ' + line.bar, g.fieldX - 10, y + 4);
+        // Draggable grid handle on every bar line (left gutter):
+        // drag up/down to shift this section's grid, notes stay put.
         ctx.save();
         ctx.translate(g.fieldX - 84, y);
         ctx.rotate(Math.PI / 4);
@@ -413,6 +834,48 @@
         ctx.fillRect(-6, -6, 12, 12);
         ctx.restore();
       }
+    }
+
+    // Timing-point markers: full-width line + BPM label.
+    ctx.textAlign = 'left'; ctx.font = '700 12px "Segoe UI", sans-serif';
+    points().forEach((p, idx) => {
+      if (idx === 0) return;
+      const y = timeToY(p.timeMs);
+      if (y < -20 || y > H + 20) return;
+      ctx.strokeStyle = '#38b6ff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(g.fieldX - 30, y); ctx.lineTo(g.fieldX + g.fieldW + 30, y); ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#38b6ff';
+      ctx.fillText('⏱ ' + p.bpm + ' BPM', g.fieldX - 30, y - 6);
+    });
+    // Loop range + bookmarks on the left gutter.
+    if (E.loop.enabled) {
+      const y1 = timeToY(E.loop.endMs), y2 = timeToY(E.loop.startMs);
+      ctx.fillStyle = 'rgba(46,230,168,0.10)';
+      ctx.fillRect(g.fieldX, y1, g.fieldW, y2 - y1);
+      ctx.fillStyle = '#2ee6a8';
+      ctx.fillText('🔁 loop', g.fieldX + g.fieldW + 92, y2 + 4);
+    }
+    ctx.fillStyle = '#ff9f43';
+    for (const b of E.bookmarks) {
+      const y = timeToY(b);
+      if (y < -10 || y > H + 10) continue;
+      ctx.beginPath();
+      ctx.moveTo(g.fieldX - 34, y - 6); ctx.lineTo(g.fieldX - 22, y); ctx.lineTo(g.fieldX - 34, y + 6);
+      ctx.fill();
+    }
+    // Range-select drag band.
+    if (E.drag && E.drag.kind === 'select') {
+      const y1 = timeToY(Math.max(E.drag.startTime, E.drag.currentTime));
+      const y2 = timeToY(Math.min(E.drag.startTime, E.drag.currentTime));
+      const laneLo = Math.min(E.drag.startLane, E.drag.currentLane);
+      const laneHi = Math.max(E.drag.startLane, E.drag.currentLane);
+      ctx.fillStyle = 'rgba(124,92,255,0.18)';
+      ctx.strokeStyle = 'rgba(124,92,255,0.8)';
+      const x = g.fieldX + laneLo * g.laneW;
+      const w = (laneHi - laneLo + 1) * g.laneW;
+      ctx.fillRect(x, y1, w, y2 - y1);
+      ctx.strokeRect(x + 0.5, y1 + 0.5, w - 1, y2 - y1 - 1);
     }
 
     // Waveform strip (right of lanes).
@@ -467,7 +930,7 @@
       skinRender.drawNote(ctx, skin, {
         x, y: headY, w, h: 18, color, lane: n.lane,
         slot: n.endTime != null ? 'holdHead' : 'tap',
-        glow: i === E.selectedIndex
+        glow: i === E.selectedIndex || E.selection.has(noteKey(n))
       });
     });
 
@@ -549,11 +1012,25 @@
     const onWaveform = x >= waveX && x <= waveX + 64;
     if (e.button === 0 && (onHandle || onWaveform || e.altKey)) {
       readForm();
+      const section = sectionIndexAt(Math.max(0, yToTime(y)));
       E.drag = {
-        kind: 'offset', startY: y, startOffset: E.map.offsetMs,
+        kind: 'offset', startY: y, section,
+        startAnchor: points()[section].timeMs,
+        prevTiming: { timingPoints: points() },
         startViewTime: E.viewTimeMs, moved: false, historyPushed: false
       };
       canvas().style.cursor = 'ns-resize';
+      return;
+    }
+    // Range select: Shift+drag anywhere on lanes, or Move-tool drag
+    // starting on empty space.
+    if (e.button === 0 && lane !== -1 &&
+        (e.shiftKey || (E.tool === 'select' &&
+          E.state.findNote(yToTime(y), lane, Math.max(60, 14 / E.pxPerMs)) < 0))) {
+      E.drag = {
+        kind: 'select', startTime: yToTime(y), currentTime: yToTime(y),
+        startLane: lane, currentLane: lane
+      };
       return;
     }
     if (lane === -1) { seek(Math.max(0, yToTime(y))); return; }
@@ -580,17 +1057,28 @@
     if (!E.drag || !E.map) return;
     const { x, y } = pointerPos(e);
     if (E.drag.kind === 'offset') {
-      // Dragging down moves bar lines later in the song (offset grows).
+      // Dragging down moves this section's bar lines later in the
+      // song (its anchor grows); other sections are untouched.
       const deltaMs = Math.round((y - E.drag.startY) / E.pxPerMs);
       if (deltaMs !== 0 && !E.drag.historyPushed) {
-        E.state.pushHistory({ bpm: E.map.bpm, offsetMs: E.drag.startOffset });
+        E.state.pushHistory(E.drag.prevTiming);
         E.drag.historyPushed = true;
       }
       E.drag.moved = deltaMs !== 0;
-      E.map.offsetMs = E.drag.startOffset + deltaMs;
-      E.state.setTimingLive({ offsetMs: E.map.offsetMs });
-      $('ed-offset').value = E.map.offsetMs;
-      updateFirstBeatInfo();
+      const pts = points();
+      let anchor = E.drag.startAnchor + deltaMs;
+      const idx = E.drag.section;
+      if (idx > 0) anchor = Math.max(pts[idx - 1].timeMs + 1, anchor);
+      if (idx + 1 < pts.length) anchor = Math.min(pts[idx + 1].timeMs - 1, anchor);
+      pts[idx].timeMs = anchor;
+      E.state.setTimingLive({ timingPoints: pts });
+      syncTimingToMap(false);
+      if (sectionIndexAt(E.viewTimeMs) === idx) $('ed-offset').value = anchor;
+      draw();
+    } else if (E.drag.kind === 'select') {
+      E.drag.currentTime = yToTime(y);
+      const lane = xToLane(x);
+      if (lane !== -1) E.drag.currentLane = lane;
       draw();
     } else if (E.drag.kind === 'place') {
       E.drag.currentTime = snap(yToTime(y));
@@ -616,12 +1104,22 @@
     const drag = E.drag;
     E.drag = null;
     canvas().style.cursor = '';
-    if (drag.kind === 'offset') {
+    if (drag.kind === 'select') {
+      const laneLo = Math.min(drag.startLane, drag.currentLane);
+      const laneHi = Math.max(drag.startLane, drag.currentLane);
+      const sel = editorModel().notesInRange(
+        E.state.notes, drag.startTime, drag.currentTime)
+        .filter(n => n.lane >= laneLo && n.lane <= laneHi);
+      setSelection(sel);
+      if (sel.length) {
+        window.BF.toast(sel.length + ' notes selected — Ctrl+C copy, Ctrl+D duplicate to playhead, H mirror.');
+      }
+    } else if (drag.kind === 'offset') {
       if (drag.moved) {
+        syncTimingToMap();
         updateStats(); scheduleAutosave(); restartPreviewForGrid();
-        window.BF.toast('First beat at ' +
-          logic.normalizeChartOffset(E.map.offsetMs, E.map.bpm) +
-          ' ms — Ctrl+Z to undo.');
+        window.BF.toast('Section ' + (drag.section + 1) + ' grid at ' +
+          points()[drag.section].timeMs + ' ms — Ctrl+Z to undo.');
       } else {
         // Plain click on waveform/gutter still seeks, as before.
         seek(Math.max(0, yToTime(pointerPos(e).y)));
@@ -630,7 +1128,13 @@
     } else if (drag.kind === 'place') {
       const note = { time: drag.startTime, lane: drag.lane };
       if (drag.currentTime > drag.startTime + 40) note.endTime = drag.currentTime;
-      if (E.state.addNote(note)) afterEdit();
+      if (E.state.addNote(note)) {
+        // Hitsound preview: placing a note sounds like hitting it.
+        window.BF.audio.ensureCtx();
+        window.BF.audio.setHitsoundStyle(window.BF.state.settings.hitsoundStyle);
+        window.BF.audio.hitSound({ judgement: 'Perfect' });
+        afterEdit();
+      }
       else { window.BF.toast('That spot already has a note in this lane.'); draw(); }
     } else if (drag.kind === 'move' && drag.moved) {
       afterEdit();
@@ -639,6 +1143,10 @@
   }
   function afterEdit() {
     E.map.notes = E.state.notes;
+    // Selection keys may point at notes that moved/were removed.
+    const alive = new Set(E.state.notes.map(noteKey));
+    E.selection = new Set([...E.selection].filter(k => alive.has(k)));
+    updateSelectionInfo();
     draw(); updateStats(); scheduleAutosave();
   }
 
@@ -670,6 +1178,18 @@
     });
     $('ed-set-firstbeat').onclick = setFirstBeatHere;
     $('ed-autodetect').onclick = autoDetectOffset;
+    $('ed-add-timing').onclick = () => addTimingPoint();
+    $('ed-detect-tempo').onclick = detectTempoChanges;
+    $('ed-copy').onclick = copySelection;
+    $('ed-paste').onclick = pasteAtPlayhead;
+    $('ed-duplicate-pattern').onclick = duplicateSelectionToPlayhead;
+    $('ed-mirror').onclick = mirrorSelection;
+    $('ed-flip-time').onclick = flipSelectionTime;
+    $('ed-quantize').onclick = quantizeSelection;
+    $('ed-delete-selection').onclick = deleteSelection;
+    $('ed-loop-toggle').onclick = toggleLoop;
+    $('ed-bookmark').onclick = addBookmark;
+    $('ed-shortcuts').onclick = showShortcuts;
     $('ed-tap').onclick = tapBeat;
     $('ed-tap-apply').onclick = applyTaps;
     $('ed-tap-clear').onclick = () => { E.taps = []; updateTapInfo(); };
@@ -683,14 +1203,15 @@
     for (const id of formIds) {
       if (id === 'ed-bpm' || id === 'ed-offset') {
         $(id).addEventListener('focus', () => {
-          E.formTimingBefore = { bpm: E.map.bpm, offsetMs: E.map.offsetMs };
+          E.formTimingBefore = { timingPoints: points() };
         });
         $(id).addEventListener('change', () => {
           readForm();
           const prev = E.formTimingBefore;
           E.formTimingBefore = null;
-          if (prev && (prev.bpm !== E.map.bpm || prev.offsetMs !== E.map.offsetMs)) {
+          if (prev && JSON.stringify(prev.timingPoints) !== JSON.stringify(points())) {
             E.state.pushHistory(prev);
+            syncTimingToMap();
             updateStats(); restartPreviewForGrid();
           }
         });
@@ -719,8 +1240,8 @@
       stopPreview(false);
       const track = window.BF.tutorials.trackById(trackSel.value);
       E.map.audio = { type: 'builtin', trackId: track.id };
-      E.map.bpm = track.bpm;
-      $('ed-bpm').value = track.bpm;
+      E.state.setTimingLive({ timingPoints: [{ timeMs: 0, bpm: track.bpm }] });
+      syncTimingToMap();
       await loadAudio();
       draw(); scheduleAutosave();
     };
@@ -766,7 +1287,8 @@
       readForm();
       if (!E.map.durationMs) { window.BF.toast('Attach a song first so auto-chart knows the length.'); return; }
       const notes = logic.autoChart({
-        bpm: E.map.bpm, offsetMs: E.map.offsetMs, durationMs: E.map.durationMs,
+        bpm: E.map.bpm, offsetMs: E.map.offsetMs, timingPoints: points(),
+        durationMs: E.map.durationMs,
         keys: E.map.keys, density: Number($('ed-density').value),
         seed: logic.hashString(E.map.title + E.map.bpm)
       });
@@ -804,6 +1326,27 @@
         URL.revokeObjectURL(a.href);
       }
     };
+    const exportTextFile = async (ext, content) => {
+      const fileName = (E.map.title + ' [' + E.map.difficultyName + ']')
+        .replace(/[^\w\- ]+/g, '') + ext;
+      if (window.biasBeatAPI) {
+        const saved = await window.biasBeatAPI.exportFile(fileName, content);
+        if (saved) window.BF.toast('Exported to ' + saved);
+      } else {
+        const blob = new Blob([content], { type: 'text/plain' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = fileName; a.click();
+        URL.revokeObjectURL(a.href);
+      }
+    };
+    $('ed-export-osu').onclick = async () => {
+      await save(true);
+      exportTextFile('.osu', window.BF.parsers.serializeOsu(E.map));
+    };
+    $('ed-export-qua').onclick = async () => {
+      await save(true);
+      exportTextFile('.qua', window.BF.parsers.serializeQua(E.map));
+    };
     $('ed-export-package').onclick = async () => {
       await save(true);
       try { await window.BF.exportPackage(window.BF.parsers.cleanMap(E.map)); }
@@ -833,12 +1376,30 @@
         e.preventDefault();
         if (E.state.redo()) { syncTimingToMap(); afterEdit(); restartPreviewForGrid(); }
       }
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyC') { e.preventDefault(); copySelection(); }
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') { e.preventDefault(); pasteAtPlayhead(); }
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyD') { e.preventDefault(); duplicateSelectionToPlayhead(); }
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyB') { e.preventDefault(); addBookmark(); }
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); save(false); }
       else if (e.code === 'KeyB') setFirstBeatHere();
       else if (e.code === 'KeyT') tapBeat();
+      else if (e.code === 'KeyM') addTimingPoint();
+      else if (e.code === 'KeyH') mirrorSelection();
+      else if (e.code === 'KeyV') flipSelectionTime();
+      else if (e.code === 'KeyQ') quantizeSelection();
+      else if (e.code === 'KeyL') toggleLoop();
+      else if (e.code === 'BracketLeft') jumpBookmark(-1);
+      else if (e.code === 'BracketRight') jumpBookmark(1);
+      else if (e.code === 'Slash' && e.shiftKey) showShortcuts();
+      else if (e.code === 'Escape' && E.selection.size) setSelection([]);
       else if (e.code === 'Comma') nudgeOffset(e.shiftKey ? -10 : -1);
       else if (e.code === 'Period') nudgeOffset(e.shiftKey ? 10 : 1);
-      else if (e.code === 'Delete' || e.code === 'Backspace') {
-        if (E.selectedIndex >= 0 && E.state.removeNoteAt(E.selectedIndex)) { E.selectedIndex = -1; afterEdit(); }
+      else if (e.code === 'Delete' || e.code === 'Backspace') deleteSelection();
+      else if (e.code === 'KeyG') {
+        const sel = $('ed-snap');
+        sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
+        window.BF.toast('Snap 1/' + sel.value);
+        draw();
       }
       else if (e.code === 'Digit1') document.querySelector('[data-tool="place"]').click();
       else if (e.code === 'Digit2') document.querySelector('[data-tool="select"]').click();
@@ -859,8 +1420,15 @@
     _test: {
       state: () => E.state, seek, nudgeOffset, setFirstBeatHere,
       autoDetectOffset, tapBeat, applyTaps,
+      addTimingPoint, removeTimingPoint, detectTempoChanges,
+      points, snap,
+      selection: () => [...E.selection],
+      setSelectionNotes: notes => setSelection(notes),
+      copySelection, pasteAtPlayhead, duplicateSelectionToPlayhead,
+      mirrorSelection, quantizeSelection, toggleLoop,
+      loop: () => Object.assign({}, E.loop),
       setTaps: taps => { E.taps = taps.slice(); updateTapInfo(); },
-      setViewTime: ms => { E.viewTimeMs = ms; draw(); }
+      setViewTime: ms => { E.viewTimeMs = ms; syncTimingToMap(); draw(); }
     }
   };
 })();

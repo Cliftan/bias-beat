@@ -150,6 +150,10 @@
       this.rate = opts.rate || 1;
       this.bpm = opts.bpm || 120;
       this.offsetMs = opts.offsetMs || 0;
+      // Tempo map for the editor metronome (v1.6); falls back to the
+      // single bpm/offset section for gameplay/preview.
+      this.timingPoints = window.BF.logic.sanitizeTimingPoints(
+        opts.timingPoints, this.bpm, this.offsetMs);
       this.metronome = !!opts.metronome;
       this.countInClicks = Array.isArray(opts.countInClicks) ? opts.countInClicks : [];
       this.countInIndex = 0;
@@ -216,12 +220,11 @@
         }
       }
       if (this.metronome) {
-        const beatMs = 60000 / this.bpm;
-        const firstBeat = Math.ceil((from - this.offsetMs) / beatMs);
-        for (let b = firstBeat; ; b++) {
-          const t = this.offsetMs + b * beatMs;
-          if (t >= horizon) break;
-          if (t >= from) this._click(this.ctxTimeFor(t), b % 4 === 0);
+        // Piecewise: clicks follow every tempo section, accent on
+        // each section's downbeats.
+        for (const beat of window.BF.logic.metronomeBeatsInRange(
+          this.timingPoints, from, horizon)) {
+          this._click(this.ctxTimeFor(beat.time), beat.accent);
         }
       }
       this.scheduledUntilMs = horizon;

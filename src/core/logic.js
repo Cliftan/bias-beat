@@ -78,6 +78,20 @@
     if (map.keys !== 4 && map.keys !== 7) errors.push('Key count must be 4 or 7');
     if (!Array.isArray(map.notes)) { errors.push('Notes must be an array'); return errors; }
     if (!(map.bpm > 20 && map.bpm < 400)) errors.push('BPM out of range (20-400)');
+    if (map.timingPoints != null) {
+      if (!Array.isArray(map.timingPoints)) errors.push('Timing points must be an array');
+      else {
+        let prevTime = -Infinity;
+        for (const p of map.timingPoints) {
+          if (!p || !Number.isFinite(p.timeMs) || !(p.bpm > 20 && p.bpm < 400)) {
+            errors.push('Timing point out of range: ' + JSON.stringify(p));
+          } else if (p.timeMs <= prevTime) {
+            errors.push('Timing points must be in time order');
+          }
+          if (p && Number.isFinite(p.timeMs)) prevTime = p.timeMs;
+        }
+      }
+    }
     const byLane = new Map();
     for (const n of map.notes) {
       if (!Number.isFinite(n.time) || n.time < 0) errors.push('Note with invalid time: ' + JSON.stringify(n));
@@ -154,6 +168,176 @@
     return Math.round((timeMs - offsetMs) / step) * step + offsetMs;
   }
 
+  /* ---------- timing points / BPM changes (v1.6) ----------
+   * A chart's tempo map is timingPoints: [{timeMs, bpm}], sorted.
+   * The first point is the classic bpm/offsetMs pair (timeMs is the
+   * first-beat phase); each later point is a tempo change whose
+   * timeMs is itself a beat (downbeat) at the new BPM, exactly like
+   * an osu! uninherited timing point. Notes always keep absolute
+   * times, so gameplay/judgement never depend on the tempo map —
+   * only the editor grid, snap, metronome, count-in (first section)
+   * and beat lines follow it. Old charts without timingPoints get a
+   * single synthesized point, so everything below works uniformly. */
+  const MAX_TIMING_POINTS = 200;
+  function validBpm(v) {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 20 && n < 400 ? Math.round(n * 100) / 100 : null;
+  }
+  function sanitizeTimingPoints(points, bpm, offsetMs) {
+    const fallbackBpm = validBpm(bpm) || 120;
+    let pts = (Array.isArray(points) ? points : [])
+      .map(p => ({
+        timeMs: Math.round(Number(p && p.timeMs)),
+        bpm: validBpm(p && p.bpm)
+      }))
+      .filter(p => Number.isFinite(p.timeMs) && p.bpm != null)
+      .sort((a, b) => a.timeMs - b.timeMs);
+    // Same-time points: the last one wins (osu! semantics).
+    pts = pts.filter((p, i) => i === pts.length - 1 || pts[i + 1].timeMs !== p.timeMs);
+    if (!pts.length) {
+      pts = [{ timeMs: Math.round(Number(offsetMs) || 0), bpm: fallbackBpm }];
+    }
+    // First point: only its phase matters (grid repeats every beat),
+    // normalize into [0, beatMs) like offsetMs always was. Later
+    // points keep absolute times — they anchor a new tempo section.
+    pts[0] = {
+      timeMs: normalizeChartOffset(pts[0].timeMs, pts[0].bpm),
+      bpm: pts[0].bpm
+    };
+    // A later point at/before the first beat or repeating the
+    // previous BPM changes nothing; drop it.
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length && out.length < MAX_TIMING_POINTS; i++) {
+      if (pts[i].timeMs <= out[out.length - 1].timeMs) continue;
+      if (Math.abs(pts[i].bpm - out[out.length - 1].bpm) < 0.005) continue;
+      out.push(pts[i]);
+    }
+    return out;
+  }
+  /* Tempo map for a map object (or a raw points array). */
+  function timingPointsFor(map) {
+    if (Array.isArray(map)) return sanitizeTimingPoints(map, 120, 0);
+    const m = map || {};
+    return sanitizeTimingPoints(m.timingPoints, m.bpm, m.offsetMs);
+  }
+  function timingPointIndexAt(points, timeMs) {
+    const pts = timingPointsFor(points);
+    let idx = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (timeMs >= pts[i].timeMs) idx = i; else break;
+    }
+    return idx;
+  }
+  function bpmAtTime(points, timeMs) {
+    const pts = timingPointsFor(points);
+    return pts[timingPointIndexAt(pts, timeMs)].bpm;
+  }
+  /* Continuous beat number at a time (beat 0 = first point). Each
+   * section contributes (elapsed / its beat length); a tempo change
+   * that lands off the previous grid keeps the fractional count, so
+   * timeAtBeat(beatAtTime(t)) === t everywhere. */
+  function beatAtTime(points, timeMs) {
+    const pts = timingPointsFor(points);
+    const t = Number(timeMs) || 0;
+    let beat = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const beatMs = 60000 / pts[i].bpm;
+      const segEnd = i + 1 < pts.length ? pts[i + 1].timeMs : Infinity;
+      if (t < segEnd) return beat + (t - pts[i].timeMs) / beatMs;
+      beat += (segEnd - pts[i].timeMs) / beatMs;
+    }
+    return beat;
+  }
+  function timeAtBeat(points, beat) {
+    const pts = timingPointsFor(points);
+    let b = Number(beat) || 0;
+    for (let i = 0; i < pts.length; i++) {
+      const beatMs = 60000 / pts[i].bpm;
+      if (i + 1 >= pts.length) return pts[i].timeMs + b * beatMs;
+      const segBeats = (pts[i + 1].timeMs - pts[i].timeMs) / beatMs;
+      if (b < segBeats) return pts[i].timeMs + b * beatMs;
+      b -= segBeats;
+    }
+    return pts[pts.length - 1].timeMs;
+  }
+  /* Snap to the piecewise grid. Near a tempo change both sections'
+   * grids are candidates and the nearer wins, so a note just before
+   * the change can still snap onto the change beat itself. */
+  function snapTimeToGrid(timeMs, points, divisor) {
+    const pts = timingPointsFor(points);
+    const div = Number(divisor) > 0 ? Number(divisor) : 1;
+    const idx = timingPointIndexAt(pts, timeMs);
+    const candidates = [];
+    for (const i of [idx - 1, idx, idx + 1]) {
+      if (i < 0 || i >= pts.length) continue;
+      const step = 60000 / pts[i].bpm / div;
+      const cand = Math.round((timeMs - pts[i].timeMs) / step) * step + pts[i].timeMs;
+      // A section's grid only exists inside that section (the first
+      // section extrapolates backwards; a candidate landing exactly
+      // on the next change beat is the boundary itself, allowed).
+      if (i > 0 && cand < pts[i].timeMs) continue;
+      if (i + 1 < pts.length && cand > pts[i + 1].timeMs) continue;
+      candidates.push(cand);
+    }
+    if (!candidates.length) candidates.push(pts[idx].timeMs);
+    candidates.sort((a, b) =>
+      Math.abs(a - timeMs) - Math.abs(b - timeMs) || a - b);
+    return Math.round(candidates[0]);
+  }
+  /* Grid lines in [tMin, tMax]: [{time, isBeat, isBar, bar}].
+   * Bars reset at every tempo change (the change beat is a
+   * downbeat), matching how the song's phrasing restarts there. */
+  function gridLinesInRange(points, tMin, tMax, divisor) {
+    const pts = timingPointsFor(points);
+    const div = Math.max(1, Math.round(Number(divisor) || 1));
+    const lines = [];
+    let barBase = 0; // bars completed before this section
+    for (let i = 0; i < pts.length; i++) {
+      const beatMs = 60000 / pts[i].bpm;
+      const stepMs = beatMs / div;
+      const segStart = pts[i].timeMs;
+      const segEnd = i + 1 < pts.length ? pts[i + 1].timeMs : Infinity;
+      // Steps are counted from the section anchor; before the first
+      // point the grid extrapolates backwards (negative steps).
+      const lo = i === 0 ? tMin : Math.max(tMin, segStart);
+      const hi = Math.min(tMax, segEnd === Infinity ? tMax : segEnd - 0.001);
+      if (hi >= lo) {
+        const firstStep = Math.ceil((lo - segStart) / stepMs - 1e-9);
+        const lastStep = Math.floor((hi - segStart) / stepMs + 1e-9);
+        for (let s = firstStep; s <= lastStep; s++) {
+          const isBeat = ((s % div) + div) % div === 0;
+          const beatInSection = s / div;
+          const isBar = isBeat && ((beatInSection % 4) + 4) % 4 === 0;
+          lines.push({
+            time: Math.round(segStart + s * stepMs),
+            isBeat, isBar,
+            bar: barBase + Math.floor(beatInSection / 4) + 1,
+            section: i
+          });
+        }
+      }
+      if (segEnd !== Infinity) {
+        barBase += Math.floor(((segEnd - segStart) / beatMs) / 4);
+      }
+      if (segStart > tMax) break;
+    }
+    return lines.sort((a, b) => a.time - b.time);
+  }
+  /* Metronome beats in [fromMs, toMs): [{time, accent}] where accent
+   * is the section downbeat (every 4 beats, resetting at changes). */
+  function metronomeBeatsInRange(points, fromMs, toMs) {
+    return gridLinesInRange(points, fromMs, toMs - 0.001, 1)
+      .filter(l => l.time >= fromMs && l.time < toMs)
+      .map(l => ({ time: l.time, accent: l.isBar }));
+  }
+  function bpmRangeLabel(map) {
+    const pts = timingPointsFor(map);
+    const bpms = pts.map(p => p.bpm);
+    const lo = Math.round(Math.min(...bpms));
+    const hi = Math.round(Math.max(...bpms));
+    return lo === hi ? lo + ' BPM' : lo + '–' + hi + ' BPM';
+  }
+
   /* Deterministic auto-chart on the beat grid. density 0..1 controls
    * subdivision + placement probability + chord/hold rates. Guarantees
    * no same-lane overlaps and a minimum same-lane gap. */
@@ -170,7 +354,10 @@
     };
     const prof = PROFILES[profile] || PROFILES.standard;
     const rng = mulberry32(seed);
-    const beatMs = 60000 / bpm;
+    // Piecewise tempo map: steps come from the grid itself, so a
+    // BPM change mid-song just changes the step spacing there.
+    const points = sanitizeTimingPoints(opts.timingPoints, bpm, offsetMs);
+    const beatMs = 60000 / points[0].bpm;
     const subdiv = density < 0.3 ? 1 : density < 0.55 ? 2 : 4; // notes per beat grid
     const stepMs = beatMs / subdiv;
     const minSameLaneGap = Math.max(150, stepMs * 1.5);
@@ -178,16 +365,17 @@
     const laneBusyUntil = new Array(keys).fill(-Infinity);
     const laneLastTime = new Array(keys).fill(-Infinity);
     let lastLane = Math.floor(keys / 2);
-    const startMs = offsetMs + beatMs * 4; // 1 bar intro
-    const endMs = durationMs - beatMs * 2;
-    for (let t = startMs; t <= endMs; t += stepMs) {
+    const startMs = points[0].timeMs + beatMs * 4; // 1 bar intro
+    const endMs = durationMs - (60000 / points[points.length - 1].bpm) * 2;
+    for (const line of gridLinesInRange(points, startMs, endMs, subdiv)) {
+      const t = line.time;
       const time = Math.round(t);
       const progress = (t - startMs) / Math.max(1, endMs - startMs);
       // Song structure: softer intro/verse, big chorus in the middle & end.
       const section = progress < 0.15 ? 0.55 : progress < 0.4 ? prof.verse : progress < 0.65 ? prof.chorus : progress < 0.8 ? prof.bridge : prof.finale;
-      const beatPos = ((t - offsetMs) / beatMs) % 1;
-      const onBeat = Math.abs(beatPos) < 0.01 || Math.abs(beatPos - 1) < 0.01;
-      const onHalf = Math.abs(beatPos - 0.5) < 0.01;
+      const onBeat = line.isBeat;
+      const beatFrac = ((beatAtTime(points, t) % 1) + 1) % 1;
+      const onHalf = Math.abs(beatFrac - 0.5) < 0.01;
       let p = density * section;
       if (onBeat) p = Math.min(1, p * 1.5 + 0.25);
       else if (onHalf) p *= 0.9;
@@ -203,15 +391,15 @@
       const isHold = onBeat && rng() < (0.10 + density * 0.08) * prof.hold;
       const note = { time, lane };
       if (isHold) {
-        note.endTime = Math.round(time + beatMs * (rng() < 0.5 ? 1 : 2));
+        const localBeatMs = 60000 / bpmAtTime(points, t);
+        note.endTime = Math.round(time + localBeatMs * (rng() < 0.5 ? 1 : 2));
         laneBusyUntil[lane] = note.endTime;
       }
       notes.push(note);
       laneLastTime[lane] = time;
       lastLane = lane;
       // Chords on downbeats at higher density.
-      const barPos = ((t - offsetMs) / (beatMs * 4)) % 1;
-      if (onBeat && barPos < 0.01 && rng() < density * 0.45 * prof.chord) {
+      if (line.isBar && rng() < density * 0.45 * prof.chord) {
         let lane2 = (lane + 2 + Math.floor(rng() * Math.max(1, keys - 3))) % keys;
         if (lane2 !== lane && time > laneBusyUntil[lane2] && time - laneLastTime[lane2] >= minSameLaneGap) {
           notes.push({ time, lane: lane2 });
@@ -476,18 +664,19 @@
    * stronger downbeat every 4 beats. Returns {offsetMs, confidence}
    * where confidence is best/mean score (>= ~1.5 is a clear grid), or
    * null when there is not enough audio/onsets to judge. */
-  function detectBeatPhase(samples, sampleRate, bpm) {
+  /* Onset-strength envelope shared by beat-phase and tempo-segment
+   * detection: positive energy flux in 5ms hops, two flavours
+   * mean-normalized and summed — differenced (high-frequency
+   * attacks: hats/snares) + raw energy (kick/body). Either alone
+   * misreads some songs (diff locks onto Hype Boy's offbeat hats,
+   * raw drifts on ANTIFRAGILE); together they landed within 9ms on
+   * all six measured starter songs. */
+  function onsetEnvelope(samples, sampleRate) {
     const sr = Number(sampleRate) || 44100;
-    const beatMs = 60000 / (Number(bpm) > 0 ? Number(bpm) : 120);
     if (!samples || samples.length < sr * 4) return null;
     const hop = Math.max(1, Math.round(sr * 5 / 1000));
     const hopMs = hop / sr * 1000; // actual frame duration (no drift)
     const frames = Math.floor(samples.length / hop);
-    // Two onset envelopes, mean-normalized and summed: differenced
-    // (high-frequency attacks: hats/snares) + raw energy (kick/body).
-    // Either alone misreads some songs (diff locks onto Hype Boy's
-    // offbeat hats, raw drifts on ANTIFRAGILE); together they landed
-    // within 9ms on all six measured starter songs.
     const onset = new Float32Array(frames);
     let total = 0;
     for (const mode of ['diff', 'raw']) {
@@ -517,40 +706,129 @@
       for (let f = 0; f < frames; f++) onset[f] += env[f] * weight;
     }
     if (total <= 0) return null;
-    const durationMs = frames * hopMs;
-    function score(phaseMs) {
-      let s = 0, beats = 0;
-      for (let t = phaseMs, bar = 0; t < durationMs; t += beatMs, bar++) {
-        const f = Math.round(t / hopMs);
-        // Distance-weighted onset within +-10ms of the grid beat:
-        // a plain max would tie across the whole window and bias the
-        // winning phase to the window's early edge.
-        let best = 0;
-        for (let k = -2; k <= 2; k++) {
-          best += (onset[f + k] || 0) * (1 - Math.abs(k) / 3);
-        }
-        s += best * (bar % 4 === 0 ? 1.25 : 1);
-        beats++;
+    return { onset, hopMs, durationMs: frames * hopMs };
+  }
+  /* Mean onset strength landing on a beat grid (phaseMs + k*beatMs)
+   * inside [startMs, endMs), with a small downbeat bonus every 4
+   * beats. Distance-weighted within +-10ms: a plain max would tie
+   * across the whole window and bias the winning phase early. */
+  function gridScore(env, beatMs, phaseMs, startMs, endMs) {
+    const { onset, hopMs } = env;
+    let s = 0, beats = 0;
+    const firstK = Math.ceil((startMs - phaseMs) / beatMs);
+    for (let k = firstK; ; k++) {
+      const t = phaseMs + k * beatMs;
+      if (t >= endMs) break;
+      if (t < startMs) continue;
+      const f = Math.round(t / hopMs);
+      let best = 0;
+      for (let j = -2; j <= 2; j++) {
+        best += (onset[f + j] || 0) * (1 - Math.abs(j) / 3);
       }
-      return beats ? s / beats : 0;
+      s += best * (((k % 4) + 4) % 4 === 0 ? 1.25 : 1);
+      beats++;
     }
+    return beats ? s / beats : 0;
+  }
+  function bestPhaseFor(env, bpm, startMs, endMs) {
+    const beatMs = 60000 / bpm;
     let bestPhase = 0, bestScore = -1, sum = 0, count = 0;
-    for (let p = 0; p < beatMs; p += hopMs) {
-      const s = score(p);
+    for (let p = 0; p < beatMs; p += env.hopMs) {
+      const s = gridScore(env, beatMs, p, startMs, endMs);
       sum += s; count++;
       if (s > bestScore) { bestScore = s; bestPhase = p; }
     }
-    // Refine at 1ms around the winner.
-    for (let p = bestPhase - hopMs; p <= bestPhase + hopMs; p += 1) {
+    for (let p = bestPhase - env.hopMs; p <= bestPhase + env.hopMs; p += 1) {
       const wrapped = ((p % beatMs) + beatMs) % beatMs;
-      const s = score(wrapped);
+      const s = gridScore(env, beatMs, wrapped, startMs, endMs);
       if (s > bestScore) { bestScore = s; bestPhase = wrapped; }
     }
     const mean = count ? sum / count : 0;
     return {
-      offsetMs: Math.round(bestPhase) % Math.round(beatMs),
+      phaseMs: Math.round(bestPhase) % Math.round(beatMs),
+      score: bestScore,
       confidence: mean > 0 ? Math.round(bestScore / mean * 100) / 100 : 0
     };
+  }
+
+  function detectBeatPhase(samples, sampleRate, bpm) {
+    const env = onsetEnvelope(samples, sampleRate);
+    if (!env) return null;
+    const useBpm = Number(bpm) > 0 ? Number(bpm) : 120;
+    const best = bestPhaseFor(env, useBpm, 0, env.durationMs);
+    return { offsetMs: best.phaseMs, confidence: best.confidence };
+  }
+
+  /* Tempo per segment (editor "Detect BPM changes"): split the song
+   * into windows and find the BPM whose beat grid best explains the
+   * onsets in each. Candidate BPMs are searched 70-200; a mild
+   * preference for the chart's current BPM (and its half/double
+   * equivalents being penalized) keeps octave errors down. Returns
+   * [{startMs, endMs, bpm, phaseMs, confidence}] or null. */
+  function analyzeTempoSegments(samples, sampleRate, opts) {
+    const env = onsetEnvelope(samples, sampleRate);
+    if (!env) return null;
+    const o = opts || {};
+    const windowMs = clamp(Number(o.windowMs) || 15000, 8000, 60000);
+    const referenceBpm = Number(o.referenceBpm) > 0 ? Number(o.referenceBpm) : 120;
+    const segments = [];
+    for (let start = 0; start + windowMs * 0.6 <= env.durationMs; start += windowMs) {
+      const end = Math.min(env.durationMs, start + windowMs);
+      let best = null;
+      for (let bpm = 70; bpm <= 200; bpm += 1) {
+        // Coarse phase search at hop resolution for speed.
+        const beatMs = 60000 / bpm;
+        let bestScore = -1, bestPhase = 0, sum = 0, count = 0;
+        for (let p = 0; p < beatMs; p += env.hopMs) {
+          const s = gridScore(env, beatMs, p, start, end);
+          sum += s; count++;
+          if (s > bestScore) { bestScore = s; bestPhase = p; }
+        }
+        // Prefer tempos near the reference; penalize half/double
+        // reads of it (they score well on any strong grid).
+        const ratio = bpm / referenceBpm;
+        let prior = 1 - Math.min(0.25, Math.abs(Math.log2(ratio)) * 0.12);
+        if (Math.abs(ratio - 2) < 0.06 || Math.abs(ratio - 0.5) < 0.03) prior *= 0.82;
+        const adjusted = bestScore * prior;
+        if (!best || adjusted > best.adjusted) {
+          best = {
+            bpm, phaseMs: Math.round(bestPhase), score: bestScore,
+            adjusted,
+            confidence: count && sum > 0
+              ? Math.round(bestScore / (sum / count) * 100) / 100 : 0
+          };
+        }
+      }
+      segments.push({
+        startMs: Math.round(start), endMs: Math.round(end),
+        bpm: best.bpm, phaseMs: best.phaseMs, confidence: best.confidence
+      });
+    }
+    return segments.length ? segments : null;
+  }
+
+  /* From tempo segments, suggest at most one sustained tempo change:
+   * a later run of >=2 windows agreeing on a BPM >4 away from the
+   * opening tempo. Returns {timeMs, bpm, fromBpm} or null. The
+   * suggested time is the first window of the new tempo, snapped to
+   * that window's detected beat phase. Suggestion only — the editor
+   * applies it as an undoable timing point the mapper can move. */
+  function suggestTempoChange(segments) {
+    if (!Array.isArray(segments) || segments.length < 3) return null;
+    const opening = segments.slice(0, 2).map(s => s.bpm).sort((a, b) => a - b);
+    const fromBpm = opening[Math.floor(opening.length / 2)];
+    for (let i = 1; i + 1 < segments.length; i++) {
+      const a = segments[i], b = segments[i + 1];
+      if (Math.abs(a.bpm - b.bpm) > 2) continue;
+      const bpm = Math.round((a.bpm + b.bpm) / 2);
+      if (Math.abs(bpm - fromBpm) <= 4) continue;
+      if (a.confidence < 1.4 || b.confidence < 1.4) continue;
+      const beatMs = 60000 / bpm;
+      const timeMs = Math.round(a.startMs +
+        (((a.phaseMs - a.startMs) % beatMs) + beatMs) % beatMs);
+      return { timeMs, bpm, fromBpm };
+    }
+    return null;
   }
 
   /* Offset calibration: errors are tapTime - beatTime (ms), where
@@ -752,6 +1030,10 @@
     JUDGEMENTS, HIT_WINDOW_MS, judge, accuracy, grade, clamp,
     hashString, mulberry32, sortNotes, validateChart, difficulty,
     snapTime, autoChart, applyMods, formatTime, uid,
+    sanitizeTimingPoints, timingPointsFor, timingPointIndexAt, bpmAtTime,
+    beatAtTime, timeAtBeat, snapTimeToGrid, gridLinesInRange,
+    metronomeBeatsInRange, bpmRangeLabel, MAX_TIMING_POINTS,
+    analyzeTempoSegments, suggestTempoChange,
     DEFAULT_SETTINGS, mergeSettings, calibrationOffset, duplicateBinds,
     effectivePositionMs, normalizeChartOffset, offsetFromTaps, detectBeatPhase,
     previewPointMs, leadInMs, countInSchedule, countInDisplay,

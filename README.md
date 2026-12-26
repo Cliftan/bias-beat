@@ -3,7 +3,7 @@
 A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
 focused on K-pop: learn with 3 guided tutorial stages, then import
 and play your own beatmaps or map real songs yourself with the
-built-in beatmap editor. Current release: **v1.5.1**.
+built-in beatmap editor. Current release: **v1.6.0**.
 
 **[⬇ Download](https://github.com/Cliftan/bias-beat/releases/latest)** ·
 **[🎵 Beatmap Library](https://bias-beat-library.onrender.com)** ·
@@ -158,6 +158,19 @@ chart and song onto the window together and they pair automatically).
   Move tool drags notes · `Ctrl+Z`/`Ctrl+Y` undo/redo · `Delete` removes
   the selected note · `Space` preview with playhead, optional metronome,
   0.5x/0.75x/1x mapping rates.
+- **Timing points (BPM changes)**: add a point where the tempo shifts
+  (`M` at the playhead, or 🔍 Detect BPM changes to analyze the song in
+  segments); grid, snap, metronome, auto-chart and gameplay beat lines
+  follow each tempo section, and the first-beat tools (nudge, drag,
+  tap-along, auto-detect) adjust the section you're in. Stage select
+  shows the BPM range (e.g. 120–150 BPM). `.osu`/`.qua` import keeps
+  every timing point, and Export .osu/.qua writes them back.
+- **Pattern tools**: `Shift+drag` range-select, `Ctrl+C`/`Ctrl+V`
+  copy-paste at the playhead, `Ctrl+D` duplicate a chorus pattern to a
+  later chorus, `H` mirror, `V` flip in time, `Q` quantize, `G` cycle
+  snap, `L` loop the selection/section in preview, `Ctrl+B` bookmarks
+  (`[`/`]` jump), hitsound preview while placing, live density/rating
+  readout, and a `?` shortcut overlay.
 - **Section markers** (Intro, Verse, Pre-Chorus, Chorus, Post-Chorus, Rap,
   Bridge, Dance Break, Final Chorus, Outro) and **fanchant/lyric lines**
   shown during gameplay.

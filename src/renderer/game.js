@@ -570,13 +570,12 @@
         }
       }
     }
-    // Beat lines scrolling with the chart.
-    const beatMs = 60000 / G.map.bpm;
-    const firstBeat = Math.floor((pos - G.map.offsetMs) / beatMs);
+    // Beat lines scrolling with the chart (piecewise tempo map:
+    // spacing changes at BPM-change points).
     ctx.strokeStyle = 'rgba(255,255,255,0.13)';
-    for (let b = firstBeat; b < firstBeat + 12; b++) {
-      const t = G.map.offsetMs + b * beatMs;
-      const y = receptorY - ((t - pos) / approachMs) * receptorY;
+    for (const line of logic.gridLinesInRange(
+      G.map.timingPoints || G.map, pos - 300, pos + approachMs, 1)) {
+      const y = receptorY - ((line.time - pos) / approachMs) * receptorY;
       if (y < 0 || y > receptorY) continue;
       ctx.beginPath(); ctx.moveTo(fieldX, y); ctx.lineTo(fieldX + fieldW, y); ctx.stroke();
     }
