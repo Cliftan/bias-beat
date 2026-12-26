@@ -36,6 +36,47 @@ Original I AM findings:
   * Difficulty = more layers followed (vocal -> +drums -> +16ths),
     not the same chart sped up.
 
+Clifton playtest calibration (2026-12-26): ENHYPEN - Bloody
+Paradise is his reference "good map"; the first six starter maps
+(Hype Boy / LOVE DIVE / Dynamite / What is Love? / ANTIFRAGILE /
+God's Menu) are the ones he dislikes. Measured differences
+(Comeback unless noted) — NPS, LN share (36%) and chord share
+(~32%) are IDENTICAL by construction, so they are not the reason:
+  * Section contrast: Bloody chorus/verse density 1.58x (Spotlight
+    1.86x, Debut 1.61x) vs first-six Comeback 1.05-1.21x (avg 1.11).
+    First maps feel flat: verses charted almost as dense as choruses.
+    -> SECTION_NPB spread widened (chorus/verse ~1.7x), energy
+    factor narrowed so loud verses cannot saturate to chorus level.
+  * Eighth-note groove vs forced 16ths: Bloody 130 BPM, 33% of
+    intervals are 16ths, 53% eighths. Low-BPM first maps hit the
+    same NPS target by stuffing 16ths (Hype Boy 100 BPM 50%,
+    ANTIFRAGILE 105 BPM 50%, LOVE DIVE 118 BPM 50%) — busy/fiddly
+    instead of groovy. -> BPM compensation capped ~1.02 (accept
+    lower NPS at low BPM; chart the eighth groove), 16th penalty
+    raised, max stream run 12 -> 8 slots.
+  * Length/fatigue: Bloody 2:11 / 762 Comeback notes vs first-six
+    avg 3:10 / 1071 notes. Short + chorus-first (hook at 0:09,
+    breakdown + post-chorus variety) beats long uniform charts.
+    Prefer short songs / short cuts; taper phrase-end bars harder.
+  * Onset alignment: Bloody note heads sit on stronger audio
+    onsets (95.8/89.0/74.3% by tier vs first-six avg
+    84.8/78.5/69.1%). Percussive songs chart better; weight onset
+    score higher vs grid accent. Breathing gaps >1 beat: Bloody
+    Comeback 2.8% of intervals vs first-six 0.96% — leave holes.
+  * Motif repetition: Bloody Debut/Spotlight bar-pattern similarity
+    0.67/0.64 vs first-six 0.65/0.56. -> motif bonuses raised.
+  * Short structural LNs are FINE for Clifton in this style: Bloody
+    has 36% short (median 0.5 beat) holds incl. paired holds and
+    he likes it. His "sliders seem off" complaint was about
+    uniform half-beat holds in vocal-flow charts (Lit Pop), where
+    sparse long phrase-end sustains + complex singles apply
+    instead. Do not globally cut LN share; match LN style to song
+    type (percussive eighth-groove = short structural LNs;
+    vocal-led = sparse long sustains, same set all tiers).
+  * Sweet spot so far: ~125-135 BPM, ~2:00-2:30, strong section
+    contrast, eighth-based patterns with 16th bursts only in
+    choruses. Magnetic (131 BPM) shares most Bloody traits.
+
 Tiers (v2.2): Debut / Spotlight / Comeback (+ Encore = Comeback
 params). Spotlight is the middle tier, added 2026-12-24 at Clifton's
 request so sets are not just easy/hard. Corpus rationale: human
@@ -119,26 +160,32 @@ class Audio:
 SECTION_NPB = {  # notes per beat (incl. chord notes): debut/spotlight/comeback
     # spotlight column ~= midpoint of debut and effective comeback
     # (comeback column x1.15 via TIERS npb_mult), tuned 2026-12-24.
-    'intro':(0.85,1.15,1.25),'verse':(1.15,1.60,1.75),'pre':(1.05,1.50,1.65),
-    'chorus':(1.55,2.15,2.35),'post':(1.45,2.00,2.2),'bridge':(0.85,1.20,1.35),
-    'breakdown':(0.7,1.00,1.1),'build':(1.2,1.70,1.9),'rap':(1.35,1.90,2.1),
-    'dance':(1.4,2.00,2.2),'drop':(1.5,2.10,2.3),'outro':(0.8,1.10,1.2),
-    'final':(1.65,2.30,2.5),
+    # Spread widened 2026-12-26 (Bloody Paradise calibration):
+    # chorus/verse ratio ~1.65-1.7x so verses breathe and choruses
+    # pay off; first-six maps measured only ~1.1x and felt flat.
+    'intro':(0.75,1.00,1.10),'verse':(1.00,1.35,1.45),'pre':(0.95,1.30,1.40),
+    'chorus':(1.65,2.25,2.45),'post':(1.50,2.05,2.25),'bridge':(0.75,1.05,1.15),
+    'breakdown':(0.60,0.85,0.95),'build':(1.15,1.60,1.80),'rap':(1.20,1.70,1.90),
+    'dance':(1.45,2.05,2.25),'drop':(1.55,2.15,2.35),'outro':(0.70,0.95,1.05),
+    'final':(1.75,2.40,2.60),
 }
 # Per-tier parameters. debut/comeback values reproduce v2.1 exactly;
 # encore is an alias for comeback. spotlight is the middle tier:
 # human-Normal-low density, selective 16ths, ~20% chords, ~32% LN.
 TIERS = {
-    'debut': dict(npb_col=0, npb_mult=1.0, bpm_ref=122, bpm_lo=0.60, bpm_hi=1.12,
+    # bpm_hi capped ~1.02 (2026-12-26): at low BPM accept lower NPS
+    # and chart the eighth-note groove instead of forcing 16ths to
+    # hit a constant NPS target (Hype Boy/ANTIFRAGILE lesson).
+    'debut': dict(npb_col=0, npb_mult=1.0, bpm_ref=122, bpm_lo=0.60, bpm_hi=1.02,
                   sixteenth_penalty=0.85, min_gap=2, max_run=99,
                   chord_target=0.10, chord_beats_only=True, chord_fl_min=0.35,
                   ln_target=0.28, ln_cap_steps=3, ln_min_steps=2),
-    'spotlight': dict(npb_col=1, npb_mult=0.95, bpm_ref=126, bpm_lo=0.62, bpm_hi=1.22,
-                  sixteenth_penalty=0.35, min_gap=1, max_run=6,
+    'spotlight': dict(npb_col=1, npb_mult=0.95, bpm_ref=126, bpm_lo=0.62, bpm_hi=1.05,
+                  sixteenth_penalty=0.45, min_gap=1, max_run=5,
                   chord_target=0.20, chord_beats_only=False, chord_fl_min=0.28,
                   ln_target=0.32, ln_cap_steps=2, ln_min_steps=1),
-    'comeback': dict(npb_col=2, npb_mult=1.15, bpm_ref=122, bpm_lo=0.60, bpm_hi=1.12,
-                  sixteenth_penalty=0.02, min_gap=1, max_run=12,
+    'comeback': dict(npb_col=2, npb_mult=1.15, bpm_ref=122, bpm_lo=0.60, bpm_hi=1.02,
+                  sixteenth_penalty=0.18, min_gap=1, max_run=8,
                   chord_target=0.34, chord_beats_only=False, chord_fl_min=0.35,
                   ln_target=0.36, ln_cap_steps=2, ln_min_steps=1),
 }
@@ -190,7 +237,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         onset = lw*fl+mw*fm+hw*fh
         phase=i%4
         accent = [1.0,0.25,0.55,0.3][phase] + (0.35 if i%16==0 else 0)
-        score = onset*1.6 + accent*0.55
+        score = onset*1.9 + accent*0.45  # onset-first (Bloody calibration)
         if phase%2==1: score -= tier['sixteenth_penalty']  # debut: 16ths are rare grace; spotlight: selective bursts
         slots.append(dict(i=i,t=t,kind=kind,score=score,fl=fl,fm=fm,fh=fh,
                           onset=onset,rms=au.mean_at(au.rms,t,t+step),
@@ -218,15 +265,15 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
         kind=bar[0]['kind']
         npb = SECTION_NPB[kind][tier['npb_col']]*tier['npb_mult']*float(np.clip(tier['bpm_ref']/bpm,tier['bpm_lo'],tier['bpm_hi']))  # cap NPS at high BPM
         energy = np.mean([s['rms'] for s in bar])
-        target = npb*4*float(np.clip(0.72+energy*0.55,0.72,1.22))
+        target = npb*4*float(np.clip(0.78+energy*0.35,0.78,1.12))  # narrow: loud verses must not saturate to chorus density
         # phrase-end breathing: last bar of 4-bar phrase slightly lighter
-        if bi%4==3: target*=0.88
+        if bi%4==3: target*=0.82  # phrase-end breathing (Bloody gaps)
         k_notes = max(2, round(target))
         tid=template_of[bi]
         cand=[]
         for pos,s in enumerate(bar):
             sc=s['score']
-            if tid in template_slots and pos in template_slots[tid]: sc+=0.35  # motif repeat (humans vary motifs)
+            if tid in template_slots and pos in template_slots[tid]: sc+=0.50  # motif repeat (humans vary motifs)
             if bi%4==3 and pos>=14: sc-=0.35  # breathing room
             cand.append((sc,pos,s))
         cand.sort(key=lambda x:-x[0])
@@ -281,7 +328,7 @@ def chart_song(audio_path, meta, difficulty, swing_ms=0):
                     if b-a==1 and lane-b==1: cost-=0.55  # stair up
                     if b-a==-1 and lane-b==-1: cost-=0.55
                     if lane==a and lane!=b: cost+=0.30   # avoid mechanical ABAB trills
-            if tid in template_lanes and template_lanes[tid].get(pos)==lane: cost-=0.5
+            if tid in template_lanes and template_lanes[tid].get(pos)==lane: cost-=0.65  # motif lane repeat
             if cost<best_cost: best_cost=cost;best=lane
         note=dict(time=round(s['t']),lane=best,_slot=s,_t=s['t'])
         notes.append(note); lane_count[best]+=1; last_lane_time[best]=s['t']
