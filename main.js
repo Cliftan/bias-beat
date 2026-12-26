@@ -18,6 +18,7 @@ const path = require('path');
 const config = require('./src/core/config.js');
 const fileImport = require('./src/core/fileImport.js');
 const { createDataStore } = require('./src/core/dataStore.js');
+const logic = require('./src/core/logic.js');
 
 let win = null;
 let rendererReady = false;
@@ -178,6 +179,19 @@ if (!gotSingleInstanceLock) {
 /* ---------- auto-update (electron-updater, GitHub Releases) ---------- */
 let autoUpdater = null;
 let autoCheckUpdates = true;
+/* Admin test channel (opt-in prerelease updates). Default mirrors
+ * mergeSettings: on for admin (prerelease) builds with no explicit
+ * choice, off for stable players; renderer sends the saved toggle
+ * via update:set-admin-channel on load and on every change. */
+let adminTestChannel = app.getVersion().includes('-');
+function applyUpdateChannel(updater) {
+  const cfg = logic.updateChannelConfig(adminTestChannel, app.getVersion());
+  // channel setter forces allowDowngrade=true; set it after.
+  updater.channel = cfg.channel;
+  updater.allowPrerelease = cfg.allowPrerelease;
+  updater.allowDowngrade = cfg.allowDowngrade;
+  return cfg;
+}
 let updateState = { state: 'idle', version: app.getVersion(), message: '' };
 
 function sendUpdateState() {
@@ -217,6 +231,7 @@ function initUpdater() {
   }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  applyUpdateChannel(autoUpdater);
   autoUpdater.on('checking-for-update', () =>
     setUpdateState({ state: 'checking', message: 'Checking for updates…' }));
   autoUpdater.on('update-available', info =>
@@ -1252,6 +1267,11 @@ function runSmoke(window) {
         await sleep(200);
         out.hitsoundPills = document.querySelectorAll('#hitsound-pills .hitsound-pill').length === 14 &&
           document.querySelector('#hitsound-pills .hitsound-pill.active').dataset.style === 'pop';
+        out.adminChannelToggle = !!document.querySelector('#set-admin-channel') &&
+          document.querySelector('#set-admin-channel').checked ===
+            window.BF.state.settings.adminTestChannel &&
+          window.BF.logic.updateChannelConfig(true, '1.7.3').allowPrerelease === true &&
+          window.BF.logic.updateChannelConfig(false, '1.7.3').allowPrerelease === false;
         window.BF.showResults({ mapId: 'tutorial-1', title: 'Tutorial 1', artist: 'Bias Beat',
           difficultyName: 'Tutorial', keys: 4, rate: 1, grade: 'S', score: 999999,
           accuracy: 98.42, maxCombo: 1058,
@@ -1397,6 +1417,7 @@ function runSmoke(window) {
         checks.altScrollMaster && checks.altArrowChannel &&
         checks.photocardHero && checks.binderIdentity && checks.noBottomLightsOrTicker &&
         checks.albumTint && checks.defaultSkinA2 && checks.hitsoundPills &&
+        checks.adminChannelToggle &&
         checks.encoreResults;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
@@ -1517,6 +1538,11 @@ ipcMain.handle('update:set-auto-check', (_e, on) => {
   autoCheckUpdates = !!on;
   return autoCheckUpdates;
 });
+ipcMain.handle('update:set-admin-channel', (_e, on) => {
+  adminTestChannel = !!on;
+  if (autoUpdater) applyUpdateChannel(autoUpdater);
+  return adminTestChannel;
+});
 ipcMain.handle('settings:export', async (_e, content) => {
   const result = await dialog.showSaveDialog(win, {
     defaultPath: 'bias-beat-settings.json',
@@ -1561,7 +1587,7 @@ ipcMain.handle('skin:import', async () => {
 });
 ipcMain.handle('app:info', () => ({
   name: config.APP_NAME, userData: dataDir(), version: app.getVersion(),
-  packaged: app.isPackaged, updateState, appliedFpsCap
+  packaged: app.isPackaged, updateState, appliedFpsCap, adminTestChannel
 }));
 /* Relaunch so a changed FPS cap's Chromium switches take effect.
  * Renderer flushes its save first; drain the write queue here too. */

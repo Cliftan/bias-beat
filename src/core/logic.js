@@ -477,6 +477,7 @@
     mirror: false,
     random: false,
     autoCheckUpdates: true,
+    adminTestChannel: false, // opt-in prerelease (admin) updates
     pauseKey: 'Escape',
     restartKey: 'Backquote',
     keybinds4: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
@@ -505,7 +506,7 @@
 
   /* Backward compatible with v1.1 saves: missing fields get defaults,
    * every field is type-checked and clamped. */
-  function mergeSettings(saved) {
+  function mergeSettings(saved, appVersion) {
     const src = saved && typeof saved === 'object' ? saved : {};
     const out = Object.assign({}, DEFAULT_SETTINGS, src);
     out.scrollSpeed = num(src.scrollSpeed, DEFAULT_SETTINGS.scrollSpeed, 0.4, 2.8);
@@ -591,6 +592,13 @@
     out.mirror = bool(src.mirror, false);
     out.random = bool(src.random, false);
     out.autoCheckUpdates = bool(src.autoCheckUpdates, true);
+    // Admin test channel: default off for players. An admin
+    // (prerelease) build with no explicit choice defaults ON, so
+    // installing a test build never offers a downgrade back to
+    // stable before the toggle is found; an explicit off sticks
+    // and returns the install to stable (see updateChannelConfig).
+    out.adminTestChannel = bool(src.adminTestChannel,
+      String(appVersion || '').includes('-'));
     out.pauseKey = keyCode(src.pauseKey, 'Escape');
     out.restartKey = keyCode(src.restartKey, 'Backquote');
     out.keybinds4 = keybindList(src.keybinds4, DEFAULT_SETTINGS.keybinds4);
@@ -1223,6 +1231,38 @@
     return Math.round(clamp((Number(current) || 0) + (Number(delta) || 0), 0, 1) * 100) / 100;
   }
 
+  /* Update channels (admin test channel, 2026-12-26).
+   * Admin builds are GitHub prereleases versioned
+   * <next-patch>-beta.<run> (e.g. 1.7.4-beta.42): greater than
+   * the current stable, less than that patch's stable release,
+   * and increasing per run, so ordering vs stable and future
+   * public releases is plain semver. The prerelease component
+   * must be "beta": electron-updater's GitHub provider only
+   * treats alpha/beta as channels that may move between
+   * prerelease and stable; a custom component (e.g. -admin.1)
+   * would strand admin installs off future stable releases.
+   * User-facing naming stays "Admin test channel".
+   * - admin on:  allowPrerelease, channel beta, no downgrade.
+   * - admin off: stable only; allowDowngrade only when the
+   *   running build is itself a prerelease, so turning the
+   *   toggle off returns that install to the latest stable
+   *   instead of stranding it, while stable installs can
+   *   never downgrade. */
+  function updateChannelConfig(adminTestChannel, currentVersion) {
+    if (adminTestChannel) {
+      return { allowPrerelease: true, allowDowngrade: false, channel: 'beta' };
+    }
+    return { allowPrerelease: false,
+      allowDowngrade: String(currentVersion || '').includes('-'),
+      channel: 'latest' };
+  }
+  function adminBuildVersion(baseVersion, runNumber) {
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(baseVersion || ''));
+    const run = Math.max(1, Math.floor(Number(runNumber) || 1));
+    if (!m) return '0.0.1-beta.' + run;
+    return m[1] + '.' + m[2] + '.' + (Number(m[3]) + 1) + '-beta.' + run;
+  }
+
   return {
     JUDGEMENTS, HIT_WINDOW_MS, judge, accuracy, grade, clamp,
     hashString, mulberry32, sortNotes, validateChart, difficulty,
@@ -1237,6 +1277,7 @@
     previewPointMs, leadInMs, countInSchedule, countInDisplay,
     volumeHotkey, stepVolume,
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
+    updateChannelConfig, adminBuildVersion,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS
   };
 });

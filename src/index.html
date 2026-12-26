@@ -366,6 +366,11 @@
           <button id="btn-install-update" class="btn small primary" hidden>Restart to update</button>
         </div>
         <label class="row check"><input type="checkbox" id="set-auto-update"> Check for updates automatically</label>
+        <label class="row check"><input type="checkbox" id="set-admin-channel"> Admin test channel</label>
+        <p class="hint">Admin only: also auto-update to private test builds
+          (GitHub prereleases) before they are published. Off = stable
+          releases only. Turning it off on a test build returns this
+          install to the latest stable release.</p>
         <div class="btn-row wrap">
           <button id="btn-open-library" class="btn small">🌐 Beatmap Library</button>
           <button id="btn-open-userdata" class="btn small">📁 Open user-data folder</button>

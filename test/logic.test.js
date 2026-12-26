@@ -432,3 +432,37 @@ test('parseSeekTime: seconds and m:ss forms', () => {
   assert.equal(logic.parseSeekTime('1:75'), null);
   assert.equal(logic.parseSeekTime('-5'), null);
 });
+
+test('admin test channel: defaults, config, version ordering', () => {
+  // Players (stable, no choice): off. Admin build, no choice: on.
+  // Explicit choice always sticks.
+  assert.equal(logic.mergeSettings(null).adminTestChannel, false);
+  assert.equal(logic.mergeSettings(null, '1.7.3').adminTestChannel, false);
+  assert.equal(logic.mergeSettings({}, '1.7.4-beta.42').adminTestChannel, true);
+  assert.equal(logic.mergeSettings({ adminTestChannel: false }, '1.7.4-beta.42').adminTestChannel, false);
+  assert.equal(logic.mergeSettings({ adminTestChannel: true }, '1.7.3').adminTestChannel, true);
+  assert.equal(logic.mergeSettings({ adminTestChannel: 'yes' }, '1.7.3').adminTestChannel, false);
+  // Channel config: admin on gets prereleases, never downgrades;
+  // off is stable-only, downgrade only to leave a prerelease build.
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.3'),
+    { allowPrerelease: true, allowDowngrade: false, channel: 'beta' });
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.4-beta.42'),
+    { allowPrerelease: true, allowDowngrade: false, channel: 'beta' });
+  assert.deepEqual(logic.updateChannelConfig(false, '1.7.3'),
+    { allowPrerelease: false, allowDowngrade: false, channel: 'latest' });
+  assert.deepEqual(logic.updateChannelConfig(false, '1.7.4-beta.42'),
+    { allowPrerelease: false, allowDowngrade: true, channel: 'latest' });
+  // Version scheme: next patch prerelease, run-ordered.
+  assert.equal(logic.adminBuildVersion('1.7.3', 42), '1.7.4-beta.42');
+  assert.equal(logic.adminBuildVersion('1.7.4', 43), '1.7.5-beta.43');
+  assert.equal(logic.adminBuildVersion('2.0.0-beta.9', 10), '2.0.1-beta.10');
+  // Semver ordering (prerelease < its release, > previous stable):
+  const key = v => { const [core, pre] = v.split('-'); const n = core.split('.').map(Number);
+    return [n[0], n[1], n[2], pre ? 0 : 1, pre ? Number(pre.split('.')[1]) : 0]; };
+  const lt = (a, b) => { const x = key(a), y = key(b);
+    for (let i = 0; i < x.length; i++) { if (x[i] !== y[i]) return x[i] < y[i]; } return false; };
+  assert.ok(lt('1.7.3', logic.adminBuildVersion('1.7.3', 1)));
+  assert.ok(lt(logic.adminBuildVersion('1.7.3', 1), logic.adminBuildVersion('1.7.3', 2)));
+  assert.ok(lt(logic.adminBuildVersion('1.7.3', 999), '1.7.4'));
+  assert.ok(lt('1.7.4', logic.adminBuildVersion('1.7.4', 1000)));
+});

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('biasBeatAPI', {
   openUserData: () => ipcRenderer.invoke('app:open-user-data'),
   openLibrary: () => ipcRenderer.invoke('app:open-library'),
   setAutoCheckUpdates: (on) => ipcRenderer.invoke('update:set-auto-check', !!on),
+  setAdminTestChannel: (on) => ipcRenderer.invoke('update:set-admin-channel', !!on),
   exportSettings: (content) => ipcRenderer.invoke('settings:export', content),
   importSettings: () => ipcRenderer.invoke('settings:import'),
   exportSkin: (fileName, content) => ipcRenderer.invoke('skin:export', fileName, content),

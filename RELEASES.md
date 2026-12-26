@@ -13,9 +13,9 @@ asks for one.**
 2. **Note it in the pending changelog** — add a bullet under
    `## Unreleased (pending test)` at the top of `CHANGELOG.md`.
    This is the batch that will become the next release's notes.
-3. **Build a private test build for Clifton** (see below) and
-   deliver it to him with: what changed, what to test, and the
-   commit it was built from.
+3. **Build an admin test build** (see below); Clifton's install
+   auto-updates to it. Tell him what changed, what to test, and
+   the commit it was built from.
 4. **Clifton tests.** Feedback → more commits on `main`, more
    pending-changelog bullets, new test build if needed.
 5. **Publish only on Clifton's approval** (steps below). One
@@ -24,54 +24,66 @@ asks for one.**
 Urgent hotfix (game-breaking bug for players) is the only
 exception, and only if Clifton says so.
 
-## Private test builds
+## Admin test builds (auto-update channel)
 
-Preferred: the **Test build (private)** GitHub Actions workflow
-(`.github/workflows/test-build.yml`).
+Clifton approved an **admin auto-update channel** (2026-12-26):
+his install auto-updates to test builds, players stay on stable.
 
-- Trigger it manually: GitHub → Actions → "Test build (private)"
-  → Run workflow (or `gh workflow run test-build.yml`).
-- It runs tests, builds the Windows NSIS installer on a Windows
-  runner with `--publish never`, and uploads it as a workflow
-  **artifact** named `BiasBeat-Test-<short-sha>`.
-- Artifacts are only visible to people with repo access and
-  expire after 14 days. Nothing is tagged, no Release is created,
-  and the auto-update feed is untouched — players see nothing.
-- Clifton downloads the artifact zip, runs the installer, tests.
-  It installs over his current Bias Beat (same app id, settings
-  and maps preserved).
+- **Toggle:** Settings → General → **Admin test channel**
+  (default off). On = `allowPrerelease: true`, channel `beta`.
+  Off = stable only. Turning it off while running a test build
+  allows the one downgrade back to the latest stable; stable
+  installs can never downgrade. An admin build with no explicit
+  choice defaults the toggle on, so installing a test build
+  never offers a downgrade back to stable first.
+- **Build:** trigger the **Admin test build (prerelease)**
+  workflow (`.github/workflows/test-build.yml`, manual only, or
+  `gh workflow run test-build.yml -f note="..."`). It runs tests,
+  stamps an admin version in CI only (not committed), builds the
+  NSIS installer on Windows, and publishes a GitHub
+  **prerelease** with installer + `beta.yml` + `latest.yml` copy
+  + blockmap, titled "Admin test build <version>" with the
+  commit SHA in the notes. The installer is also uploaded as a
+  workflow artifact (14 days) for direct delivery.
+- **Version scheme:** `<next-patch>-beta.<run-number>`, e.g.
+  stable 1.7.3 → admin `1.7.4-beta.42`. Semver ordering:
+  above current stable, increasing per run, below the eventual
+  `1.7.4` stable — so admin installs roll forward onto the
+  public release when it publishes, and the next batch becomes
+  `1.7.5-beta.<run>`. The `beta` component is required:
+  electron-updater's GitHub provider only treats alpha/beta as
+  channels that may move between prerelease and stable; a
+  custom component (`-admin.1`) would strand admin installs
+  off future stable releases. User-facing name stays
+  "Admin test channel".
+- **First install:** Clifton runs one admin installer manually
+  and enables the toggle once (admin builds default it on);
+  every later admin build auto-updates like a public release.
+
+### Why admin builds can't leak to players
+
+Verified 2026-12-26 against `electron-updater` 6.8.x
+(`AppUpdater.js`, `providers/GitHubProvider.js`) and `main.js`:
+
+- Stable installs (toggle off) get `allowPrerelease: false`
+  set explicitly — overriding electron-updater's default of
+  enabling it for prerelease-versioned builds — so the GitHub
+  provider resolves via `/releases/latest`, which excludes
+  prereleases. Admin prereleases are invisible to players and
+  to the library's `/download-game` (which reads the latest
+  stable `latest.yml`).
+- Toggle on sets `allowPrerelease: true` + `channel: 'beta'`,
+  so the provider picks the newest release overall (admin
+  prerelease or stable, whichever is newer) and fetches
+  `beta.yml` (falling back to `latest.yml`).
+- `allowDowngrade` is set explicitly after `channel` (the
+  channel setter forces it true): false on the admin channel,
+  and off-channel only true when the running build is itself
+  a prerelease (the return-to-stable path).
 
 Local alternative (Windows machine): `npm run dist:win` builds
-the same installer into `dist/` with `--publish never`.
-
-### Why test builds can't leak to players
-
-Verified 2026-12-26 against the installed `electron-updater`
-(6.8.x) and `main.js`:
-
-- `main.js` never sets `autoUpdater.allowPrerelease`.
-- electron-updater defaults `allowPrerelease` to `false` unless
-  the running version itself is a prerelease (e.g. `1.8.0-beta.1`).
-  Bias Beat versions are stable (`1.7.3`), so it stays `false`.
-- With `allowPrerelease: false`, the GitHub provider resolves the
-  latest version via GitHub's `/releases/latest`, which excludes
-  drafts and prereleases. Draft/prerelease builds are therefore
-  invisible to installed apps.
-- `allowDowngrade` also defaults to `false`, so a test build can
-  never be "updated" backwards to the public release.
-
-Two consequences to respect:
-
-- **Never use a prerelease version string** (`-beta`, `-test`, …)
-  in `package.json` for a test build: that flips
-  `allowPrerelease` on inside that build. Keep the current stable
-  version number; identify test builds by commit SHA (the
-  artifact name already does).
-- A GitHub **draft** release would also be safe (invisible to
-  `/releases/latest` and to the public), but workflow artifacts
-  are simpler and self-expiring, so drafts aren't needed.
-  A public **prerelease** is safe for the updater but visible to
-  anyone browsing the repo — don't use it for untested builds.
+a plain installer into `dist/` with `--publish never` (stable
+version number, no channel) for one-off manual testing.
 
 ## Publishing (only when Clifton asks)
 
@@ -96,8 +108,9 @@ Two consequences to respect:
 
 ## Test checklist to send with each test build
 
-- Built from commit `<sha>` on `main`; version still shows the
-  last public version (that's expected — no bump until publish).
+- Built from commit `<sha>` on `main`; version shows the admin
+  prerelease (e.g. `1.7.4-beta.42`) — public version is unchanged
+  until publish.
 - What changed since the last test build / public release
   (copy from the pending changelog).
 - Specific things to try, especially anything feel-based

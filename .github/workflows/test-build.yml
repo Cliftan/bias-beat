@@ -1,26 +1,29 @@
-name: Test build (private)
+name: Admin test build (prerelease)
 
-# Private test installer for Clifton to admin/test before any public
-# release (see RELEASES.md). Manual trigger only. Builds with
-# --publish never and uploads the installer as a workflow artifact:
-# visible only to people with repo access, expires in 14 days, no
-# tag, no GitHub Release, auto-update feed untouched.
+# Admin test channel build for Clifton (see RELEASES.md). Manual
+# trigger only. Publishes a GitHub *prerelease* (never "latest"):
+# stable installs ignore prereleases, installs with Settings ->
+# General -> "Admin test channel" on auto-update to it.
+# Version is <next-patch>-beta.<run-number> (e.g. 1.7.4-beta.42):
+# above the current stable, below that patch's stable release.
+# The beta component is electron-updater's channel mechanism;
+# user-facing naming is "Admin test channel".
 
 on:
   workflow_dispatch:
     inputs:
       note:
-        description: 'What is in this test build (shown in the run name)'
+        description: 'What is in this admin build (release notes)'
         required: false
         default: ''
 
-run-name: Test build ${{ github.sha }} ${{ inputs.note }}
+run-name: Admin test build ${{ github.sha }} ${{ inputs.note }}
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  test-build-windows:
+  admin-build-windows:
     runs-on: windows-latest
     steps:
       - name: Check out
@@ -38,13 +41,56 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build NSIS installer (no publish)
-        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Stamp admin version (CI only, not committed)
+        shell: pwsh
+        run: |
+          node -e "
+            const fs = require('fs');
+            const logic = require('./src/core/logic.js');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const version = logic.adminBuildVersion(pkg.version, process.env.GITHUB_RUN_NUMBER);
+            pkg.version = version;
+            pkg.build.publish[0].releaseType = 'prerelease';
+            pkg.build.publish[0].channel = 'beta';
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+            const cfg = 'src/core/config.js';
+            fs.writeFileSync(cfg, fs.readFileSync(cfg, 'utf8')
+              .replace(/APP_VERSION: '[^']+'/, \"APP_VERSION: '\" + version + \"'\"));
+            fs.appendFileSync(process.env.GITHUB_ENV,
+              'ADMIN_VERSION=' + version + '\nADMIN_TAG=v' + version + '\n');
+            console.log('Admin version: ' + version);
+          "
 
-      - name: Upload private test installer artifact
+      - name: Build NSIS installer and publish prerelease
+        run: npx electron-builder --win nsis --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_PRE_RELEASE: 'true'
+
+      - name: Add latest.yml copy + label the prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          # beta.yml is the channel file admin installs fetch;
+          # latest.yml copy keeps generic tooling working.
+          Copy-Item dist/beta.yml dist/latest.yml -Force
+          gh release upload "$env:ADMIN_TAG" dist/latest.yml --clobber
+          $notes = "Admin test build from commit $env:GITHUB_SHA. " +
+            "Installs with Settings -> General -> Admin test channel on " +
+            "auto-update to this; stable installs ignore it. $env:NOTE"
+          gh release edit "$env:ADMIN_TAG" --prerelease `
+            --title "Admin test build $env:ADMIN_VERSION" --notes $notes
+          gh release view "$env:ADMIN_TAG"
+
+      - name: Upload admin installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BiasBeat-Test-${{ github.sha }}
-          path: dist/BiasBeat-Setup-*.exe
+          name: BiasBeat-Admin-${{ env.ADMIN_VERSION }}-${{ github.sha }}
+          path: |
+            dist/BiasBeat-Setup-*.exe
+            dist/beta.yml
+            dist/latest.yml
           if-no-files-found: error
           retention-days: 14

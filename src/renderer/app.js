@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
 
   const state = {
-    settings: logic.mergeSettings(null),
+    settings: logic.mergeSettings(null, config.APP_VERSION),
     scores: {},       // mapId -> best result
     customMaps: [],
     tutorialDone: {}, // tutorialId -> true
@@ -1577,6 +1577,9 @@
     if (window.biasBeatAPI && window.biasBeatAPI.setAutoCheckUpdates) {
       window.biasBeatAPI.setAutoCheckUpdates(s.autoCheckUpdates);
     }
+    if (window.biasBeatAPI && window.biasBeatAPI.setAdminTestChannel) {
+      window.biasBeatAPI.setAdminTestChannel(s.adminTestChannel);
+    }
     drawSettingsPreview();
   }
   window.BF.applySettingsGlobal = applySettingsGlobal;
@@ -1619,6 +1622,7 @@
     updateHitsoundDesc();
     check('set-mute-blur', s.muteOnBlur);
     check('set-auto-update', s.autoCheckUpdates);
+    check('set-admin-channel', s.adminTestChannel);
     set('mod-rate', String(s.rate));
     check('mod-mirror', s.mirror);
     check('mod-random', s.random);
@@ -2524,6 +2528,15 @@
     };
     // General
     check('set-auto-update', 'autoCheckUpdates');
+    check('set-admin-channel', 'adminTestChannel', async () => {
+      // Apply the channel in main first, then check immediately so
+      // turning it on fetches the newest test build and turning it
+      // off on a test build offers the return to stable.
+      if (window.biasBeatAPI && window.biasBeatAPI.setAdminTestChannel) {
+        await window.biasBeatAPI.setAdminTestChannel(s().adminTestChannel);
+        renderUpdateStatus(await window.biasBeatAPI.checkForUpdates());
+      }
+    });
     $('btn-open-library').onclick = async () => {
       if (window.biasBeatAPI && window.biasBeatAPI.openLibrary) await window.biasBeatAPI.openLibrary();
       else window.open(config.LIBRARY_URL, '_blank');
@@ -2563,7 +2576,7 @@
         }
         if (!text) return;
         const parsed = JSON.parse(text);
-        state.settings = logic.mergeSettings(parsed.settings || parsed);
+        state.settings = logic.mergeSettings(parsed.settings || parsed, config.APP_VERSION);
         renderSettings(); updateKeysHint(); saveDataSoon();
         toast('Settings imported.');
       } catch (e) { toast('Could not import settings: ' + e.message); }
@@ -2573,7 +2586,7 @@
         'Scroll speed, offset, volumes, skin, effects, keybinds and everything else ' +
         'go back to defaults. Your maps and scores are untouched.');
       if (!ok) return;
-      state.settings = logic.mergeSettings(null);
+      state.settings = logic.mergeSettings(null, config.APP_VERSION);
       renderSettings(); updateKeysHint(); saveDataSoon();
       if (window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
         await window.biasBeatAPI.setFullscreen(false);
@@ -2619,7 +2632,7 @@
     try {
       const saved = await window.BF.storage.loadData();
       if (saved) {
-        state.settings = logic.mergeSettings(saved.settings);
+        state.settings = logic.mergeSettings(saved.settings, config.APP_VERSION);
         state.scores = saved.scores || {};
         state.customMaps = Array.isArray(saved.customMaps) ? saved.customMaps : [];
         state.tutorialDone = saved.tutorialDone && typeof saved.tutorialDone === 'object' ? saved.tutorialDone : {};
