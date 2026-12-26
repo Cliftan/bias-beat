@@ -27,7 +27,8 @@
     keysDown: new Set(), laneFlash: [], raf: 0, particles: [], hitFx: [], shakeUntil: 0,
     countInClicks: [],
     fpsFrames: 0, fpsValue: 0, fpsWindowStart: 0,
-    audioBuffer: null, bgImage: null, bgCache: null, fieldCache: null, noteDrawStart: 0, startedAt: 0
+    audioBuffer: null, bgImage: null, bgCache: null, fieldCache: null, noteDrawStart: 0, startedAt: 0,
+    loadGen: 0, bgFadeStart: 0
   };
 
   /* Frame pacing (v1.4.5): uncapped caps pace via frameLoop; paused
@@ -64,20 +65,53 @@
     return null; // built-in procedural
   }
 
+  /* Loads + fully decodes the background, returning the image (or
+   * null). Assignment happens in start() behind a generation guard
+   * so a slow load from a previous stage can never land late. */
   async function loadBackground(map) {
-    G.bgImage = null;
-    if (!map.background) return;
+    if (!map.background) return null;
     try {
       let url = map.background.dataUrl;
       if (!url && map.background.storedName) {
         const bytes = await window.BF.storage.readFileBytes('background', map.background);
         url = window.BF.storage.bytesToDataUrl(bytes, 'image/png');
       }
-      if (!url) return;
+      if (!url) return null;
       const img = new Image();
-      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
-      G.bgImage = img;
-    } catch (e) { G.bgImage = null; }
+      img.src = url;
+      await img.decode();
+      return img;
+    } catch (e) { return null; }
+  }
+
+  /* Paint the placeholder stage backdrop (new map's hue gradient).
+   * Called synchronously when a stage starts, before any await, so
+   * the canvas never shows the previous song's last frame while the
+   * new audio/background decode. */
+  function paintPlaceholder(map) {
+    const cv = canvas();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = cv.clientWidth || window.innerWidth;
+    const H = cv.clientHeight || window.innerHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    placeholderFill(ctx, W, H, map && map.hue != null ? map.hue : 320);
+  }
+
+  function placeholderFill(ctx, W, H, hue) {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'hsl(' + hue + ',65%,18%)');
+    grad.addColorStop(0.6, 'hsl(' + ((hue + 40) % 360) + ',65%,24%)');
+    grad.addColorStop(1, '#090614');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 90; i++) {
+      const x = ((i * 173) % Math.max(1, W)), y = H * 0.72 + ((i * 97) % Math.max(1, H * 0.26));
+      ctx.fillStyle = 'hsla(' + ((hue + i * 7) % 360) + ',95%,75%,0.18)';
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   async function start(map, opts) {
@@ -96,23 +130,38 @@
     G.lastJudgement = null; G.lastErrorMs = null; G.errors = [];
     G.keysDown.clear(); G.particles = []; G.hitFx = []; G.shakeUntil = 0;
     G.laneFlash = new Array(map.keys).fill(0);
-    G.finished = false; G.paused = false; G.noteDrawStart = 0; G.bgCache = null; G.fieldCache = null;
+    G.finished = false; G.paused = false; G.noteDrawStart = 0;
+    G.bgImage = null; G.bgCache = null; G.fieldCache = null; G.bgFadeStart = 0;
+    const gen = ++G.loadGen;
 
     window.BF.showScreen('game');
+    // Same synchronous turn as showing the screen: wipe the previous
+    // stage's frame and paint this map's placeholder before the
+    // browser can present anything. No stale background flash.
+    paintPlaceholder(map);
     document.getElementById('pause-overlay').hidden = true;
     document.getElementById('fail-overlay').hidden = true;
 
     window.BF.audio.ensureCtx();
     window.BF.audio.setVolumes(settings.musicVolume, settings.sfxVolume, settings.masterVolume);
     window.BF.audio.setHitsoundStyle(settings.hitsoundStyle);
+    let audioBuffer, bgImage;
     try {
-      G.audioBuffer = await loadAudioFor(map);
+      // Audio + background decode in parallel; the stage only starts
+      // once both are ready, so count-in never runs over a placeholder
+      // that swaps mid-beat.
+      [audioBuffer, bgImage] = await Promise.all([loadAudioFor(map), loadBackground(map)]);
     } catch (e) {
+      if (gen !== G.loadGen) return;
       window.BF.toast('Could not load song audio: ' + e.message);
       window.BF.showScreen(G.returnTo === 'editor' ? 'editor' : 'stage');
       return;
     }
-    await loadBackground(map);
+    if (gen !== G.loadGen) return; // a newer stage superseded this load
+    G.audioBuffer = audioBuffer;
+    G.bgImage = bgImage;
+    G.bgCache = null;
+    G.bgFadeStart = bgImage ? performance.now() : 0;
     const durationMs = G.audioBuffer ? G.audioBuffer.duration * 1000 : map.durationMs;
     G.durationMs = durationMs;
     // Lead-in guarantees the first note is visible/readable at stage
@@ -145,8 +194,11 @@
   function stopAudio() { window.BF.audio.stop(); }
   function quit() {
     G.running = false;
+    G.loadGen++;
     loop.stop();
     stopAudio();
+    G.bgImage = null; G.bgCache = null; G.fieldCache = null;
+    paintPlaceholder(null);
     document.getElementById('pause-overlay').hidden = true;
     document.getElementById('fail-overlay').hidden = true;
     if (G.returnTo === 'editor') {
@@ -369,30 +421,27 @@
     layer.height = Math.max(1, Math.round(H * dpr));
     const c = layer.getContext('2d');
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Fade the photo in over the placeholder for ~280ms after load
+    // (skipped with reduce-motion). During the fade the layer is
+    // rebuilt per frame; afterwards it caches as before.
+    const fadeMs = (G.settings && G.settings.reduceMotion) ? 0 : 280;
+    const fade = G.bgImage && G.bgFadeStart
+      ? Math.min(1, (performance.now() - G.bgFadeStart) / Math.max(1, fadeMs)) : 1;
+    if (!G.bgImage || fade < 1) placeholderFill(c, W, H, hue);
     if (G.bgImage) {
       const scale = Math.max(W / G.bgImage.width, H / G.bgImage.height);
       const w = G.bgImage.width * scale, h = G.bgImage.height * scale;
       if (G.settings.bgBlur > 0) c.filter = 'blur(' + G.settings.bgBlur + 'px)';
+      c.globalAlpha = fade;
       /* Focal point upper-center (50% 35%): group-photo faces survive
        * the cover crop on non-16:9 windows. */
       c.drawImage(G.bgImage, (W - w) / 2, (H - h) * 0.35, w, h);
+      c.globalAlpha = 1;
       c.filter = 'none';
-    } else {
-      const grad = c.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, 'hsl(' + hue + ',65%,18%)');
-      grad.addColorStop(0.6, 'hsl(' + ((hue + 40) % 360) + ',65%,24%)');
-      grad.addColorStop(1, '#090614');
-      c.fillStyle = grad; c.fillRect(0, 0, W, H);
-      // Lightstick dots in the "crowd" (static in the cached layer).
-      for (let i = 0; i < 90; i++) {
-        const x = ((i * 173) % W), y = H * 0.72 + ((i * 97) % (H * 0.26));
-        c.fillStyle = 'hsla(' + ((hue + i * 7) % 360) + ',95%,75%,0.18)';
-        c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2); c.fill();
-      }
     }
     c.fillStyle = 'rgba(5,3,14,' + G.settings.bgDim + ')';
     c.fillRect(0, 0, W, H);
-    G.bgCache = { key, img: G.bgImage, canvas: layer };
+    if (fade >= 1) G.bgCache = { key, img: G.bgImage, canvas: layer };
     return layer;
   }
 
@@ -637,18 +686,33 @@
     }
     ctx.lineWidth = 1;
 
-    // HUD: score, accuracy, combo, judgement, health, progress.
+    // HUD: glass pills for score/accuracy (right) and song (left),
+    // combo, judgement, health, progress.
     const acc = logic.accuracy(G.counts);
+    const pill = (x, y, w, h) => {
+      ctx.fillStyle = 'rgba(10,6,26,0.55)';
+      roundRect(ctx, x, y, w, h, 16); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1;
+      roundRect(ctx, x, y, w, h, 16); ctx.stroke();
+    };
+    ctx.font = '800 28px "Segoe UI", sans-serif';
+    const scoreText = String(G.score).padStart(7, '0');
+    const scoreW = Math.max(150, ctx.measureText(scoreText).width + 36);
+    pill(W - 24 - scoreW, 20, scoreW, 66);
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#fff'; ctx.font = '800 30px "Segoe UI", sans-serif';
-    ctx.fillText(String(G.score).padStart(7, '0'), W - 28, 46);
-    ctx.font = '600 17px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
-    ctx.fillText(acc.toFixed(2) + '%', W - 28, 74);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(scoreText, W - 42, 54);
+    ctx.font = '700 16px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
+    ctx.fillText(acc.toFixed(2) + '%', W - 42, 78);
+    ctx.font = '700 15px "Segoe UI", sans-serif';
+    const titleText = G.map.title + ' — ' + G.map.artist;
+    const titleW = Math.min(W * 0.42, ctx.measureText(titleText).width + 36);
+    pill(24, 20, titleW, 66);
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 15px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.title + ' — ' + G.map.artist, 28, 40);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '13px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 28, 62);
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.fillText(titleText, 42, 48, titleW - 36);
+    ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '600 13px "Segoe UI", sans-serif';
+    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 42, 70);
 
     if (pos < 0) {
       // Ready state: title, countdown, and the first notes already
@@ -685,7 +749,8 @@
     } else if (G.combo >= 2 && G.settings.showCombo) {
       ctx.textAlign = 'center';
       ctx.fillStyle = skin.comboColor; ctx.font = '900 ' + Math.round(52 * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
-      ctx.fillText(G.combo + '', W / 2, H * G.settings.judgementY - 54);
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 3;
+      ctx.fillText(G.combo + '', W / 2, H * G.settings.judgementY - 54); ctx.restore();
       ctx.font = '700 14px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
       ctx.fillText('COMBO', W / 2, H * G.settings.judgementY - 32);
     }
@@ -708,7 +773,10 @@
 
     // Health bar (left) + progress (top).
     const barH = H * 0.55, barY = H * 0.22;
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillStyle = 'rgba(10,6,26,0.55)';
+    roundRect(ctx, 24, barY - 4, 16, barH + 8, 8); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'; roundRect(ctx, 24, barY - 4, 16, barH + 8, 8); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
     roundRect(ctx, 26, barY, 12, barH, 6); ctx.fill();
     const hpH = barH * (G.health / 100);
     const hpGrad = ctx.createLinearGradient(0, barY + barH, 0, barY);
@@ -716,8 +784,11 @@
     ctx.fillStyle = G.settings.noFail ? '#38b6ff' : hpGrad;
     roundRect(ctx, 26, barY + barH - hpH, 12, hpH, 6); ctx.fill();
     const progress = logic.clamp(pos / Math.max(1, G.durationMs || 1), 0, 1);
-    ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(0, 0, W, 5);
-    ctx.fillStyle = '#ff4fa3'; ctx.fillRect(0, 0, W * progress, 5);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(0, 0, W, 5);
+    const progGrad = ctx.createLinearGradient(0, 0, W, 0);
+    progGrad.addColorStop(0, '#ff4fa3'); progGrad.addColorStop(0.6, '#7c5cff');
+    progGrad.addColorStop(1, '#ffd166');
+    ctx.fillStyle = progGrad; ctx.fillRect(0, 0, W * progress, 5);
 
     // Hit-error tick bar.
     if (G.settings.showHitError) {
@@ -768,6 +839,7 @@
     frameStats: () => Object.assign(loop.stats(),
       { drawMsAvg: Math.round((G.drawMsAvg || 0) * 100) / 100 }),
     fpsValue: () => G.fpsValue,
+    bgState: () => ({ hasImage: !!G.bgImage, gen: G.loadGen }),
     keyLabel, SKIN_COLORS
   };
   // Silence unused warning for config (kept for future branding hooks).

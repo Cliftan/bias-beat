@@ -983,6 +983,34 @@ function runSmoke(window) {
         window.BF.game.quit();
         await sleep(250);
         window.BF.state.settings.countInBeats = 4;
+
+        // Stale-background regression: play a red-bg stage, quit, then
+        // start a blue-hue stage and sample the canvas in the SAME
+        // synchronous turn (before audio/bg decode). The placeholder
+        // must already be painted — never the previous song's frame.
+        const solidBg = color => {
+          const c = document.createElement('canvas'); c.width = c.height = 8;
+          const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, 8, 8);
+          return { dataUrl: c.toDataURL('image/png') };
+        };
+        const bgMapA = Object.assign({}, earlyMap, { id: 'smoke-bg-a', hue: 0, background: solidBg('#ff0000') });
+        const bgMapB = Object.assign({}, earlyMap, { id: 'smoke-bg-b', hue: 240, background: solidBg('#0000ff') });
+        await window.BF.startGame(bgMapA, {});
+        await sleep(500);
+        out.bgLoadedA = window.BF.game.bgState().hasImage;
+        window.BF.game.quit();
+        await sleep(200);
+        const startB = window.BF.startGame(bgMapB, {}); // not awaited: sample mid-load
+        const cv = document.getElementById('game-canvas');
+        const px = cv.getContext('2d').getImageData(
+          Math.floor(cv.width / 2), Math.floor(cv.height / 2), 1, 1).data;
+        out.noStaleBackground = px[0] < 150; // red frame would read ~255
+        await startB;
+        await sleep(400);
+        out.bgLoadedB = window.BF.game.bgState().hasImage;
+        window.BF.game.quit();
+        await sleep(200);
+
         window.BF.showScreen('stage'); window.BF.renderSongList();
         await sleep(200);
 
@@ -1073,6 +1101,7 @@ function runSmoke(window) {
         checks.countInScheduled && checks.countInGameplaySkin &&
         checks.countInRestartReplays && checks.countInOff &&
         checks.fpsCapUi && checks.fpsCapRestartPrompt && checks.fpsCapPromptClears &&
+        checks.bgLoadedA && checks.noStaleBackground && checks.bgLoadedB &&
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
