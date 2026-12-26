@@ -18,7 +18,7 @@
     "dist:portable": "electron-packager . \"Bias Beat\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --prune=true --ignore=\"^/dist($|/)\" --ignore=\"^/test($|/)\" --ignore=\"^/tools($|/)\" --ignore=\"^/\\.github($|/)\" --ignore=\"^/build($|/)\" --ignore=\"^/node_modules($|/)\" --ignore=\"^/\\.git($|/)\"",
     "release:win": "electron-builder --win nsis --x64 --publish always"
   },
-  "version": "1.7.2",
+  "version": "1.7.3",
   "dependencies": {
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.4"

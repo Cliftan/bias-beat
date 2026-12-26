@@ -836,9 +836,9 @@ body[data-screen="game"] #bg-glow::after { animation-play-state: paused; opacity
 
 /* ============================================================
  * v1.7 Photocard Stage (A3 menus) + A2 playfield identity.
- * Photocard hero, binder, fanchant ticker, lightstick ocean,
- * spotlight beams, album tint (--album, lerped in app.js).
- * Gameplay HUD stays regular: beams/ocean hide on game screen.
+ * Photocard hero, binder, spotlight beams, album tint
+ * (--album, lerped in app.js). Bottom lights + fanchant ticker
+ * removed in v1.7.3. Gameplay HUD regular: beams hide in game.
  * ============================================================ */
 :root {
   --album: #ff4fa3;
@@ -863,8 +863,10 @@ h1, h2, .brand-name, .now-title, .song-title, .photocard-title,
 #stage-beams { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
 #stage-beams span {
   position: absolute; top: -25vh; width: 30vw; height: 130vh;
-  background: linear-gradient(180deg, var(--album-soft), transparent 72%);
-  filter: blur(34px); opacity: 0.5; transform-origin: top center;
+  background: linear-gradient(90deg, transparent, var(--album-soft) 50%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent 72%);
+  mask-image: linear-gradient(180deg, #000, transparent 72%);
+  opacity: 0.4; transform-origin: top center;
   animation: beam-sway 11s ease-in-out infinite alternate;
 }
 #stage-beams span:nth-child(1) { left: 4vw; transform: rotate(14deg); }
@@ -872,25 +874,7 @@ h1, h2, .brand-name, .now-title, .song-title, .photocard-title,
   background: linear-gradient(180deg, rgba(124,92,255,0.42), transparent 72%); }
 #stage-beams span:nth-child(3) { left: 72vw; transform: rotate(-16deg); animation-delay: -8s; }
 @keyframes beam-sway { from { opacity: 0.32; } to { opacity: 0.58; } }
-/* Lightstick ocean: rows of coloured dots along the floor */
-#lightstick-ocean {
-  position: fixed; left: 0; right: 0; bottom: 0; height: 44px; z-index: 3;
-  pointer-events: none; opacity: 0.95;
-  background-image:
-    radial-gradient(circle, #ff8fc0 3.2px, transparent 3.8px),
-    radial-gradient(circle, #ffd166 3px, transparent 3.6px),
-    radial-gradient(circle, #7dd8ff 3px, transparent 3.6px),
-    radial-gradient(circle, #b79bff 2.8px, transparent 3.4px),
-    radial-gradient(circle, #ff8fc0 2.4px, transparent 3px);
-  background-size: 46px 44px, 58px 44px, 52px 44px, 64px 44px, 38px 44px;
-  background-position: 4px 2px, 26px 12px, 12px 20px, 38px 28px, 20px 34px;
-  background-repeat: repeat-x;
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 38%);
-  mask-image: linear-gradient(180deg, transparent, #000 38%);
-}
-body[data-screen="game"] #stage-beams,
-body[data-screen="game"] #lightstick-ocean { display: none; }
-.screen { padding-bottom: 56px; }
+body[data-screen="game"] #stage-beams { display: none; }
 
 /* Top bar: lightstick brand, pill nav, profile card */
 #topbar { padding: 10px 24px; background: rgba(11,8,23,0.55); border-bottom: none; box-shadow: none; }
@@ -1049,19 +1033,6 @@ body[data-screen="game"] #lightstick-ocean { display: none; }
 .mod-pill:has(input:checked) { background: linear-gradient(90deg, rgba(255,79,163,.5), rgba(124,92,255,.5));
   border-color: var(--accent); }
 .keys-line { margin: 10px 2px 0; }
-.fanchant-ticker {
-  display: flex; align-items: center; gap: 16px; border: 1px solid var(--line);
-  border-radius: 999px; padding: 11px 20px; background: rgba(10,6,26,0.55);
-  overflow: hidden; margin-top: 4px;
-}
-.fanchant-label { color: #ffb9d9; font-weight: 900; letter-spacing: 1.4px;
-  text-transform: uppercase; font-size: 12px; flex: 0 0 auto; }
-.fanchant-window { overflow: hidden; flex: 1; min-width: 0;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
-.fanchant-track { display: inline-block; white-space: nowrap; font-weight: 800;
-  letter-spacing: 0.8px; animation: fanchant-scroll 22s linear infinite; }
-@keyframes fanchant-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
 /* Binder */
 .stage-browser-head h1 { font-size: 31px; }
@@ -1232,15 +1203,15 @@ input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px;
 /* Overlays keep Photocard rounding */
 .overlay-card { border-radius: 28px; }
 #toast { border-radius: 999px; }
-#volume-overlay { border-radius: 22px; bottom: 96px; }
+#volume-overlay { border-radius: 22px; bottom: 40px; }
 
 /* Reduce motion: every v1.7 animation off */
 @media (prefers-reduced-motion: reduce) {
-  #stage-beams span, .fanchant-track, .preview-bar.playing .eq-bars i,
+  #stage-beams span, .preview-bar.playing .eq-bars i,
   .photocard-flip .photocard, .res-grade { animation: none; }
   .res-judge-track i { transition: none; }
 }
-body.reduce-motion #stage-beams span, body.reduce-motion .fanchant-track,
+body.reduce-motion #stage-beams span,
 body.reduce-motion .preview-bar.playing .eq-bars i,
 body.reduce-motion .photocard-flip .photocard, body.reduce-motion .res-grade { animation: none; }
 body.reduce-motion .res-judge-track i { transition: none; }

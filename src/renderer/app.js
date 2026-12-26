@@ -250,7 +250,8 @@
    * (custom maps preferred when present, so it spotlights the
    * player's own binder). */
   function dailySpotlightSet() {
-    const sets = groupSets(state.maps.length ? state.maps : allMaps());
+    const sets = state.visibleSets.length ? state.visibleSets
+      : groupSets(state.maps.length ? state.maps : allMaps());
     if (!sets.length) return null;
     const custom = sets.filter(x => !isTutorial(x.rep));
     const pool = custom.length ? custom : sets;
@@ -284,24 +285,54 @@
     if (pick) pick.textContent = 'Bias pick: ' + bias;
     const pickSub = $('bias-pick-sub');
     if (pickSub) pickSub.textContent = bests.length
-      ? bests.length + ' stage' + (bests.length === 1 ? '' : 's') + ' cleared · ocean glows pink'
-      : 'Lightstick ocean glows pink';
-  }
-  function updateFanchant(map) {
-    const track = $('fanchant-track');
-    if (!track || !map) return;
-    const chant = (map.artist || '').toUpperCase() + '! · ' +
-      (map.title || '').toUpperCase() + '! · 사랑해! · ENCORE! · ' +
-      (map.artist || '').toUpperCase() + '! · ' + (map.title || '').toUpperCase() + '! · ';
-    track.textContent = chant + chant;
+      ? bests.length + ' stage' + (bests.length === 1 ? '' : 's') + ' cleared'
+      : 'Your stage, your pick';
   }
 
   /* ---------- maps ---------- */
+  /* v1.7.3 launch fix: cleanMap() copies+sorts every note and
+   * difficulty() rescans/sorts them again — doing that for the whole
+   * binder on every list render was ~165ms of synchronous work with
+   * Clifton's 78 maps, before covers even loaded. Cache both, keyed
+   * by object identity + a notes fingerprint so edits invalidate. */
+  const cleanCache = new WeakMap();
+  function cleanCached(m) {
+    const notes = m.notes || [];
+    const hit = cleanCache.get(m);
+    if (hit && hit.notes === m.notes && hit.len === notes.length &&
+        hit.title === m.title && hit.artist === m.artist &&
+        hit.difficultyName === m.difficultyName &&
+        hit.background === m.background && hit.audio === m.audio &&
+        hit.bpm === m.bpm && hit.durationMs === m.durationMs) return hit.clean;
+    const clean = window.BF.parsers.cleanMap(m);
+    cleanCache.set(m, { clean, notes: m.notes, len: notes.length,
+      title: m.title, artist: m.artist, difficultyName: m.difficultyName,
+      background: m.background, audio: m.audio, bpm: m.bpm,
+      durationMs: m.durationMs });
+    return clean;
+  }
+  const ratingCache = new WeakMap();
+  function difficultyOf(map) {
+    const notes = (map && map.notes) || [];
+    const hit = ratingCache.get(map);
+    if (hit && hit.notes === map.notes && hit.len === notes.length &&
+        hit.first === (notes[0] && notes[0].time) &&
+        hit.last === (notes[notes.length - 1] && notes[notes.length - 1].time)) {
+      return hit.result;
+    }
+    const result = logic.difficulty(map);
+    ratingCache.set(map, { notes: map.notes, len: notes.length,
+      first: notes[0] && notes[0].time,
+      last: notes[notes.length - 1] && notes[notes.length - 1].time, result });
+    return result;
+  }
+  window.BF.difficultyOf = difficultyOf;
+  let tutorialCache = null;
   function allMaps() {
     // Default stages are ONLY the 3 tutorials; everything else is
     // the player's own imported/created maps.
-    return window.BF.tutorials.tutorialMaps()
-      .concat(state.customMaps.map(m => window.BF.parsers.cleanMap(m)));
+    if (!tutorialCache) tutorialCache = window.BF.tutorials.tutorialMaps();
+    return tutorialCache.concat(state.customMaps.map(cleanCached));
   }
   function isTutorial(map) { return !!(map && map.source === 'tutorial'); }
   function trackFor(map) {
@@ -312,7 +343,7 @@
   }
   window.BF.trackFor = trackFor;
   function difficultyLabel(map) {
-    const rating = logic.difficulty(map).rating;
+    const rating = difficultyOf(map).rating;
     const idx = rating < 1.6 ? 0 : rating < 2.8 ? 1 : rating < 4.2 ? 2 : rating < 7.5 ? 3 : 4;
     return { rating, label: config.DIFFICULTY_LABELS[idx] };
   }
@@ -342,11 +373,11 @@
     }
     const sets = [...byKey.values()];
     for (const set of sets) {
-      set.maps.sort((a, b) => logic.difficulty(a).rating - logic.difficulty(b).rating ||
+      set.maps.sort((a, b) => difficultyOf(a).rating - difficultyOf(b).rating ||
         a.difficultyName.localeCompare(b.difficultyName));
       set.rep = set.maps[0];
-      set.minRating = logic.difficulty(set.maps[0]).rating;
-      set.maxRating = logic.difficulty(set.maps[set.maps.length - 1]).rating;
+      set.minRating = difficultyOf(set.maps[0]).rating;
+      set.maxRating = difficultyOf(set.maps[set.maps.length - 1]).rating;
       set.best = set.maps.map(m => state.scores[m.id]).filter(Boolean)
         .sort((a, b) => b.score - a.score)[0] || null;
     }
@@ -362,7 +393,7 @@
     return '<div class="song-diff-chips">' + set.maps.map(m =>
       '<button class="diff-chip' + (m.id === state.selectedId ? ' active' : '') +
       '" data-diff-id="' + escapeHtml(m.id) + '">' + escapeHtml(m.difficultyName) +
-      ' \u2605' + logic.difficulty(m).rating.toFixed(2) + '</button>').join('') + '</div>';
+      ' \u2605' + difficultyOf(m).rating.toFixed(2) + '</button>').join('') + '</div>';
   }
   function bindDiffChips(card, set) {
     card.querySelectorAll('.diff-chip').forEach(chip => {
@@ -457,6 +488,7 @@
       ' · ' + maps.length + ' difficulties';
     const list = $('song-list');
     list.innerHTML = '';
+    const frag = document.createDocumentFragment();
     $('song-empty').hidden = sets.length > 0;
     for (const set of sets) {
       const map = set.maps.find(m => m.id === state.selectedId) || set.rep;
@@ -492,9 +524,10 @@
       card.onclick = () => selectSet(set, { previewDelay: 0 });
       card.ondblclick = () => startGame(map, {});
       bindDiffChips(card, set);
-      list.appendChild(card);
+      frag.appendChild(card);
       applyCoverBackground(card.querySelector('.song-cover'), map);
     }
+    list.appendChild(frag);
     renderDetail();
     updateKeysHint();
     updateDailySpotlight();
@@ -506,16 +539,54 @@
 
   /* Per-map background art for covers/detail, cached as data URLs.
    * Gradient + initial letter remains the fallback. */
+  /* v1.7.3: binder covers load lazily (IntersectionObserver +
+   * max 4 concurrent IPC reads/decodes). At launch this used to
+   * fire a read+full-size decode for every set at once — a big
+   * chunk of the launch freeze. Detail hero stays immediate. */
+  const coverQueue = [];
+  let coverActive = 0;
+  let coverObserver = null;
+  function pumpCoverQueue() {
+    while (coverActive < 4 && coverQueue.length) {
+      const job = coverQueue.shift();
+      if (!job.el.isConnected) continue;
+      coverActive++;
+      loadCoverBackground(job.el, job.map)
+        .catch(() => {})
+        .finally(() => { coverActive--; pumpCoverQueue(); });
+    }
+  }
+  function queueCover(el, map) {
+    coverQueue.push({ el, map });
+    pumpCoverQueue();
+  }
   function applyCoverBackground(el, map) {
+    if (!el || !map || !map.background) return;
+    const immediate = el.classList.contains('detail-cover') ||
+      !!map.background.dataUrl ||
+      (map.background.storedName && state.bgCache[map.background.storedName]);
+    if (immediate || !('IntersectionObserver' in window)) {
+      queueCover(el, map);
+      return;
+    }
+    if (!coverObserver) {
+      coverObserver = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          coverObserver.unobserve(entry.target);
+          const job = entry.target.__coverJob;
+          if (job) queueCover(entry.target, job);
+        }
+      }, { rootMargin: '320px' });
+    }
+    el.__coverJob = map;
+    coverObserver.observe(el);
+  }
+  async function loadCoverBackground(el, map) {
     if (!el || !map || !map.background) return;
     const show = url => {
       if (!url || !el.isConnected) return;
-      /* No darkening overlay: thumbnails stay bright, and the detail
-       * hero has its own bottom shade for the title. */
       el.style.backgroundImage = 'url("' + url + '")';
-      /* The inline gradient shorthand from coverStyle() resets
-       * background-size to auto, which rendered photos at natural
-       * size (heavily zoomed crop). Re-assert cover + focal point. */
       el.style.backgroundSize = 'cover';
       el.style.backgroundPosition = '50% 35%';
       el.classList.add('has-bg');
@@ -528,17 +599,12 @@
     const name = map.background.storedName;
     if (!name) return;
     if (state.bgCache[name]) { show(state.bgCache[name]); return; }
-    window.BF.storage.readFileBytes('background', map.background)
-      .then(async bytes => {
-        const type = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
-        const url = URL.createObjectURL(new Blob([bytes], { type }));
-        state.bgCache[name] = url;
-        // Decode off the click path so swapping the detail panel
-        // doesn't jank on a full-size photo decode.
-        try { const img = new Image(); img.src = url; await img.decode(); } catch (e) { /* show anyway */ }
-        show(url);
-      })
-      .catch(() => { /* gradient fallback */ });
+    const bytes = await window.BF.storage.readFileBytes('background', map.background);
+    const type = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    state.bgCache[name] = url;
+    try { const img = new Image(); img.src = url; await img.decode(); } catch (e) { /* show anyway */ }
+    show(url);
   }
 
   let lastDetailSetKey = null;
@@ -621,7 +687,6 @@
             (state.tutorialDone[map.id] ? '✓ Completed — replay any time.' : 'Finish it to earn the checkmark.') + '</p>'
           : '') +
       '</div>';
-    updateFanchant(map);
     updateAlbumTint(map);
     applyCoverBackground(el.querySelector('.detail-cover'), map);
     $('detail-play').onclick = () => startGame(map, {});
@@ -2066,6 +2131,9 @@
   function drawSettingsPreview() {
     const cv = $('settings-preview-canvas');
     if (!cv) return;
+    // v1.7.3: don't paint the hidden preview canvas at launch /
+    // on every global settings apply — only when Settings is open.
+    if (!$('screen-settings').classList.contains('active')) return;
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height, s = state.settings;
     const skin = s.activeSkin || skinCore.presetSkin(s.skin);
@@ -2523,6 +2591,26 @@
     };
   }
 
+  /* Lazy one-time init (v1.7.3): editor/settings bindings are
+   * only needed when those screens open; idle preload after the
+   * binder paints so first click is still instant. */
+  let editorInited = false;
+  function ensureEditorInit() {
+    if (editorInited) return;
+    editorInited = true;
+    window.BF.editor.init();
+  }
+  window.BF.ensureEditorInit = ensureEditorInit;
+  let settingsInited = false;
+  function ensureSettingsInit() {
+    if (settingsInited) return;
+    settingsInited = true;
+    bindSettings();
+    renderSettings();
+    initUpdates();
+  }
+  window.BF.ensureSettingsInit = ensureSettingsInit;
+
   /* ---------- init ---------- */
   async function init() {
     document.title = config.APP_NAME;
@@ -2545,21 +2633,29 @@
         if (info && info.appliedFpsCap) state.appliedFpsCap = info.appliedFpsCap;
       } catch (e) { /* display default */ }
     }
-    window.BF.editor.init();
-    bindSettings();
-    renderSettings();
+    // v1.7.3 launch: paint the binder first. Editor bindings,
+    // settings DOM and update wiring load on first use (or idle),
+    // instead of blocking first paint. Global settings that affect
+    // the stage (accent, reduce-motion, zoom, volumes) apply now;
+    // the hidden settings preview canvas is not painted.
+    applySettingsGlobal();
     if (state.settings.fullscreen && window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
       window.biasBeatAPI.setFullscreen(true);
     }
     renderSongList();
+    const idle = window.requestIdleCallback
+      ? cb => requestIdleCallback(cb, { timeout: 2500 })
+      : cb => setTimeout(cb, 600);
+    idle(() => { ensureEditorInit(); ensureSettingsInit(); });
 
     $('nav-stage').onclick = () => { showScreen('stage'); renderSongList(); };
     $('nav-editor').onclick = () => {
+      ensureEditorInit();
       const map = selectedMap();
       if (map && map.source === 'custom') window.BF.editor.open(window.BF.parsers.cleanMap(map));
       else window.BF.editor.open(newCustomMap());
     };
-    $('nav-settings').onclick = () => { renderSettings(); showScreen('settings'); };
+    $('nav-settings').onclick = () => { ensureSettingsInit(); showScreen('settings'); renderSettings(); };
     $('nav-library').onclick = async () => {
       if (window.biasBeatAPI && window.biasBeatAPI.openLibrary) await window.biasBeatAPI.openLibrary();
       else window.open(config.LIBRARY_URL, '_blank');
@@ -2626,7 +2722,6 @@
       }
     });
     bindDragDrop();
-    initUpdates();
     if (window.biasBeatAPI && window.biasBeatAPI.onOpenFiles) {
       window.biasBeatAPI.onOpenFiles(payload => {
         importFiles((payload && payload.files) || [],
@@ -2636,6 +2731,9 @@
       window.biasBeatAPI.rendererReady();
     }
     window.BF.ready = true;
+    window.BF.startupStats = {
+      readyMs: Math.round(performance.now()),
+      maps: state.maps.length, sets: state.visibleSets.length };
     maybeOfferTutorial();
   }
   async function maybeOfferTutorial() {

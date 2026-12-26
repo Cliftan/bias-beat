@@ -51,12 +51,29 @@ function getDataStore() {
  * renderer prompts). Software pacing in frameLoop.js enforces the
  * exact cap; judgement stays on the audio clock either way. */
 const FPS_CAP_OPTIONS = ['display', '120', '240', '360', 'unlimited'];
+/* v1.7.3 launch fix: this used to readFileSync + JSON.parse the
+ * ENTIRE data.json (every custom map's notes, skin images) before
+ * the window existed — a visible launch freeze that grew with the
+ * binder. Now: a tiny sidecar file written on every save, with a
+ * regex scan (no parse, no object graph) as one-time fallback. */
+function fpsCapFile() { return path.join(dataDir(), 'fps-cap.txt'); }
+function writeFpsCapSidecar(cap) {
+  if (!FPS_CAP_OPTIONS.includes(cap)) return;
+  try {
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(fpsCapFile(), cap, 'utf8');
+  } catch { /* best effort; regex fallback still works */ }
+}
 function readPersistedFpsCap() {
+  try {
+    const cap = fs.readFileSync(fpsCapFile(), 'utf8').trim();
+    if (FPS_CAP_OPTIONS.includes(cap)) return cap;
+  } catch { /* no sidecar yet: fall through */ }
   for (const file of [dataFile(), dataFile() + '.bak']) {
     try {
-      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const cap = data && data.settings && String(data.settings.fpsCap);
-      if (FPS_CAP_OPTIONS.includes(cap)) return cap;
+      const text = fs.readFileSync(file, 'utf8');
+      const m = text.match(/"fpsCap"\s*:\s*"(display|120|240|360|unlimited)"/);
+      if (m) { writeFpsCapSidecar(m[1]); return m[1]; }
     } catch { /* missing/corrupt: try backup, then default */ }
   }
   return 'display';
@@ -243,6 +260,7 @@ ipcMain.handle('update:install', () => {
 function createWindow() {
   win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 980, minHeight: 620,
+    show: false,
     backgroundColor: '#0d0a1a',
     title: config.APP_NAME,
     autoHideMenuBar: true,
@@ -256,6 +274,11 @@ function createWindow() {
   // Dragging files in must never navigate the window to the file.
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.once('ready-to-show', () => { if (win && !win.isDestroyed()) win.show(); });
+  // Safety: never leave a hidden window if ready-to-show misfires.
+  setTimeout(() => {
+    if (win && !win.isDestroyed() && !win.isVisible()) win.show();
+  }, 3000);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   // v1.4.3: never lose a just-changed setting to the save debounce.
   // Intercept the first close, ask the renderer to flush its pending
@@ -1217,7 +1240,8 @@ function runSmoke(window) {
           !!document.querySelector('#daily-spotlight') &&
           document.querySelector('#daily-title').textContent.length > 0 &&
           !!document.querySelector('#nav-library') && !!document.querySelector('#profile-card');
-        out.fanchantTicker = document.querySelector('#fanchant-track').textContent.includes('ENCORE');
+        out.noBottomLightsOrTicker = !document.getElementById('lightstick-ocean') &&
+          !document.querySelector('.fanchant-ticker');
         out.albumTint = getComputedStyle(document.documentElement)
           .getPropertyValue('--album').trim().length > 0;
         out.defaultSkinA2 = window.BF.state.settings.activeSkin.playfield.opacity >= 0.8 &&
@@ -1371,7 +1395,7 @@ function runSmoke(window) {
         checks.stickyActions && checks.flipHalfBeat && checks.filenameMeta &&
         checks.testPlayFromPlayhead && checks.testPlayReturnsToSpot &&
         checks.altScrollMaster && checks.altArrowChannel &&
-        checks.photocardHero && checks.binderIdentity && checks.fanchantTicker &&
+        checks.photocardHero && checks.binderIdentity && checks.noBottomLightsOrTicker &&
         checks.albumTint && checks.defaultSkinA2 && checks.hitsoundPills &&
         checks.encoreResults;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
@@ -1385,7 +1409,10 @@ function runSmoke(window) {
 
 /* ---------- IPC: data, files, window ---------- */
 ipcMain.handle('data:load', () => getDataStore().load());
-ipcMain.handle('data:save', (_e, data) => getDataStore().save(data));
+ipcMain.handle('data:save', (_e, data) => {
+  if (data && data.settings) writeFpsCapSidecar(String(data.settings.fpsCap));
+  return getDataStore().save(data);
+});
 /* Renderer finished flushing its pending save during close:
  * wait for the write queue to drain, then let the window close. */
 ipcMain.handle('app:flush-save-done', async () => {
@@ -1548,11 +1575,10 @@ ipcMain.handle('app:relaunch', async () => {
 if (gotSingleInstanceLock) {
   app.whenReady().then(() => {
     createWindow();
-    initUpdater();
-    // Quiet update check shortly after launch (installed builds only;
-    // initUpdater/checkForUpdates fail soft everywhere else).
+    // v1.7.3: updater require + network check deferred well past
+    // first paint (was 4s, competing with cover/preview loads).
     if (!process.env.BIASBEAT_SMOKE) {
-      setTimeout(() => { if (autoCheckUpdates) checkForUpdates(); }, 4000);
+      setTimeout(() => { if (autoCheckUpdates) checkForUpdates(); }, 20000);
     }
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

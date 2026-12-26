@@ -9,7 +9,6 @@
 <body>
 <div id="bg-glow"></div>
 <div id="stage-beams" aria-hidden="true"><span></span><span></span><span></span></div>
-<div id="lightstick-ocean" aria-hidden="true"></div>
 
 <header id="topbar">
   <div class="brand">
@@ -52,10 +51,6 @@
       </div>
       <p class="hint keys-line">Keys: <b id="keys-hint">D F J K</b> · <span id="pause-hint">Esc pause · ` quick restart</span>
         · [ ] music · ; ' hit sound · Alt+scroll volume</p>
-    </div>
-    <div class="fanchant-ticker" aria-label="Fanchant">
-      <span class="fanchant-label">Fanchant</span>
-      <span class="fanchant-window"><span class="fanchant-track" id="fanchant-track"></span></span>
     </div>
   </section>
 
@@ -110,7 +105,7 @@
       </div>
       <div class="bias-pick-card">
         <b id="bias-pick-title">Bias pick: your stage</b>
-        <small id="bias-pick-sub">Lightstick ocean glows pink</small>
+        <small id="bias-pick-sub">Your stage, your pick</small>
       </div>
     </aside>
     <div class="settings-main">
@@ -380,12 +375,10 @@
           <button id="btn-import-settings" class="btn small">Import settings…</button>
           <button id="btn-reset-settings" class="btn small danger">Reset all settings</button>
         </div>
-        <p class="hint">What's new in 1.7.0: Photocard Stage menus — photocard hero,
-          binder, fanchant ticker, lightstick ocean and album-colour tinting —
-          with the A2 wide-bar playfield as the default skin in gameplay and
-          the editor. Stream Pop stays the default hit sound; custom skins
-          still override the default look. Your maps, scores and settings
-          are kept across updates.</p>
+        <p class="hint">What's new in 1.7.3: faster launch — covers load
+          as you scroll, settings/editor load on demand, and the bottom
+          lights + fanchant ticker are gone. Your maps, scores and
+          settings are kept across updates.</p>
       </section>
     </div>
 
@@ -667,23 +660,23 @@
 <input type="file" id="file-skin-json" accept=".json,application/json" hidden>
 <input type="file" id="file-map" accept=".biasbeat,.biasbeatset,.osz,.qp,.json,.osu,.qua,audio/*,.mp3,.ogg,.wav,.m4a,.flac" multiple hidden>
 
-<script src="core/config.js"></script>
-<script src="core/skin.js"></script>
-<script src="core/hitsound.js"></script>
-<script src="core/logic.js"></script>
-<script src="core/parsers.js"></script>
-<script src="core/fileImport.js"></script>
-<script src="vendor/fflate.js"></script>
-<script src="core/packages.js"></script>
-<script src="core/editorModel.js"></script>
-<script src="core/tracks.js"></script>
-<script src="core/tutorials.js"></script>
-<script src="renderer/storage.js"></script>
-<script src="renderer/audio.js"></script>
-<script src="renderer/skinRender.js"></script>
-<script src="renderer/frameLoop.js"></script>
-<script src="renderer/game.js"></script>
-<script src="renderer/editor.js"></script>
-<script src="renderer/app.js"></script>
+<script defer src="core/config.js"></script>
+<script defer src="core/skin.js"></script>
+<script defer src="core/hitsound.js"></script>
+<script defer src="core/logic.js"></script>
+<script defer src="core/parsers.js"></script>
+<script defer src="core/fileImport.js"></script>
+<script defer src="vendor/fflate.js"></script>
+<script defer src="core/packages.js"></script>
+<script defer src="core/editorModel.js"></script>
+<script defer src="core/tracks.js"></script>
+<script defer src="core/tutorials.js"></script>
+<script defer src="renderer/storage.js"></script>
+<script defer src="renderer/audio.js"></script>
+<script defer src="renderer/skinRender.js"></script>
+<script defer src="renderer/frameLoop.js"></script>
+<script defer src="renderer/game.js"></script>
+<script defer src="renderer/editor.js"></script>
+<script defer src="renderer/app.js"></script>
 </body>
 </html>

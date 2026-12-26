@@ -15,7 +15,7 @@
     APP_NAME: 'Bias Beat',
     APP_TAGLINE: 'K-Pop Rhythm & Map Editor',
     APP_ID: 'com.cliftan.biasbeat',
-    APP_VERSION: '1.7.2',
+    APP_VERSION: '1.7.3',
     // Primary map extension (v1.1+). Same JSON content as the legacy
     // .biasbeat.json, which still imports fine.
     FILE_EXT: '.biasbeat',

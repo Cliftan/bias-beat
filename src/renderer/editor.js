@@ -58,6 +58,8 @@
   }
 
   async function open(map) {
+    // v1.7.3: editor DOM bindings load lazily (launch freeze fix).
+    if (window.BF.ensureEditorInit) window.BF.ensureEditorInit();
     stopPreview();
     E.map = map;
     E.state = window.BF.editorModel.createEditorState(map.notes,
