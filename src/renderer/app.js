@@ -696,7 +696,7 @@
    * part of preview start, so keep recent sets' buffers (bounded by
    * count and decoded bytes) and dedupe in-flight decodes. */
   const PREVIEW_CACHE_MAX = 8;
-  const PREVIEW_CACHE_MAX_BYTES = 320 * 1024 * 1024;
+  const PREVIEW_CACHE_MAX_BYTES = 96 * 1024 * 1024; // was 320MB: renderer hit ~650MB on Clifton's PC, GC/memory pressure stutter in dense charts
   const previewBufferCache = new Map(); // key -> {buffer, bytes}
   const previewDecodeInFlight = new Map(); // key -> Promise<buffer>
   let previewCacheBytes = 0;

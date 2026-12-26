@@ -273,12 +273,82 @@ function createWindow() {
     win.webContents.send('app:flush-save');
   });
   win.on('closed', () => { win = null; rendererReady = false; });
-  if (process.env.BIASBEAT_SMOKE_FPS) runFpsSmoke(win);
+  if (process.env.BIASBEAT_SMOKE_PERF) runPerfSmoke(win);
+  else if (process.env.BIASBEAT_SMOKE_FPS) runFpsSmoke(win);
   else if (process.env.BIASBEAT_SMOKE_PERSIST) runPersistSmoke(win);
   else if (process.env.BIASBEAT_SMOKE) runSmoke(win);
 }
 
 
+
+/* Dense-chart perf smoke (dev only): BIASBEAT_SMOKE=1
+ * BIASBEAT_SMOKE_PERF=1. Synthetic worst case — 150 BPM 16th
+ * streams, chords and overlapping holds at Comeback+ density —
+ * autoplayed by synthetic key events, reporting frame-interval and
+ * draw-time percentiles (avg FPS hides the stutter players feel). */
+function runPerfSmoke(window) {
+  const errors = [];
+  window.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 3) errors.push(message);
+  });
+  window.webContents.once('did-finish-load', async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    try {
+      await wait(1500);
+      await window.webContents.executeJavaScript(`(() => {
+        const notes = [];
+        const step = 100; // 150 BPM 16ths
+        for (let i = 0; i < 900; i++) {
+          const t = 2000 + i * step;
+          notes.push({ time: t, lane: i % 4 });
+          if (i % 2 === 0) notes.push({ time: t, lane: (i + 2) % 4 }); // chords
+          if (i % 4 === 0) notes.push({ time: t, lane: (i + 1) % 4, endTime: t + 700 }); // holds
+        }
+        notes.sort((a, b) => a.time - b.time);
+        const map = { id: 'perf-dense', title: 'Perf Dense', artist: 'Synthetic',
+          difficultyName: 'Comeback', keys: 4, bpm: 150, offsetMs: 0,
+          durationMs: 95000, hue: 320, notes, sections: [], lyrics: [],
+          timingPoints: [{ timeMs: 0, bpm: 150 }] };
+        // Clifton's exact PC settings (2026-12-26): Unlimited
+        // selected but restart not applied (applied=display/vsync),
+        // Effects Low, reduce motion ON, big notes/lanes, Lightstick
+        // Glow skin, scroll 1.15, judgement height 0.42.
+        Object.assign(window.BF.state.settings, {
+          effects: 'low', reduceMotion: true, showFps: true,
+          fpsCap: 'unlimited', noteSize: 1.45, laneWidthScale: 1.30,
+          scrollSpeed: 1.15, judgementY: 0.42, skin: 'lightstick' });
+        window.BF.state.settings.activeSkin =
+          window.BF.skin.presetSkin('lightstick');
+        window.BF.game.start(map, {});
+        // Autoplay: press every lane on a 50ms cadence so hitsounds,
+        // particles and judgements fire at stream density.
+        const codes = window.BF.state.settings.keybinds4;
+        window.__perfTimer = setInterval(() => {
+          for (const code of codes) {
+            window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+            setTimeout(() => window.dispatchEvent(
+              new KeyboardEvent('keyup', { code })), 40);
+          }
+        }, 100);
+      })()`);
+      await wait(9000);
+      const stats = await window.webContents.executeJavaScript(`(() => {
+        clearInterval(window.__perfTimer);
+        return { stats: window.BF.game.frameStats(),
+          fpsValue: window.BF.game.fpsValue(),
+          dpr: window.devicePixelRatio, appliedFpsCap: window.BF.state.appliedFpsCap,
+          heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+          canvas: [document.getElementById('game-canvas').width,
+            document.getElementById('game-canvas').height] };
+      })()`);
+      console.log('PERF-SMOKE ' + JSON.stringify({ ...stats, errors }));
+      app.exit(errors.length ? 1 : 0);
+    } catch (err) {
+      console.error('PERF-SMOKE FAIL ' + (err && err.stack || err));
+      app.exit(1);
+    }
+  });
+}
 
 /* FPS smoke (dev only): BIASBEAT_SMOKE=1 BIASBEAT_SMOKE_FPS=1
  * BIASBEAT_FPS_CAP=360 BIASBEAT_USER_DATA=<seeded profile>

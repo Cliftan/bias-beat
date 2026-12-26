@@ -365,12 +365,19 @@
   }
 
   /* #rrggbb + alpha -> rgba() string for canvas fills. */
+  const rgbaCache = new Map();
   function hexToRgba(hex, alpha) {
+    const key = hex + '|' + alpha;
+    const hit = rgbaCache.get(key);
+    if (hit) return hit;
     const c = normalizeColor(hex) || '#ffffff';
     const r = parseInt(c.slice(1, 3), 16);
     const g = parseInt(c.slice(3, 5), 16);
     const b = parseInt(c.slice(5, 7), 16);
-    return 'rgba(' + r + ',' + g + ',' + b + ',' + clamp(Number(alpha) || 0, 0, 1) + ')';
+    const out = 'rgba(' + r + ',' + g + ',' + b + ',' + clamp(Number(alpha) || 0, 0, 1) + ')';
+    if (rgbaCache.size > 512) rgbaCache.clear();
+    rgbaCache.set(key, out);
+    return out;
   }
 
   return {

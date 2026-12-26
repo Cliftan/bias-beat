@@ -287,7 +287,7 @@
   /* Grid lines in [tMin, tMax]: [{time, isBeat, isBar, bar}].
    * Bars reset at every tempo change (the change beat is a
    * downbeat), matching how the song's phrasing restarts there. */
-  function gridLinesInRange(points, tMin, tMax, divisor) {
+  function gridLinesInRange(points, tMin, tMax, divisor, onLine) {
     const pts = timingPointsFor(points);
     const div = Math.max(1, Math.round(Number(divisor) || 1));
     const lines = [];
@@ -308,12 +308,13 @@
           const isBeat = ((s % div) + div) % div === 0;
           const beatInSection = s / div;
           const isBar = isBeat && ((beatInSection % 4) + 4) % 4 === 0;
-          lines.push({
+          const line = {
             time: Math.round(segStart + s * stepMs),
             isBeat, isBar,
             bar: barBase + Math.floor(beatInSection / 4) + 1,
             section: i
-          });
+          };
+          if (onLine) onLine(line); else lines.push(line);
         }
       }
       if (segEnd !== Infinity) {
@@ -321,7 +322,7 @@
       }
       if (segStart > tMax) break;
     }
-    return lines.sort((a, b) => a.time - b.time);
+    return onLine ? lines : lines.sort((a, b) => a.time - b.time);
   }
   /* Metronome beats in [fromMs, toMs): [{time, accent}] where accent
    * is the section downbeat (every 4 beats, resetting at changes). */

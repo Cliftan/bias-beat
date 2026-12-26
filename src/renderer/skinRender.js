@@ -87,35 +87,35 @@
   function drawNote(ctx, skin, opts) {
     const { x, y, w, h, color, lane, slot } = opts;
     const img = getImage(skinCore.imageFor(skin, slot || 'tap', lane));
-    ctx.save();
-    if (opts.alpha != null) ctx.globalAlpha = opts.alpha;
-    if (opts.glow) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
-    if (img) {
-      ctx.drawImage(img, x, y - h / 2, w, h);
-    } else {
-      ctx.fillStyle = color;
-      shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
+    if (img || opts.alpha != null) {
+      ctx.save();
+      if (opts.alpha != null) ctx.globalAlpha = opts.alpha;
+      if (img) ctx.drawImage(img, x, y - h / 2, w, h);
+      else { ctx.fillStyle = color; shapePath(ctx, skin.noteShape, x, y - h / 2, w, h); ctx.fill(); }
+      ctx.restore();
+      return;
+    }
+    // Glow without shadowBlur (the single most expensive canvas op
+    // in dense charts): a translucent underlay pill behind the note.
+    if (opts.glow) {
+      ctx.fillStyle = skinCore.hexToRgba(color, 0.30);
+      shapePath(ctx, skin.noteShape, x - 3, y - h / 2 - 3, w + 6, h + 6);
       ctx.fill();
-      ctx.shadowBlur = 0;
+    }
+    ctx.fillStyle = color;
+    shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);
+    ctx.fill();
+    if (opts.highlight !== false) {
       if (skin.noteShape === 'rounded') {
-        // Soft top sheen + faint rim so the wide bar reads glossy
-        // on the dark field without a per-note gradient (FPS).
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-        ctx.lineWidth = 1;
-        shapePath(ctx, skin.noteShape, x + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
-        ctx.stroke();
-        if (opts.highlight !== false) {
-          ctx.fillStyle = 'rgba(255,255,255,0.55)';
-          roundRectPath(ctx, x + 6, y - h / 2 + 3, w - 12, Math.max(3, h * 0.22), 3);
-          ctx.fill();
-        }
-      } else if (opts.highlight !== false && skin.noteShape !== 'bar') {
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        roundRectPath(ctx, x + 6, y - h / 2 + 3, w - 12, Math.max(3, h * 0.22), 3);
+        ctx.fill();
+      } else if (skin.noteShape !== 'bar') {
         ctx.fillStyle = 'rgba(255,255,255,0.35)';
         shapePath(ctx, skin.noteShape, x + w * 0.18, y - h * 0.34, w * 0.64, h * 0.34);
         ctx.fill();
       }
     }
-    ctx.restore();
   }
 
   /* Hold body between tailY (top) and headY (bottom), centered in
@@ -126,19 +126,21 @@
     const height = Math.max(0, bottomY - topY);
     if (height <= 0) return;
     const img = broken ? null : getImage(skinCore.imageFor(skin, 'holdBody', opts.lane));
-    ctx.save();
     if (img) {
+      ctx.save();
       ctx.globalAlpha = holding ? 1 : 0.8;
       ctx.drawImage(img, x + w * 0.14, topY, w * 0.72, height);
-    } else {
-      ctx.fillStyle = skinCore.hexToRgba(color, holding ? 0.85 : 0.52);
-      roundRectPath(ctx, x + w * 0.14, topY, w * 0.72, height, 10);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,' + (holding ? 0.35 : 0.18) + ')';
+      ctx.restore();
+      return;
+    }
+    ctx.fillStyle = skinCore.hexToRgba(color, holding ? 0.85 : 0.52);
+    roundRectPath(ctx, x + w * 0.14, topY, w * 0.72, height, 10);
+    ctx.fill();
+    if (holding) {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
       roundRectPath(ctx, x + w * 0.14 + 4, topY + 2, 5, Math.max(0, height - 4), 3);
       ctx.fill();
     }
-    ctx.restore();
   }
 
   /* Receptor at lane x, center y. opts: {x, y, w, h, color, lane,
@@ -156,7 +158,7 @@
       ctx.stroke();
     }
     if (img) {
-      if (down) { ctx.shadowColor = color; ctx.shadowBlur = 16; }
+      if (down) { ctx.fillStyle = skinCore.hexToRgba(color, 0.35); roundRectPath(ctx, x - 3, y - h / 2 - 3, w + 6, h + 6, 12); ctx.fill(); }
       ctx.drawImage(img, x, y - h / 2, w, h);
       ctx.restore();
       return;

@@ -28,7 +28,9 @@
     countInClicks: [],
     fpsFrames: 0, fpsValue: 0, fpsWindowStart: 0,
     audioBuffer: null, bgImage: null, bgCache: null, fieldCache: null, noteDrawStart: 0, startedAt: 0,
-    loadGen: 0, bgFadeStart: 0
+    loadGen: 0, bgFadeStart: 0,
+    drawTimes: new Float64Array(600), drawCount: 0, drawHead: 0,
+    updateStart: 0, judgedTotal: 0, accCache: 100, colorCache: null, hpGradCache: null, coverGradCache: null
   };
 
   /* Frame pacing (v1.4.5): uncapped caps pace via frameLoop; paused
@@ -39,6 +41,9 @@
       frame();
       const dt = performance.now() - t0;
       G.drawMsAvg = G.drawMsAvg ? G.drawMsAvg * 0.95 + dt * 0.05 : dt;
+      G.drawTimes[G.drawHead] = dt;
+      G.drawHead = (G.drawHead + 1) % G.drawTimes.length;
+      if (G.drawCount < G.drawTimes.length) G.drawCount++;
     },
     getCap: () => (G.paused || G.finished) ? '60' // vsync is off when uncapped; pace paused to 60
       : logic.effectiveFpsCap(G.settings && G.settings.fpsCap,
@@ -90,7 +95,7 @@
    * new audio/background decode. */
   function paintPlaceholder(map) {
     const cv = canvas();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const W = cv.clientWidth || window.innerWidth;
     const H = cv.clientHeight || window.innerHeight;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
@@ -138,7 +143,9 @@
     G.lastJudgement = null; G.lastErrorMs = null; G.errors = [];
     G.keysDown.clear(); G.particles = []; G.hitFx = []; G.shakeUntil = 0;
     G.laneFlash = new Array(map.keys).fill(0);
-    G.finished = false; G.paused = false; G.noteDrawStart = 0;
+    G.finished = false; G.paused = false; G.noteDrawStart = 0; G.updateStart = 0;
+    G.judgedTotal = 0; G.accCache = 100; G.colorCache = null; G.hpGradCache = null; G.coverGradCache = null;
+    G.drawCount = 0; G.drawHead = 0;
     G.bgImage = null; G.bgCache = null; G.fieldCache = null; G.bgFadeStart = 0;
     const gen = ++G.loadGen;
 
@@ -190,6 +197,7 @@
     G.leadInMs = logic.leadInMs({ countdownMs: G.startAtMs > 0 ? 0 : settings.countdownMs,
       firstNoteMs: firstNoteMs - G.startAtMs, scrollSpeed: settings.scrollSpeed,
       countInFirstClickMs: G.countInClicks.length ? G.countInClicks[0].songMs : null });
+    G.lastNoteEnd = G.notes.length ? Math.max(G.notes[G.notes.length - 1].time, G.notes[G.notes.length - 1].endTime || 0) : 0;
     skinRender.preloadSkinImages(activeSkin());
     const playOpts = {
       rate: settings.rate, bpm: map.bpm, offsetMs: map.offsetMs,
@@ -244,6 +252,8 @@
 
   function applyJudgement(j, errorMs, lane) {
     G.counts[j.name]++;
+    G.judgedTotal++;
+    G.accCache = logic.accuracy(G.counts);
     if (errorMs != null) { G.errors.push(errorMs); G.lastErrorMs = errorMs; }
     G.lastJudgement = { name: j.name,
       color: skinCore.judgementColor(activeSkin(), j.name), at: performance.now() };
@@ -328,7 +338,7 @@
     const eventAgeMs = performance.now() - e.timeStamp;
     const pos = effectivePos(eventAgeMs);
     let best = null, bestErr = Infinity;
-    for (const n of G.notes) {
+    for (let ni = G.updateStart; ni < G.notes.length; ni++) { const n = G.notes[ni];
       if (n.lane !== lane || n.judged) continue;
       const err = pos - n.time;
       if (Math.abs(err) < Math.abs(bestErr) && Math.abs(err) <= logic.HIT_WINDOW_MS) {
@@ -348,7 +358,8 @@
     if (lane === -1) return;
     G.keysDown.delete(lane);
     const pos = effectivePos(performance.now() - e.timeStamp);
-    for (const n of G.notes) {
+    for (let ni = G.updateStart; ni < G.notes.length; ni++) { const n = G.notes[ni];
+      if (n.time - pos > logic.HIT_WINDOW_MS) break;
       if (n.lane === lane && n.holdState === 'holding') {
         if (pos < n.endTime - 120) {
           n.holdState = 'broken';
@@ -362,7 +373,16 @@
   }
 
   function update(pos) {
-    for (const n of G.notes) {
+    // Advance past fully-resolved notes so per-frame cost tracks
+    // the visible window, not song length (was O(all notes)/frame).
+    while (G.updateStart < G.notes.length) {
+      const n = G.notes[G.updateStart];
+      const end = n.endTime != null ? n.endTime : n.time;
+      const resolved = n.judged && n.holdState !== 'holding';
+      if (resolved && end - pos < -260) G.updateStart++;
+      else break;
+    }
+    for (let ni = G.updateStart; ni < G.notes.length; ni++) { const n = G.notes[ni];
       // Notes are time-sorted: nothing beyond the hit window can
       // miss or tick yet (holding notes started in the past).
       if (n.time - pos > logic.HIT_WINDOW_MS && n.holdState !== 'holding') break;
@@ -391,8 +411,7 @@
         }
       }
     }
-    const lastNoteEnd = G.notes.length
-      ? Math.max(G.notes[G.notes.length - 1].time, G.notes[G.notes.length - 1].endTime || 0) : 0;
+    const lastNoteEnd = G.lastNoteEnd || 0;
     if (!G.finished && pos > Math.max(G.durationMs || 0, lastNoteEnd) + 900) finish();
   }
 
@@ -522,7 +541,7 @@
 
   function draw(pos) {
     const cv = canvas();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const W = cv.clientWidth, H = cv.clientHeight;
     if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
     const ctx = cv.getContext('2d');
@@ -551,8 +570,15 @@
     const receptorY = H * 0.86;
     const approachMs = 1900 / G.settings.scrollSpeed;
     const skin = activeSkin();
-    const laneColor = lane => skinCore.laneColor(skin, keys, lane);
-    const receptorColor = lane => skinCore.receptorColor(skin, keys, lane);
+    if (!G.colorCache || G.colorCache.skin !== skin || G.colorCache.keys !== keys) {
+      G.colorCache = { skin, keys,
+        lane: Array.from({ length: keys }, (_, l) => skinCore.laneColor(skin, keys, l)),
+        receptor: Array.from({ length: keys }, (_, l) => skinCore.receptorColor(skin, keys, l)),
+        labels: keybinds().map(keyLabel) };
+    }
+    const laneColors = G.colorCache.lane;
+    const receptorColors = G.colorCache.receptor;
+    const fxLevel = effectsLevel();
     const countIn = logic.countInDisplay(G.countInClicks, pos);
 
     // Section / lyric markers.
@@ -594,7 +620,7 @@
     if (effectsLevel() !== 'off') {
       for (let lane = 0; lane < keys; lane++) {
         if (G.keysDown.has(lane)) {
-          ctx.fillStyle = skinCore.hexToRgba(laneColor(lane), 0.2);
+          ctx.fillStyle = skinCore.hexToRgba(laneColors[lane], 0.2);
           ctx.fillRect(fieldX + lane * laneW, 0, laneW, receptorY + 40);
         }
       }
@@ -602,12 +628,14 @@
     // Beat lines scrolling with the chart (piecewise tempo map:
     // spacing changes at BPM-change points).
     ctx.strokeStyle = 'rgba(255,255,255,0.13)';
-    for (const line of logic.gridLinesInRange(
-      G.map.timingPoints || G.map, pos - 300, pos + approachMs, 1)) {
-      const y = receptorY - ((line.time - pos) / approachMs) * receptorY;
-      if (y < 0 || y > receptorY) continue;
-      ctx.beginPath(); ctx.moveTo(fieldX, y); ctx.lineTo(fieldX + fieldW, y); ctx.stroke();
-    }
+    ctx.beginPath();
+    logic.gridLinesInRange(G.map.timingPoints || G.map, pos - 300, pos + approachMs, 1,
+      line => {
+        const y = receptorY - ((line.time - pos) / approachMs) * receptorY;
+        if (y < 0 || y > receptorY) return;
+        ctx.moveTo(fieldX, y); ctx.lineTo(fieldX + fieldW, y);
+      });
+    ctx.stroke();
 
     // Notes.
     const noteH = 20 * (G.settings.noteSize || 1);
@@ -629,7 +657,7 @@
       const w = laneW - 8;
       const headY = receptorY - (headDt / approachMs) * receptorY;
       const broken = n.holdState === 'broken';
-      const color = broken ? '#666666' : laneColor(n.lane);
+      const color = broken ? '#666666' : laneColors[n.lane];
       if (n.endTime != null) {
         const tailY = receptorY - (tailDt / approachMs) * receptorY;
         const top = Math.min(tailY, receptorY);
@@ -646,7 +674,7 @@
         skinRender.drawNote(ctx, skin, {
           x, y, w, h: noteH, color, lane: n.lane,
           slot: n.endTime != null ? 'holdHead' : 'tap',
-          glow: effectsLevel() === 'high'
+          glow: fxLevel === 'high'
         });
       }
     }
@@ -654,17 +682,21 @@
     // Lane cover (hidden+): hide the top of the highway.
     if (G.settings.laneCover > 0) {
       const coverH = receptorY * G.settings.laneCover;
-      const cg = ctx.createLinearGradient(0, 0, 0, coverH);
-      cg.addColorStop(0, 'rgba(8,5,20,0.98)');
-      cg.addColorStop(0.85, 'rgba(8,5,20,0.96)');
-      cg.addColorStop(1, 'rgba(8,5,20,0)');
+      if (!G.coverGradCache || G.coverGradCache.h !== coverH) {
+        const cg = ctx.createLinearGradient(0, 0, 0, coverH);
+        cg.addColorStop(0, 'rgba(8,5,20,0.98)');
+        cg.addColorStop(0.85, 'rgba(8,5,20,0.96)');
+        cg.addColorStop(1, 'rgba(8,5,20,0)');
+        G.coverGradCache = { h: coverH, grad: cg };
+      }
+      const cg = G.coverGradCache.grad;
       ctx.fillStyle = cg;
       ctx.fillRect(fieldX - 6, 0, fieldW + 12, coverH);
     }
     // Hit particles (burst effect).
     if (effectsLevel() !== 'off' && G.particles.length) {
       const now = performance.now();
-      G.particles = G.particles.filter(pt => now - pt.born < 450);
+      { let w = 0; for (let r = 0; r < G.particles.length; r++) if (now - G.particles[r].born < 450) G.particles[w++] = G.particles[r]; G.particles.length = w; }
       for (const pt of G.particles) {
         const age = (now - pt.born) / 1000;
         const px = fieldX + pt.lane * laneW + laneW / 2 + pt.vx * age;
@@ -679,7 +711,7 @@
     // Ring / flash hit effects.
     if (effectsLevel() !== 'off' && G.hitFx.length) {
       const now = performance.now();
-      G.hitFx = G.hitFx.filter(fx => now - fx.born < 320);
+      { let w = 0; for (let r = 0; r < G.hitFx.length; r++) if (now - G.hitFx[r].born < 320) G.hitFx[w++] = G.hitFx[r]; G.hitFx.length = w; }
       for (const fx of G.hitFx) {
         const age = (now - fx.born) / 320;
         const cx = fieldX + fx.lane * laneW + laneW / 2;
@@ -704,19 +736,19 @@
       const x = fieldX + lane * laneW + 4;
       const w = laneW - 8;
       skinRender.drawReceptor(ctx, skin, {
-        x, y: receptorY, w, h: noteH, color: receptorColor(lane), lane,
+        x, y: receptorY, w, h: noteH, color: receptorColors[lane], lane,
         down: G.keysDown.has(lane),
         pulse: countIn && effectsLevel() !== 'off' ? countIn.pulse : 0
       });
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.font = '700 13px "Segoe UI", sans-serif';
-      ctx.fillText(keyLabel(binds[lane]), x + w / 2, receptorY + 38);
+      ctx.fillText(G.colorCache.labels[lane], x + w / 2, receptorY + 38);
     }
     ctx.lineWidth = 1;
 
     // HUD: score, accuracy, combo, judgement, health, progress.
     // (Regular pre-v1.5 look — modernization is lobby/settings only.)
-    const acc = logic.accuracy(G.counts);
+    const acc = G.accCache;
     ctx.textAlign = 'right';
     ctx.fillStyle = '#fff'; ctx.font = '800 30px "Segoe UI", sans-serif';
     ctx.fillText(String(G.score).padStart(7, '0'), W - 28, 46);
@@ -788,8 +820,12 @@
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
     roundRect(ctx, 26, barY, 12, barH, 6); ctx.fill();
     const hpH = barH * (G.health / 100);
-    const hpGrad = ctx.createLinearGradient(0, barY + barH, 0, barY);
-    hpGrad.addColorStop(0, '#ff4fa3'); hpGrad.addColorStop(1, '#2ee6a8');
+    if (!G.hpGradCache || G.hpGradCache.y !== barY || G.hpGradCache.h !== barH) {
+      const g = ctx.createLinearGradient(0, barY + barH, 0, barY);
+      g.addColorStop(0, '#ff4fa3'); g.addColorStop(1, '#2ee6a8');
+      G.hpGradCache = { y: barY, h: barH, grad: g };
+    }
+    const hpGrad = G.hpGradCache.grad;
     ctx.fillStyle = G.settings.noFail ? '#38b6ff' : hpGrad;
     roundRect(ctx, 26, barY + barH - hpH, 12, hpH, 6); ctx.fill();
     const progress = logic.clamp(pos / Math.max(1, G.durationMs || 1), 0, 1);
@@ -801,7 +837,7 @@
     const errY = H - 26, errW = 260, errX = (W - errW) / 2;
     ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(errX, errY, errW, 4);
     ctx.fillStyle = '#ffd166'; ctx.fillRect(W / 2 - 1, errY - 4, 2, 12);
-    for (const err of G.errors.slice(-24)) {
+    for (let ei = Math.max(0, G.errors.length - 24); ei < G.errors.length; ei++) { const err = G.errors[ei];
       const x = W / 2 + logic.clamp(err, -200, 200) / 200 * (errW / 2);
       ctx.fillStyle = Math.abs(err) <= 50 ? '#2ee6a8' : Math.abs(err) <= 100 ? '#ffd166' : '#ff3860';
       ctx.fillRect(x - 1, errY - 3, 2, 10);
@@ -843,8 +879,15 @@
     startAtMs: () => G.startAtMs || 0,
     countIn: () => G.countInClicks.map(c => Object.assign({}, c)),
     positionMs: () => effectivePos(0),
-    frameStats: () => Object.assign(loop.stats(),
-      { drawMsAvg: Math.round((G.drawMsAvg || 0) * 100) / 100 }),
+    frameStats: () => {
+      const n = G.drawCount;
+      const dt = Array.from(G.drawTimes.subarray(0, n)).sort((a, b) => a - b);
+      const pct = q => n ? Math.round(dt[Math.min(n - 1, Math.floor(q * n))] * 100) / 100 : 0;
+      return Object.assign(loop.stats(), {
+        drawMsAvg: Math.round((G.drawMsAvg || 0) * 100) / 100,
+        drawP50Ms: pct(0.5), drawP95Ms: pct(0.95), drawP99Ms: pct(0.99),
+        drawMaxMs: n ? Math.round(dt[n - 1] * 100) / 100 : 0 });
+    },
     fpsValue: () => G.fpsValue,
     bgState: () => ({ hasImage: !!G.bgImage, gen: G.loadGen }),
     keyLabel, SKIN_COLORS

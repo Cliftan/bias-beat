@@ -29,7 +29,7 @@
     let timerId = 0;
     let deadline = 0;      // performance.now() target for next frame
     let lastFrameAt = 0;
-    const stats = { frames: 0, lastIntervalMs: 0, intervals: [] };
+    const stats = { frames: 0, lastIntervalMs: 0, intervals: new Float64Array(600), intervalCount: 0, intervalHead: 0 };
 
     function intervalMs(cap) {
       if (cap === 'unlimited') return 1;
@@ -59,8 +59,9 @@
       const now = performance.now();
       if (lastFrameAt) {
         stats.lastIntervalMs = now - lastFrameAt;
-        stats.intervals.push(stats.lastIntervalMs);
-        if (stats.intervals.length > 600) stats.intervals.shift();
+        stats.intervals[stats.intervalHead] = stats.lastIntervalMs;
+        stats.intervalHead = (stats.intervalHead + 1) % stats.intervals.length;
+        if (stats.intervalCount < stats.intervals.length) stats.intervalCount++;
       }
       lastFrameAt = now;
       stats.frames++;
@@ -93,12 +94,16 @@
       },
       isRunning: () => running,
       stats() {
-        const iv = stats.intervals;
-        const avg = iv.length ? iv.reduce((a, b) => a + b, 0) / iv.length : 0;
+        const n = stats.intervalCount;
+        const iv = Array.from(stats.intervals.subarray(0, n)).sort((a, b) => a - b);
+        const avg = n ? iv.reduce((a, b) => a + b, 0) / n : 0;
+        const pct = q => n ? Math.round(iv[Math.min(n - 1, Math.floor(q * n))] * 100) / 100 : 0;
         return {
           frames: stats.frames,
           lastIntervalMs: Math.round(stats.lastIntervalMs * 100) / 100,
           avgIntervalMs: Math.round(avg * 100) / 100,
+          p50IntervalMs: pct(0.5), p95IntervalMs: pct(0.95),
+          p99IntervalMs: pct(0.99), maxIntervalMs: n ? Math.round(iv[n - 1] * 100) / 100 : 0,
           measuredFps: avg ? Math.round(1000 / avg) : 0
         };
       }

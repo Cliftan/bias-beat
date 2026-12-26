@@ -114,6 +114,13 @@
      * fall back to outputLatency, then baseLatency. Clamped sane. */
     outputLatencyMs() {
       if (!this.ctx) return 0;
+      const nowMs = performance.now();
+      if (this._latCacheAt && nowMs - this._latCacheAt < 500) return this._latCache;
+      const val = this._outputLatencyMsRaw();
+      this._latCacheAt = nowMs; this._latCache = val;
+      return val;
+    }
+    _outputLatencyMsRaw() {
       let sec = NaN;
       if (typeof this.ctx.getOutputTimestamp === 'function') {
         try {
@@ -392,6 +399,12 @@
       const voice = hitsoundCore.hitsoundVoice(this.hitsoundStyle, opts);
       if (!voice.layers.length) return;
       const t = this.ctx.currentTime;
+      // Chord coalescing: notes judged in the same instant share
+      // ONE hitsound voice instead of stacking 2-4 full synth
+      // voices (each several oscillator/filter/gain nodes) — the
+      // node churn + limiter pumping was audible lag in dense
+      // chords. Hold-release/milestone kinds always sound.
+      if ((opts.kind || 'hit') === 'hit' && t - this.lastHitAt < 0.006) return;
       if (t - this.lastHitAt < 0.018) this.hitBurst++;
       else this.hitBurst = 0;
       this.lastHitAt = t;
