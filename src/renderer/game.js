@@ -402,11 +402,16 @@
    * canvas, hit-tested against the same geometry draw() uses.
    * Whole lane column is the target (thumb-friendly), judged at the
    * pointer event's timestamp like keys. */
+  function shortsEnabled() {
+    const s = G.settings || window.BF.state.settings;
+    return logic.shortsFeatureEnabled(config.ADMIN_BUILD,
+      s && s.adminTestChannel);
+  }
   function currentLayout() {
     const cv = canvas();
     const W = cv.clientWidth || window.innerWidth;
     const H = cv.clientHeight || window.innerHeight;
-    if (logic.isPortraitViewport(W, H)) {
+    if (shortsEnabled() && logic.isPortraitViewport(W, H)) {
       return logic.portraitLayout(W, H, G.map.keys, G.settings.laneWidthScale);
     }
     const laneW = Math.min((G.map.keys === 7 ? 82 : 110) *
@@ -415,6 +420,7 @@
       fieldX: (W - laneW * G.map.keys) / 2, receptorY: H * 0.86 };
   }
   function onPointerDown(e) {
+    if (!shortsEnabled()) return; // touch lanes: admin-only Shorts
     if (!G.running || G.paused || G.finished) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const rect = canvas().getBoundingClientRect();
@@ -634,7 +640,7 @@
     /* Portrait/Shorts: designed geometry (thumb lanes, receptors
      * above the caption safe zone, field clear of the action rail).
      * Landscape values are exactly as before. */
-    const portrait = logic.isPortraitViewport(W, H);
+    const portrait = shortsEnabled() && logic.isPortraitViewport(W, H);
     const pl = portrait
       ? logic.portraitLayout(W, H, keys, G.settings.laneWidthScale) : null;
     const laneW = pl ? pl.laneW

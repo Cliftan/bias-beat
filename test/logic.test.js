@@ -474,10 +474,13 @@ test('shorts portrait layout: safe areas, lanes, touch hit-test', () => {
   assert.ok(logic.isPortraitViewport(390, 844)); // phone
   assert.ok(!logic.isPortraitViewport(1920, 1080));
   assert.ok(!logic.isPortraitViewport(1360, 860));
-  // Setting defaults off, persists, garbage rejected.
+  // Setting defaults off, garbage rejected. Persisted on is
+  // honoured ONLY admin build + admin channel (see gate test).
   assert.equal(logic.mergeSettings(null).shortsMode, false);
-  assert.equal(logic.mergeSettings({ shortsMode: true }).shortsMode, true);
-  assert.equal(logic.mergeSettings({ shortsMode: 'yes' }).shortsMode, false);
+  assert.equal(logic.mergeSettings({ shortsMode: true, adminTestChannel: true },
+    '1.7.4-beta.42', true).shortsMode, true);
+  assert.equal(logic.mergeSettings({ shortsMode: 'yes', adminTestChannel: true },
+    '1.7.4-beta.42', true).shortsMode, false);
   for (const keys of [4, 7]) {
     const pl = logic.portraitLayout(1080, 1920, keys, 1);
     // Receptors + labels + hit-error stay above the caption zone.
@@ -504,6 +507,33 @@ test('shorts portrait layout: safe areas, lanes, touch hit-test', () => {
   // Small phone viewport still yields usable geometry.
   const phone = logic.portraitLayout(390, 844, 4, 1);
   assert.ok(phone.laneW > 60 && phone.receptorY < 844 - phone.safe.bottom);
+});
+
+test('shorts admin-only gate: never public', () => {
+  assert.equal(logic.shortsFeatureEnabled(true, true), true);
+  assert.equal(logic.shortsFeatureEnabled(true, false), false);
+  assert.equal(logic.shortsFeatureEnabled(false, true), false);
+  assert.equal(logic.shortsFeatureEnabled(false, false), false);
+  assert.equal(logic.shortsFeatureEnabled('yes', true), false);
+  assert.equal(logic.shortsFeatureEnabled(true, 'yes'), false);
+  assert.equal(logic.shortsFeatureEnabled(undefined, undefined), false);
+  // Public build: persisted shortsMode reset even with channel on.
+  assert.equal(logic.mergeSettings({ shortsMode: true, adminTestChannel: true },
+    '1.7.3', false).shortsMode, false);
+  assert.equal(logic.mergeSettings({ shortsMode: true, adminTestChannel: true },
+    '1.7.3').shortsMode, false);
+  // Admin build, channel off: reset (return-to-stable path).
+  assert.equal(logic.mergeSettings({ shortsMode: true, adminTestChannel: false },
+    '1.7.4-beta.42', true).shortsMode, false);
+  // Admin build, no explicit channel choice: defaults on, kept.
+  assert.equal(logic.mergeSettings({ shortsMode: true },
+    '1.7.4-beta.42', true).shortsMode, true);
+  // Committed config is the public value; stamp script flips it.
+  const config = require('../src/core/config.js');
+  assert.equal(config.ADMIN_BUILD, false);
+  const stamp = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'tools', 'stamp-admin-version.js'), 'utf8');
+  assert.ok(stamp.includes('ADMIN_BUILD: true'));
 });
 
 test('favourites + bias pick helpers', () => {

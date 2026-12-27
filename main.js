@@ -1456,9 +1456,23 @@ function runSmoke(window) {
           !document.querySelector('#res-pb').hidden &&
           document.querySelectorAll('#res-judgements .res-judge-row').length === 6 &&
           !!document.querySelector('#res-best-card .res-best-cover');
-        // --- Shorts / portrait mode + touch lanes ---
+        // --- Shorts admin-only gate: public build hides it ---
+        out.shortsHiddenPublic = window.BF.config.ADMIN_BUILD === false &&
+          document.querySelector('#nav-shorts').hidden &&
+          document.querySelector('#shorts-card').hidden &&
+          !window.BF.shortsAllowed();
+        await window.BF.setShortsMode(true, null);
+        out.shortsBlockedPublic = window.BF.state.settings.shortsMode === false &&
+          !document.body.classList.contains('shorts-mode');
+        // Simulate admin build + channel on (stamp flips the flag
+        // in CI; smoke runs the committed public config).
+        window.BF.config.ADMIN_BUILD = true;
+        window.BF.state.settings.adminTestChannel = true;
+        window.BF.applySettingsGlobal();
+        // --- Shorts / portrait mode + touch lanes (admin) ---
         out.shortsToggle = !!document.querySelector('#set-shorts') &&
-          !!document.querySelector('#nav-shorts') &&
+          !document.querySelector('#nav-shorts').hidden &&
+          !document.querySelector('#shorts-card').hidden &&
           !!document.querySelector('#btn-shorts-1080');
         await window.BF.setShortsMode(true, null);
         await sleep(150);
@@ -1522,6 +1536,8 @@ function runSmoke(window) {
           const sleep = ms => new Promise(r => setTimeout(r, ms));
           const S = window.BF.state;
           S.settings = window.BF.logic.mergeSettings(null);
+          window.BF.config.ADMIN_BUILD = ${shortsShots ? 'true' : 'false'};
+          S.settings.adminTestChannel = ${shortsShots ? 'true' : 'false'};
           S.settings.shortsMode = ${shortsShots ? 'true' : 'false'};
           const mk = (id, title, artist, diff, bpm, hue, n, dur, grade, acc) => {
             const m = window.BF.newCustomMap({ type: 'builtin', trackId: 'tutorial-1' });
@@ -1647,6 +1663,7 @@ function runSmoke(window) {
         checks.albumOpenPlays && checks.albumOpenFrames && checks.albumCoverArt &&
         checks.lobbyCoversAfterPlay &&
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
+        checks.shortsHiddenPublic && checks.shortsBlockedPublic &&
         checks.shortsToggle && checks.shortsLayout && checks.touchLaneDown &&
         checks.touchLaneUp && checks.shortsPersisted && checks.shortsExit &&
         checks.timingPointAdded && checks.timingSnapShifts &&
@@ -1776,6 +1793,13 @@ ipcMain.handle('window:set-fullscreen', (_e, on) => {
 let preShortsBounds = null;
 ipcMain.handle('window:set-portrait', (_e, mode) => {
   if (!win || win.isDestroyed()) return null;
+  // Shorts is admin-only, never public: portrait presets require
+  // an admin build (build-time flag) + admin channel on.
+  // 'landscape' (restore) is always allowed.
+  if (mode !== 'landscape' &&
+      !logic.shortsFeatureEnabled(config.ADMIN_BUILD, adminTestChannel)) {
+    return null;
+  }
   if (win.isFullScreen()) win.setFullScreen(false);
   if (win.isMaximized()) win.unmaximize();
   const work = screen.getDisplayMatching(win.getBounds()).workArea;

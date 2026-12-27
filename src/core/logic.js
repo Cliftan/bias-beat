@@ -470,7 +470,7 @@
     showFps: false,
     fpsCap: 'display', // display | 120 | 240 | 360 | unlimited (v1.4.5)
     fullscreen: false,
-    shortsMode: false, // 9:16 portrait layout for Shorts/Reels/TikTok
+    shortsMode: false, // ADMIN-ONLY 9:16 Shorts layout; never public
     reduceMotion: false,
     uiScale: 1,
     noFail: false,
@@ -561,7 +561,7 @@
 
   /* Backward compatible with v1.1 saves: missing fields get defaults,
    * every field is type-checked and clamped. */
-  function mergeSettings(saved, appVersion) {
+  function mergeSettings(saved, appVersion, adminBuild) {
     const src = saved && typeof saved === 'object' ? saved : {};
     const out = Object.assign({}, DEFAULT_SETTINGS, src);
     out.scrollSpeed = num(src.scrollSpeed, DEFAULT_SETTINGS.scrollSpeed, 0.4, 2.8);
@@ -640,7 +640,6 @@
     out.showFps = bool(src.showFps, false);
     out.fpsCap = FPS_CAP_OPTIONS.includes(String(src.fpsCap)) ? String(src.fpsCap) : 'display';
     out.fullscreen = bool(src.fullscreen, false);
-    out.shortsMode = bool(src.shortsMode, false);
     out.reduceMotion = bool(src.reduceMotion, false);
     out.uiScale = num(src.uiScale, 1, 0.85, 1.25);
     out.noFail = bool(src.noFail, false);
@@ -655,6 +654,12 @@
     // and returns the install to stable (see updateChannelConfig).
     out.adminTestChannel = bool(src.adminTestChannel,
       String(appVersion || '').includes('-'));
+    // Shorts portrait mode is ADMIN-ONLY (Clifton, 2026-12-26:
+    // never release to public). Persisted state is honoured only
+    // in an admin build with the admin channel on; everywhere
+    // else it resets to off so returning to stable can't revive it.
+    out.shortsMode = shortsFeatureEnabled(adminBuild, out.adminTestChannel) &&
+      bool(src.shortsMode, false);
     out.biasArtist = sanitizeBiasArtist(src.biasArtist);
     out.pauseKey = keyCode(src.pauseKey, 'Escape');
     out.restartKey = keyCode(src.restartKey, 'Backquote');
@@ -1297,6 +1302,13 @@
    * window capture is a native 9:16 frame — no crop, no letterbox,
    * no upscale of a landscape render. Pure geometry so it is
    * unit-testable and shared by gameplay + touch hit-testing. */
+  /* Admin-only gate for Shorts: build-time flag (stamped true
+   * only by the admin workflow; false in every public build)
+   * AND the admin test channel toggle on. Either off = feature
+   * hidden and inactive, persisted shortsMode ignored. */
+  function shortsFeatureEnabled(adminBuild, adminTestChannel) {
+    return adminBuild === true && adminTestChannel === true;
+  }
   const SHORTS_WIDTH = 1080;
   const SHORTS_HEIGHT = 1920;
   function isPortraitViewport(w, h) {
@@ -1384,6 +1396,7 @@
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
     updateChannelConfig, adminBuildVersion,
     SHORTS_WIDTH, SHORTS_HEIGHT, isPortraitViewport, portraitLayout,
+    shortsFeatureEnabled,
     laneFromPoint,
     sanitizeBiasArtist, normalizeArtistKey, isBiasArtist,
     sanitizeFavourites, toggleFavourite, artistOptions,

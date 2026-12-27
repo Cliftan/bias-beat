@@ -85,26 +85,46 @@ Local alternative (Windows machine): `npm run dist:win` builds
 a plain installer into `dist/` with `--publish never` (stable
 version number, no channel) for one-off manual testing.
 
+## Admin-only features (never public)
+
+**Shorts / portrait mode is admin-only and must never be released
+to the public** (Clifton, 2026-12-26). Enforcement, in depth:
+
+- Build-time flag `ADMIN_BUILD` in `src/core/config.js` is
+  committed **false**; `tools/stamp-admin-version.js` flips it to
+  true in CI for admin prerelease builds only. Never commit true.
+- The feature additionally requires Settings → General →
+  **Admin test channel** on (`logic.shortsFeatureEnabled`).
+  Either off: 📱 Shorts nav + Settings card hidden, portrait
+  layout/touch lanes/window presets inactive, persisted
+  `shortsMode` ignored and reset (so returning to stable, or
+  turning the channel off, cannot revive it).
+- When publishing: verify `ADMIN_BUILD: false` in the tagged
+  tree and **remove admin-only bullets (Shorts) from the public
+  release notes**.
+
 ## Publishing (only when Clifton asks)
 
 1. Pick the version: patch for fixes/polish, minor for features.
 2. Bump `version` in `package.json` **and** `APP_VERSION` in
    `src/core/config.js` (they must match).
-3. In `CHANGELOG.md`, rename `## Unreleased (pending test)` to
+3. Verify `ADMIN_BUILD: false` in `src/core/config.js` (admin-only
+   Shorts must not ship publicly — see above).
+4. In `CHANGELOG.md`, rename `## Unreleased (pending test)` to
    `## vX.Y.Z — YYYY-MM-DD`, tidy the bullets, and start a fresh
    empty Unreleased section above it.
-4. Commit, then tag and push:
+5. Commit, then tag and push:
    `git tag vX.Y.Z && git push origin main vX.Y.Z`
    The tag triggers `.github/workflows/release.yml`, which builds
    the installer on Windows and publishes the GitHub Release
    (installer + `latest.yml` + blockmap + starter pack) — the
    feed installed apps auto-update from.
-5. Verify exactly **one** published release for the tag with all
+6. Verify exactly **one** published release for the tag with all
    assets (the duplicate-release race has bitten before; merge
    and delete duplicates if it happens), and that
    `https://bias-beat-library.onrender.com/download-game`
    redirects to the new installer.
-6. Tell Clifton it's live and what's in the batch.
+7. Tell Clifton it's live and what's in the batch.
 
 ## Test checklist to send with each test build
 

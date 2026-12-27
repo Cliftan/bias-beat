@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
 
   const state = {
-    settings: logic.mergeSettings(null, config.APP_VERSION),
+    settings: logic.mergeSettings(null, config.APP_VERSION, config.ADMIN_BUILD),
     scores: {},       // mapId -> best result
     favourites: [],   // beatmap set keys (see setKeyFor)
     customMaps: [],
@@ -1941,18 +1941,37 @@
   }
   /* Shorts / portrait: body.shorts-mode = explicit 9:16 mode with
    * platform safe areas; body.portrait-layout = the stacked layout
-   * itself, also auto-applied on any portrait viewport (mobile web
-   * groundwork) even when Shorts mode is off. */
+   * itself, auto-applied on a portrait viewport only when the
+   * admin-only Shorts feature is allowed (below). */
+  /* Shorts is ADMIN-ONLY, never public (Clifton 2026-12-26):
+   * visible/active only in an admin build (build-time flag) with
+   * the admin test channel on. Public builds hide the nav toggle
+   * + settings card and ignore/reset persisted shortsMode. */
+  function shortsAllowed() {
+    return logic.shortsFeatureEnabled(config.ADMIN_BUILD,
+      state.settings.adminTestChannel);
+  }
+  window.BF.shortsAllowed = shortsAllowed;
   function refreshPortraitClass() {
-    const portrait = !!state.settings.shortsMode ||
-      logic.isPortraitViewport(window.innerWidth, window.innerHeight);
+    const allowed = shortsAllowed();
+    if (!allowed && state.settings.shortsMode) {
+      state.settings.shortsMode = false; // reset, don't revive later
+    }
+    const on = allowed && !!state.settings.shortsMode;
+    const portrait = on ||
+      (allowed && logic.isPortraitViewport(window.innerWidth, window.innerHeight));
     document.body.classList.toggle('portrait-layout', portrait);
-    document.body.classList.toggle('shorts-mode', !!state.settings.shortsMode);
+    document.body.classList.toggle('shorts-mode', on);
     const nav = $('nav-shorts');
-    if (nav) nav.setAttribute('aria-pressed', String(!!state.settings.shortsMode));
+    if (nav) {
+      nav.hidden = !allowed;
+      nav.setAttribute('aria-pressed', String(on));
+    }
+    const card = $('shorts-card');
+    if (card) card.hidden = !allowed;
     const status = $('shorts-status');
     if (status) {
-      status.textContent = state.settings.shortsMode
+      status.textContent = on
         ? 'On — 9:16 portrait, safe areas clear. Window is ' +
           window.innerWidth + '×' + window.innerHeight + '.'
         : 'Off — landscape layout.';
@@ -1963,6 +1982,11 @@
    * 'fit' (tallest 9:16 on this display), 'landscape' (restore),
    * or null (layout only, don't touch the window). */
   async function setShortsMode(on, preset) {
+    if (on && !shortsAllowed()) {
+      state.settings.shortsMode = false;
+      refreshPortraitClass();
+      return null;
+    }
     state.settings.shortsMode = !!on;
     if (on) state.settings.fullscreen = false;
     refreshPortraitClass();
@@ -2001,7 +2025,7 @@
     refreshPortraitClass();
     /* Shorts renders at zoom 1 so a 1080×1920 window is pixel-exact
      * 1080×1920; the UI-scale zoom returns in landscape. */
-    document.body.style.zoom = s.shortsMode ? 1 : s.uiScale;
+    document.body.style.zoom = (shortsAllowed() && s.shortsMode) ? 1 : s.uiScale;
     if (s.activeSkin) window.BF.skinRender.preloadSkinImages(s.activeSkin);
     window.BF.audio.setVolumes(s.musicVolume, s.sfxVolume, s.masterVolume);
     window.BF.audio.setHitsoundStyle(s.hitsoundStyle);
@@ -2977,7 +3001,16 @@
     };
     // General
     check('set-auto-update', 'autoCheckUpdates');
-    check('set-admin-channel', 'adminTestChannel', async () => {
+    $('set-admin-channel').onchange = async e => {
+      // Capture before changed()/refresh resets shortsMode.
+      const wasShorts = state.settings.shortsMode;
+      const on = e.target.checked;
+      s().adminTestChannel = on;
+      changed();
+      // Turning admin off hides Shorts immediately; if it was on,
+      // exit portrait and restore the landscape window.
+      if (!on && wasShorts) await setShortsMode(false, 'landscape');
+      renderSettings();
       // Apply the channel in main first, then check immediately so
       // turning it on fetches the newest test build and turning it
       // off on a test build offers the return to stable.
@@ -2985,7 +3018,7 @@
         await window.biasBeatAPI.setAdminTestChannel(s().adminTestChannel);
         renderUpdateStatus(await window.biasBeatAPI.checkForUpdates());
       }
-    });
+    };
     $('btn-open-library').onclick = async () => {
       if (window.biasBeatAPI && window.biasBeatAPI.openLibrary) await window.biasBeatAPI.openLibrary();
       else window.open(config.LIBRARY_URL, '_blank');
@@ -3025,8 +3058,12 @@
         }
         if (!text) return;
         const parsed = JSON.parse(text);
-        state.settings = logic.mergeSettings(parsed.settings || parsed, config.APP_VERSION);
+        state.settings = logic.mergeSettings(parsed.settings || parsed, config.APP_VERSION, config.ADMIN_BUILD);
         renderSettings(); updateKeysHint(); saveDataSoon();
+        if (!shortsAllowed() && window.biasBeatAPI &&
+            window.biasBeatAPI.setPortraitWindow) {
+          window.biasBeatAPI.setPortraitWindow('landscape');
+        }
         toast('Settings imported.');
       } catch (e) { toast('Could not import settings: ' + e.message); }
     };
@@ -3035,7 +3072,7 @@
         'Scroll speed, offset, volumes, skin, effects, keybinds and everything else ' +
         'go back to defaults. Your maps and scores are untouched.');
       if (!ok) return;
-      state.settings = logic.mergeSettings(null, config.APP_VERSION);
+      state.settings = logic.mergeSettings(null, config.APP_VERSION, config.ADMIN_BUILD);
       renderSettings(); updateKeysHint(); saveDataSoon();
       if (window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
         await window.biasBeatAPI.setFullscreen(false);
@@ -3084,7 +3121,7 @@
     try {
       const saved = await window.BF.storage.loadData();
       if (saved) {
-        state.settings = logic.mergeSettings(saved.settings, config.APP_VERSION);
+        state.settings = logic.mergeSettings(saved.settings, config.APP_VERSION, config.ADMIN_BUILD);
         state.scores = saved.scores || {};
         state.favourites = logic.sanitizeFavourites(saved.favourites);
         state.customMaps = Array.isArray(saved.customMaps) ? saved.customMaps : [];

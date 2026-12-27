@@ -18,7 +18,10 @@ pkg.build.publish[0].channel = 'beta';
 fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
 const cfg = 'src/core/config.js';
 fs.writeFileSync(cfg, fs.readFileSync(cfg, 'utf8')
-  .replace(/APP_VERSION: '[^']+'/, "APP_VERSION: '" + version + "'"));
+  .replace(/APP_VERSION: '[^']+'/, "APP_VERSION: '" + version + "'")
+  // Admin-only features (Shorts portrait mode) exist only in
+  // admin builds; committed/public value stays false.
+  .replace(/ADMIN_BUILD: false/, 'ADMIN_BUILD: true'));
 if (process.env.GITHUB_ENV) {
   fs.appendFileSync(process.env.GITHUB_ENV,
     'ADMIN_VERSION=' + version + '\nADMIN_TAG=v' + version + '\n');

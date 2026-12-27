@@ -25,7 +25,7 @@
     <button id="nav-editor" class="nav-btn">Editor</button>
     <button id="nav-library" class="nav-btn" title="Open the online beatmap library">Library</button>
     <button id="nav-settings" class="nav-btn">Settings</button>
-    <button id="nav-shorts" class="nav-btn" aria-pressed="false"
+    <button id="nav-shorts" class="nav-btn" aria-pressed="false" hidden
       title="Shorts mode: 9:16 portrait layout for TikTok / Reels / Shorts">📱 Shorts</button>
   </nav>
   <div class="profile-card" id="profile-card" title="Your stage profile">
@@ -212,8 +212,8 @@
           <button id="btn-fps-restart" class="btn small primary">↻ Restart Bias Beat to apply FPS cap</button>
           <span class="hint" id="fps-cap-restart-note"></span>
         </div>
-        <div class="card-inset shorts-card">
-          <h4>📱 Shorts / portrait mode (9:16)</h4>
+        <div class="card-inset shorts-card" id="shorts-card" hidden>
+          <h4>📱 Shorts / portrait mode (9:16) — admin only</h4>
           <p class="hint">Designed portrait layout for TikTok, Reels and Shorts —
             lobby, gameplay, editor, settings and results fill a native
             1080×1920 frame with platform safe areas (caption zone and

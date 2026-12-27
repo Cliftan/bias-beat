@@ -16,6 +16,11 @@
     APP_TAGLINE: 'K-Pop Rhythm & Map Editor',
     APP_ID: 'com.cliftan.biasbeat',
     APP_VERSION: '1.7.3',
+    // ADMIN-ONLY build flag. Committed value is ALWAYS false (public
+    // builds). tools/stamp-admin-version.js flips it to true in CI
+    // for admin prerelease builds only; never commit true. Gates
+    // admin-only features (Shorts portrait mode) out of public.
+    ADMIN_BUILD: false,
     // Primary map extension (v1.1+). Same JSON content as the legacy
     // .biasbeat.json, which still imports fine.
     FILE_EXT: '.biasbeat',

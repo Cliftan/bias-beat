@@ -33,8 +33,11 @@
      * shifted left so the waveform strip stays on-frame and clear
      * of the platform action rail. */
     /* Canvas itself is near-square in portrait; key off the layout. */
-    const portrait = document.body.classList.contains('portrait-layout') ||
-      logic.isPortraitViewport(window.innerWidth, window.innerHeight);
+    const shortsOn = logic.shortsFeatureEnabled(config.ADMIN_BUILD,
+      window.BF.state.settings.adminTestChannel);
+    const portrait = shortsOn &&
+      (document.body.classList.contains('portrait-layout') ||
+      logic.isPortraitViewport(window.innerWidth, window.innerHeight));
     const laneW = portrait
       ? Math.min(keys === 7 ? 118 : 176, (W * 0.78) / keys)
       : Math.min(keys === 7 ? 82 : 110, (W * 0.62) / keys);
