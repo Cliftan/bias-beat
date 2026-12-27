@@ -467,6 +467,45 @@ test('admin test channel: defaults, config, version ordering', () => {
   assert.ok(lt('1.7.4', logic.adminBuildVersion('1.7.4', 1000)));
 });
 
+test('shorts portrait layout: safe areas, lanes, touch hit-test', () => {
+  assert.equal(logic.SHORTS_WIDTH, 1080);
+  assert.equal(logic.SHORTS_HEIGHT, 1920);
+  assert.ok(logic.isPortraitViewport(1080, 1920));
+  assert.ok(logic.isPortraitViewport(390, 844)); // phone
+  assert.ok(!logic.isPortraitViewport(1920, 1080));
+  assert.ok(!logic.isPortraitViewport(1360, 860));
+  // Setting defaults off, persists, garbage rejected.
+  assert.equal(logic.mergeSettings(null).shortsMode, false);
+  assert.equal(logic.mergeSettings({ shortsMode: true }).shortsMode, true);
+  assert.equal(logic.mergeSettings({ shortsMode: 'yes' }).shortsMode, false);
+  for (const keys of [4, 7]) {
+    const pl = logic.portraitLayout(1080, 1920, keys, 1);
+    // Receptors + labels + hit-error stay above the caption zone.
+    assert.ok(pl.receptorY < 1920 - pl.safe.bottom, 'receptor above caption');
+    assert.ok(pl.hitErrorY < 1920 - pl.safe.bottom + 40, 'hit error clear');
+    // Field stays clear of the right action rail, thumb-wide lanes.
+    assert.ok(pl.fieldX + pl.fieldW <= 1080 - pl.safe.rightRail + 1);
+    assert.ok(pl.laneW >= 110, 'thumb lane width ' + pl.laneW);
+    assert.ok(pl.hudTop >= pl.safe.top);
+    // Touch hit-test: lane centres map back, outside misses.
+    for (let lane = 0; lane < keys; lane++) {
+      assert.equal(logic.laneFromPoint(
+        pl.fieldX + lane * pl.laneW + pl.laneW / 2, pl), lane);
+    }
+    assert.equal(logic.laneFromPoint(pl.fieldX - 5, pl), -1);
+    assert.equal(logic.laneFromPoint(pl.fieldX + pl.fieldW + 5, pl), -1);
+    assert.equal(logic.laneFromPoint(NaN, pl), -1);
+  }
+  // Lane-width setting scales portrait lanes, clamped to safe area.
+  const wide = logic.portraitLayout(1080, 1920, 4, 1.3);
+  const narrow = logic.portraitLayout(1080, 1920, 4, 0.75);
+  assert.ok(wide.laneW > narrow.laneW);
+  assert.ok(wide.fieldX + wide.fieldW <= 1080 - wide.safe.rightRail + 1);
+  // Small phone viewport still yields usable geometry.
+  const phone = logic.portraitLayout(390, 844, 4, 1);
+  assert.ok(phone.laneW > 60 && phone.receptorY < 844 - phone.safe.bottom);
+});
+
 test('favourites + bias pick helpers', () => {
   // Bias artist sanitize/match: trim, collapse, case-insensitive.
   assert.equal(logic.sanitizeBiasArtist('  tripleS  '), 'tripleS');

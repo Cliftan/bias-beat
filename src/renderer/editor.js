@@ -29,10 +29,20 @@
     const cv = canvas();
     const W = cv.clientWidth, H = cv.clientHeight;
     const keys = E.map.keys;
-    const laneW = Math.min(keys === 7 ? 82 : 110, (W * 0.62) / keys); // gameplay lane width
+    /* Portrait/Shorts editor: thumb-wide lanes like gameplay, field
+     * shifted left so the waveform strip stays on-frame and clear
+     * of the platform action rail. */
+    /* Canvas itself is near-square in portrait; key off the layout. */
+    const portrait = document.body.classList.contains('portrait-layout') ||
+      logic.isPortraitViewport(window.innerWidth, window.innerHeight);
+    const laneW = portrait
+      ? Math.min(keys === 7 ? 118 : 176, (W * 0.78) / keys)
+      : Math.min(keys === 7 ? 82 : 110, (W * 0.62) / keys);
     const fieldW = laneW * keys;
-    const fieldX = (W - fieldW) / 2 - 40; // leave room for waveform strip
-    const playheadY = H * 0.78;
+    const fieldX = portrait
+      ? Math.max(64, (W - fieldW - 110) / 2)
+      : (W - fieldW) / 2 - 40; // leave room for waveform strip
+    const playheadY = portrait ? H * 0.82 : H * 0.78;
     return { W, H, keys, laneW, fieldW, fieldX, playheadY };
   }
   function timeToY(t) {

@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0a1a">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Bias Beat</title>
 <link rel="stylesheet" href="styles.css">
@@ -23,6 +25,8 @@
     <button id="nav-editor" class="nav-btn">Editor</button>
     <button id="nav-library" class="nav-btn" title="Open the online beatmap library">Library</button>
     <button id="nav-settings" class="nav-btn">Settings</button>
+    <button id="nav-shorts" class="nav-btn" aria-pressed="false"
+      title="Shorts mode: 9:16 portrait layout for TikTok / Reels / Shorts">📱 Shorts</button>
   </nav>
   <div class="profile-card" id="profile-card" title="Your stage profile">
     <span class="profile-avatar" aria-hidden="true">C</span>
@@ -207,6 +211,21 @@
         <div class="btn-row" id="fps-cap-restart-row" hidden>
           <button id="btn-fps-restart" class="btn small primary">↻ Restart Bias Beat to apply FPS cap</button>
           <span class="hint" id="fps-cap-restart-note"></span>
+        </div>
+        <div class="card-inset shorts-card">
+          <h4>📱 Shorts / portrait mode (9:16)</h4>
+          <p class="hint">Designed portrait layout for TikTok, Reels and Shorts —
+            lobby, gameplay, editor, settings and results fill a native
+            1080×1920 frame with platform safe areas (caption zone and
+            action rail kept clear), so a window capture needs no crop
+            or upscale. Touch lanes work in gameplay.</p>
+          <label class="row check"><input type="checkbox" id="set-shorts"> Shorts mode</label>
+          <div class="btn-row wrap">
+            <button id="btn-shorts-1080" class="btn small primary">Window: 1080×1920</button>
+            <button id="btn-shorts-fit" class="btn small">Window: fit my screen</button>
+            <button id="btn-shorts-exit" class="btn small">Exit to landscape</button>
+          </div>
+          <p class="hint" id="shorts-status">Off — landscape layout.</p>
         </div>
         <label class="row check"><input type="checkbox" id="set-fps"> FPS counter</label>
         <label class="row check"><input type="checkbox" id="set-fullscreen"> Fullscreen</label>

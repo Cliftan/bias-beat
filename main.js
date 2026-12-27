@@ -8,7 +8,7 @@
  * app launches/focuses it and auto-imports (single-instance + argv +
  * macOS open-file, queued until the renderer is ready), and installed
  * builds auto-update from GitHub Releases via electron-updater. */
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -1456,6 +1456,42 @@ function runSmoke(window) {
           !document.querySelector('#res-pb').hidden &&
           document.querySelectorAll('#res-judgements .res-judge-row').length === 6 &&
           !!document.querySelector('#res-best-card .res-best-cover');
+        // --- Shorts / portrait mode + touch lanes ---
+        out.shortsToggle = !!document.querySelector('#set-shorts') &&
+          !!document.querySelector('#nav-shorts') &&
+          !!document.querySelector('#btn-shorts-1080');
+        await window.BF.setShortsMode(true, null);
+        await sleep(150);
+        out.shortsLayout = document.body.classList.contains('shorts-mode') &&
+          document.body.classList.contains('portrait-layout') &&
+          document.querySelector('#nav-shorts').getAttribute('aria-pressed') === 'true' &&
+          window.BF.state.settings.shortsMode === true;
+        const t1b = window.BF.state.maps.find(m => m.id === 'tutorial-1');
+        await window.BF.startGame(t1b, {});
+        await sleep(600);
+        const gameCv = document.querySelector('#game-canvas');
+        const rect = gameCv.getBoundingClientRect();
+        const layout = window.BF.game.layout();
+        const laneX = rect.left + layout.fieldX + layout.laneW * 1.5;
+        gameCv.dispatchEvent(new PointerEvent('pointerdown',
+          { pointerId: 77, pointerType: 'touch', clientX: laneX,
+            clientY: rect.top + layout.receptorY, bubbles: true, cancelable: true }));
+        await sleep(80);
+        out.touchLaneDown = window.BF.game.keysDown().includes(1);
+        gameCv.dispatchEvent(new PointerEvent('pointerup',
+          { pointerId: 77, pointerType: 'touch', clientX: laneX,
+            clientY: rect.top + layout.receptorY, bubbles: true, cancelable: true }));
+        await sleep(80);
+        out.touchLaneUp = !window.BF.game.keysDown().includes(1);
+        window.BF.game.quit();
+        await window.BF.flushSave();
+        const savedShorts = await window.BF.storage.loadData();
+        out.shortsPersisted = savedShorts.settings.shortsMode === true;
+        await window.BF.setShortsMode(false, null);
+        await sleep(100);
+        out.shortsExit = !document.body.classList.contains('shorts-mode') &&
+          window.BF.state.settings.shortsMode === false;
+        window.BF.showScreen('stage'); window.BF.renderSongList();
         return out;
       })()`);
       console.log('SMOKE CHECKS ' + JSON.stringify(checks));
@@ -1467,19 +1503,26 @@ function runSmoke(window) {
         // gameplay at 1600x1000 into the target directory.
         const shotDir = path.dirname(pngPath);
         fs.mkdirSync(shotDir, { recursive: true });
-        window.setSize(1600, 1000);
+        /* BIASBEAT_SMOKE_SHORTS=1: same captures at native
+         * 1080x1920 content size with Shorts mode on. */
+        const shortsShots = !!process.env.BIASBEAT_SMOKE_SHORTS;
+        if (shortsShots) window.setContentSize(1080, 1920);
+        else window.setSize(1600, 1000);
         const shot = async name => {
           // Software rendering can starve the screen-in animation;
           // wait long enough that captures are never mid-fade.
           await wait(1500);
-          fs.writeFileSync(path.join(shotDir, name),
-            (await window.webContents.capturePage()).toPNG());
-          console.log('SMOKE SCREENSHOT ' + path.join(shotDir, name));
+          const img = await window.webContents.capturePage();
+          const file = (shortsShots ? 'shorts-' : '') + name;
+          fs.writeFileSync(path.join(shotDir, file), img.toPNG());
+          console.log('SMOKE SCREENSHOT ' + path.join(shotDir, file) +
+            ' ' + img.getSize().width + 'x' + img.getSize().height);
         };
         await window.webContents.executeJavaScript(`(async () => {
           const sleep = ms => new Promise(r => setTimeout(r, ms));
           const S = window.BF.state;
           S.settings = window.BF.logic.mergeSettings(null);
+          S.settings.shortsMode = ${shortsShots ? 'true' : 'false'};
           const mk = (id, title, artist, diff, bpm, hue, n, dur, grade, acc) => {
             const m = window.BF.newCustomMap({ type: 'builtin', trackId: 'tutorial-1' });
             Object.assign(m, { id, title, artist, creator: 'Cliftan', difficultyName: diff,
@@ -1525,6 +1568,7 @@ function runSmoke(window) {
           S.settings.biasArtist = 'ENHYPEN';
           S.favourites = ['bloody paradise|enhypen|cliftan|tutorial-1',
             'lit pop|triples|cliftan|tutorial-1'];
+          window.BF.applySettingsGlobal();
           window.BF.showScreen('stage');
           window.BF.renderSongList();
           const list = document.querySelector('#song-list');
@@ -1603,6 +1647,8 @@ function runSmoke(window) {
         checks.albumOpenPlays && checks.albumOpenFrames && checks.albumCoverArt &&
         checks.lobbyCoversAfterPlay &&
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
+        checks.shortsToggle && checks.shortsLayout && checks.touchLaneDown &&
+        checks.touchLaneUp && checks.shortsPersisted && checks.shortsExit &&
         checks.timingPointAdded && checks.timingSnapShifts &&
         checks.patternDuplicated && checks.patternMirrored && checks.patternUndo &&
         checks.loopOn && checks.loopOff && checks.shortcutsButton &&
@@ -1721,6 +1767,41 @@ ipcMain.handle('window:fullscreen', () => {
 ipcMain.handle('window:set-fullscreen', (_e, on) => {
   if (win) win.setFullScreen(!!on);
   return win ? win.isFullScreen() : false;
+});
+/* Shorts / portrait window presets. 'shorts' = native 1080x1920
+ * content (the frame OBS/TikTok want; on a 1080p landscape monitor
+ * the window extends past the display but window capture still
+ * grabs the full surface), 'fit' = tallest 9:16 that fits the
+ * work area, 'landscape' = restore the pre-Shorts bounds. */
+let preShortsBounds = null;
+ipcMain.handle('window:set-portrait', (_e, mode) => {
+  if (!win || win.isDestroyed()) return null;
+  if (win.isFullScreen()) win.setFullScreen(false);
+  if (win.isMaximized()) win.unmaximize();
+  const work = screen.getDisplayMatching(win.getBounds()).workArea;
+  if (mode === 'landscape') {
+    win.setMinimumSize(980, 620);
+    if (preShortsBounds) win.setBounds(preShortsBounds);
+    else win.setContentSize(1360, 860);
+    preShortsBounds = null;
+  } else {
+    if (!preShortsBounds) preShortsBounds = win.getBounds();
+    win.setMinimumSize(360, 640);
+    let w = logic.SHORTS_WIDTH, h = logic.SHORTS_HEIGHT;
+    if (mode === 'fit') {
+      h = Math.min(h, work.height);
+      w = Math.round(h * 9 / 16);
+      if (w > work.width) { w = work.width; h = Math.round(w * 16 / 9); }
+    }
+    win.setContentSize(w, h);
+    const b = win.getBounds();
+    win.setPosition(
+      Math.round(work.x + Math.max(0, (work.width - b.width) / 2)),
+      work.y);
+  }
+  const [cw, ch] = win.getContentSize();
+  return { mode, contentWidth: cw, contentHeight: ch,
+    bounds: win.getBounds() };
 });
 ipcMain.handle('app:open-user-data', async () => {
   await fs.promises.mkdir(dataDir(), { recursive: true });

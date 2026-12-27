@@ -24,7 +24,7 @@
     map: null, notes: [], settings: null, returnTo: 'stage',
     counts: {}, combo: 0, maxCombo: 0, score: 0, health: 100,
     lastJudgement: null, lastErrorMs: null, errors: [],
-    keysDown: new Set(), laneFlash: [], raf: 0, particles: [], hitFx: [], shakeUntil: 0,
+    keysDown: new Set(), laneHolds: new Map(), touchLanes: new Map(), laneFlash: [], raf: 0, particles: [], hitFx: [], shakeUntil: 0,
     countInClicks: [],
     fpsFrames: 0, fpsValue: 0, fpsWindowStart: 0,
     audioBuffer: null, bgImage: null, bgCache: null, fieldCache: null, noteDrawStart: 0, startedAt: 0,
@@ -147,7 +147,7 @@
     resetCounts();
     G.combo = 0; G.maxCombo = 0; G.score = 0; G.health = 100;
     G.lastJudgement = null; G.lastErrorMs = null; G.errors = [];
-    G.keysDown.clear(); G.particles = []; G.hitFx = []; G.shakeUntil = 0;
+    G.keysDown.clear(); G.laneHolds.clear(); G.touchLanes.clear(); G.particles = []; G.hitFx = []; G.shakeUntil = 0;
     G.laneFlash = new Array(map.keys).fill(0);
     G.finished = false; G.paused = false; G.noteDrawStart = 0; G.updateStart = 0;
     G.judgedTotal = 0; G.accCache = 100; G.colorCache = null; G.hpGradCache = null; G.coverGradCache = null;
@@ -341,10 +341,24 @@
     if (lane === -1) return;
     e.preventDefault();
     if (e.repeat) return;
+    pressLane(lane, e.timeStamp, 'key:' + e.code);
+  }
+
+  /* One judgement path for keyboard + touch. laneHolds refcounts
+   * sources per lane so lifting a finger doesn't break a hold the
+   * keyboard (or another finger) is still holding. */
+  function pressLane(lane, timeStamp, source) {
+    if (!G.running || G.paused || G.finished || lane < 0) return false;
+    let holds = G.laneHolds.get(lane);
+    if (!holds) { holds = new Set(); G.laneHolds.set(lane, holds); }
+    if (holds.has(source)) return false;
+    const wasDown = holds.size > 0;
+    holds.add(source);
     G.keysDown.add(lane);
     G.laneFlash[lane] = performance.now();
+    if (wasDown) return true; // already held: no double judgement
     // Judge at the event's own timestamp, corrected onto the audio clock.
-    const eventAgeMs = performance.now() - e.timeStamp;
+    const eventAgeMs = performance.now() - (timeStamp || performance.now());
     const pos = effectivePos(eventAgeMs);
     let best = null, bestErr = Infinity;
     for (let ni = G.updateStart; ni < G.notes.length; ni++) { const n = G.notes[ni];
@@ -355,18 +369,22 @@
       }
       if (n.time - pos > logic.HIT_WINDOW_MS) break;
     }
-    if (!best) return;
+    if (!best) return true;
     best.judged = true;
     if (best.endTime != null) best.holdState = 'holding';
     applyJudgement(logic.judge(bestErr), Math.round(bestErr), lane);
+    return true;
   }
-
-  function onKeyUp(e) {
-    if (!G.running || !G.map) return;
-    const lane = keybinds().indexOf(e.code);
-    if (lane === -1) return;
+  function releaseLane(lane, timeStamp, source) {
+    const holds = G.laneHolds.get(lane);
+    if (holds) {
+      holds.delete(source);
+      if (holds.size) return; // another source still holds it
+      G.laneHolds.delete(lane);
+    }
     G.keysDown.delete(lane);
-    const pos = effectivePos(performance.now() - e.timeStamp);
+    if (!G.running || !G.map) return;
+    const pos = effectivePos(performance.now() - (timeStamp || performance.now()));
     for (let ni = G.updateStart; ni < G.notes.length; ni++) { const n = G.notes[ni];
       if (n.time - pos > logic.HIT_WINDOW_MS) break;
       if (n.lane === lane && n.holdState === 'holding') {
@@ -379,6 +397,46 @@
         }
       }
     }
+  }
+  /* Touch lanes (Shorts/mobile): multi-touch pointer events on the
+   * canvas, hit-tested against the same geometry draw() uses.
+   * Whole lane column is the target (thumb-friendly), judged at the
+   * pointer event's timestamp like keys. */
+  function currentLayout() {
+    const cv = canvas();
+    const W = cv.clientWidth || window.innerWidth;
+    const H = cv.clientHeight || window.innerHeight;
+    if (logic.isPortraitViewport(W, H)) {
+      return logic.portraitLayout(W, H, G.map.keys, G.settings.laneWidthScale);
+    }
+    const laneW = Math.min((G.map.keys === 7 ? 82 : 110) *
+      (G.settings.laneWidthScale || 1), (W * 0.86) / G.map.keys);
+    return { W, H, keys: G.map.keys, laneW, fieldW: laneW * G.map.keys,
+      fieldX: (W - laneW * G.map.keys) / 2, receptorY: H * 0.86 };
+  }
+  function onPointerDown(e) {
+    if (!G.running || G.paused || G.finished) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const rect = canvas().getBoundingClientRect();
+    const lane = logic.laneFromPoint(e.clientX - rect.left, currentLayout());
+    if (lane === -1) return;
+    e.preventDefault();
+    try { canvas().setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    G.touchLanes.set(e.pointerId, lane);
+    pressLane(lane, e.timeStamp, 'pointer:' + e.pointerId);
+  }
+  function onPointerUp(e) {
+    const lane = G.touchLanes.get(e.pointerId);
+    if (lane == null) return;
+    G.touchLanes.delete(e.pointerId);
+    releaseLane(lane, e.timeStamp, 'pointer:' + e.pointerId);
+  }
+
+  function onKeyUp(e) {
+    if (!G.map) return;
+    const lane = keybinds().indexOf(e.code);
+    if (lane === -1) return;
+    releaseLane(lane, e.timeStamp, 'key:' + e.code);
   }
 
   function update(pos) {
@@ -573,10 +631,20 @@
     ctx.drawImage(backgroundLayer(W, H, dpr), 0, 0, W, H);
 
     const keys = G.map.keys;
-    const laneW = Math.min((keys === 7 ? 82 : 110) * (G.settings.laneWidthScale || 1), (W * 0.86) / keys);
+    /* Portrait/Shorts: designed geometry (thumb lanes, receptors
+     * above the caption safe zone, field clear of the action rail).
+     * Landscape values are exactly as before. */
+    const portrait = logic.isPortraitViewport(W, H);
+    const pl = portrait
+      ? logic.portraitLayout(W, H, keys, G.settings.laneWidthScale) : null;
+    const laneW = pl ? pl.laneW
+      : Math.min((keys === 7 ? 82 : 110) * (G.settings.laneWidthScale || 1), (W * 0.86) / keys);
     const fieldW = laneW * keys;
-    const fieldX = (W - fieldW) / 2;
-    const receptorY = H * 0.86;
+    const fieldX = pl ? pl.fieldX : (W - fieldW) / 2;
+    const receptorY = pl ? pl.receptorY : H * 0.86;
+    const hudTop = pl ? pl.hudTop : 0;
+    const judgeY = pl ? pl.judgementY : H * G.settings.judgementY;
+    const ui = pl ? Math.max(1.35, W / 720) : 1; // portrait type scale
     const approachMs = 1900 / G.settings.scrollSpeed;
     const skin = activeSkin();
     if (!G.colorCache || G.colorCache.skin !== skin || G.colorCache.keys !== keys) {
@@ -595,15 +663,15 @@
     for (const s of (G.map.sections || [])) {
       if (Math.abs(pos - s.time) < 1600) {
         ctx.globalAlpha = 1 - Math.abs(pos - s.time) / 1600;
-        ctx.fillStyle = '#ffd166'; ctx.font = '700 15px "Segoe UI", sans-serif';
-        ctx.fillText('✦ ' + s.label.toUpperCase() + ' ✦', W / 2, H * 0.10);
+        ctx.fillStyle = '#ffd166'; ctx.font = '700 ' + Math.round(15 * ui) + 'px "Segoe UI", sans-serif';
+        ctx.fillText('✦ ' + s.label.toUpperCase() + ' ✦', W / 2, pl ? hudTop + 96 : H * 0.10);
         ctx.globalAlpha = 1;
       }
     }
     for (const l of (G.map.lyrics || [])) {
       if (pos >= l.time && pos < l.time + 2600) {
-        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = '600 20px "Segoe UI", sans-serif';
-        ctx.fillText(l.text, W / 2, H * 0.16);
+        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = '600 ' + Math.round(20 * ui) + 'px "Segoe UI", sans-serif';
+        ctx.fillText(l.text, W / 2, pl ? hudTop + 150 : H * 0.16);
       }
     }
     // Tutorial instruction prompts (timed, keybind-aware).
@@ -647,7 +715,7 @@
     ctx.stroke();
 
     // Notes.
-    const noteH = 20 * (G.settings.noteSize || 1);
+    const noteH = (pl ? 30 : 20) * (G.settings.noteSize || 1);
     while (G.noteDrawStart < G.notes.length &&
         ((G.notes[G.noteDrawStart].endTime != null
           ? G.notes[G.noteDrawStart].endTime : G.notes[G.noteDrawStart].time) - pos) < -260) {
@@ -750,8 +818,8 @@
         pulse: countIn && effectsLevel() !== 'off' ? countIn.pulse : 0
       });
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.font = '700 13px "Segoe UI", sans-serif';
-      ctx.fillText(G.colorCache.labels[lane], x + w / 2, receptorY + 38);
+      ctx.font = '700 ' + Math.round(13 * ui) + 'px "Segoe UI", sans-serif';
+      ctx.fillText(G.colorCache.labels[lane], x + w / 2, receptorY + (pl ? 56 : 38));
     }
     ctx.lineWidth = 1;
 
@@ -759,24 +827,25 @@
     // (Regular pre-v1.5 look — modernization is lobby/settings only.)
     const acc = G.accCache;
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#fff'; ctx.font = '800 30px "Segoe UI", sans-serif';
-    ctx.fillText(String(G.score).padStart(7, '0'), W - 28, 46);
-    ctx.font = '600 17px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
-    ctx.fillText(acc.toFixed(2) + '%', W - 28, 74);
+    ctx.fillStyle = '#fff'; ctx.font = '800 ' + Math.round(30 * ui) + 'px "Segoe UI", sans-serif';
+    ctx.fillText(String(G.score).padStart(7, '0'), W - 28, hudTop + Math.round(46 * ui));
+    ctx.font = '600 ' + Math.round(17 * ui) + 'px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
+    ctx.fillText(acc.toFixed(2) + '%', W - 28, hudTop + Math.round(74 * ui));
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 15px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.title + ' — ' + G.map.artist, 28, 40);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '13px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 28, 62);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 ' + Math.round(15 * ui) + 'px "Segoe UI", sans-serif';
+    ctx.fillText(G.map.title + ' — ' + G.map.artist, 28, hudTop + Math.round(40 * ui),
+      pl ? W * 0.52 : undefined);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = Math.round(13 * ui) + 'px "Segoe UI", sans-serif';
+    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 28, hudTop + Math.round(62 * ui));
     if (pos < 0) {
       // Ready state: title, countdown, and the first notes already
       // falling into view so the start is never a surprise.
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.font = '800 30px "Segoe UI", sans-serif';
-      ctx.fillText(G.map.title, W / 2, H * 0.30);
+      ctx.fillText(G.map.title, W / 2, pl ? H * 0.26 : H * 0.30);
       ctx.font = '600 16px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.65)';
-      ctx.fillText(G.map.artist + ' · ' + G.map.difficultyName, W / 2, H * 0.30 + 26);
+      ctx.fillText(G.map.artist + ' · ' + G.map.difficultyName, W / 2, (pl ? H * 0.26 : H * 0.30) + 26 * ui);
       // Count-in number synced to the metronome clicks (pulse on
       // each beat); falls back to seconds when count-in is off.
       const bigCount = countIn ? countIn.count
@@ -784,28 +853,28 @@
       const pulseScale = countIn && effectsLevel() !== 'off'
         ? 1 + countIn.pulse * 0.18 : 1;
       ctx.fillStyle = '#fff';
-      ctx.font = '900 ' + Math.round(84 * pulseScale) + 'px "Segoe UI", sans-serif';
-      ctx.fillText(String(bigCount), W / 2, H * 0.45);
+      ctx.font = '900 ' + Math.round(84 * ui * pulseScale) + 'px "Segoe UI", sans-serif';
+      ctx.fillText(String(bigCount), W / 2, pl ? H * 0.40 : H * 0.45);
       if (countIn) {
         // Beat dots: filled as clicks land.
         const total = countIn.total;
         for (let i = 0; i < total; i++) {
-          const dx = W / 2 + (i - (total - 1) / 2) * 26;
+          const dx = W / 2 + (i - (total - 1) / 2) * 26 * ui;
           const landed = i < total - countIn.count + (countIn.pulse > 0 ? 1 : 0);
           ctx.fillStyle = landed ? '#ffd166' : 'rgba(255,255,255,0.3)';
-          ctx.beginPath(); ctx.arc(dx, H * 0.45 + 26, 6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(dx, (pl ? H * 0.40 : H * 0.45) + 26 * ui, 6 * ui, 0, Math.PI * 2); ctx.fill();
         }
       }
       ctx.font = '700 18px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
       const firstIn = G.notes.length ? Math.max(0, G.notes[0].time - pos) : 0;
       ctx.fillText('READY — first note in ' + (firstIn / 1000).toFixed(1) + 's',
-        W / 2, H * 0.45 + (countIn ? 64 : 44));
+        W / 2, (pl ? H * 0.40 : H * 0.45) + (countIn ? 64 : 44) * ui);
     } else if (G.combo >= 2 && G.settings.showCombo) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = skin.comboColor; ctx.font = '900 ' + Math.round(52 * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
-      ctx.fillText(G.combo + '', W / 2, H * G.settings.judgementY - 54);
-      ctx.font = '700 14px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
-      ctx.fillText('COMBO', W / 2, H * G.settings.judgementY - 32);
+      ctx.fillStyle = skin.comboColor; ctx.font = '900 ' + Math.round(52 * ui * (G.settings.comboSize || 1)) + 'px "Segoe UI", sans-serif';
+      ctx.fillText(G.combo + '', W / 2, judgeY - 54 * ui);
+      ctx.font = '700 ' + Math.round(14 * ui) + 'px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText('COMBO', W / 2, judgeY - 32 * ui);
     }
     if (G.lastJudgement && performance.now() - G.lastJudgement.at < 650) {
       const age = performance.now() - G.lastJudgement.at;
@@ -814,20 +883,21 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = G.lastJudgement.color;
       const pop = effectsLevel() === 'off' ? 0 : Math.max(0, 8 - age / 30);
-      ctx.font = '900 ' + Math.round((34 + pop) * (G.settings.judgementSize || 1)) + 'px "Segoe UI", sans-serif';
-      ctx.fillText(G.lastJudgement.name.toUpperCase(), W / 2, H * G.settings.judgementY + 26);
+      ctx.font = '900 ' + Math.round((34 + pop) * ui * (G.settings.judgementSize || 1)) + 'px "Segoe UI", sans-serif';
+      ctx.fillText(G.lastJudgement.name.toUpperCase(), W / 2, judgeY + 26 * ui);
       if (G.settings.showEarlyLate && G.lastErrorMs != null && Math.abs(G.lastErrorMs) > 25) {
-        ctx.font = '600 14px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = '600 ' + Math.round(14 * ui) + 'px "Segoe UI", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
         ctx.fillText((G.lastErrorMs < 0 ? 'EARLY ' : 'LATE ') + Math.abs(G.lastErrorMs) + 'ms',
-          W / 2, H * G.settings.judgementY + 50);
+          W / 2, judgeY + 50 * ui);
       }
       ctx.restore();
     }
 
     // Health bar (left) + progress (top).
-    const barH = H * 0.55, barY = H * 0.22;
+    const barH = pl ? H * 0.42 : H * 0.55, barY = pl ? H * 0.20 : H * 0.22;
+    const barX = pl ? 30 : 26, barW = pl ? 16 : 12;
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    roundRect(ctx, 26, barY, 12, barH, 6); ctx.fill();
+    roundRect(ctx, barX, barY, barW, barH, 6); ctx.fill();
     const hpH = barH * (G.health / 100);
     if (!G.hpGradCache || G.hpGradCache.y !== barY || G.hpGradCache.h !== barH) {
       const g = ctx.createLinearGradient(0, barY + barH, 0, barY);
@@ -836,14 +906,14 @@
     }
     const hpGrad = G.hpGradCache.grad;
     ctx.fillStyle = G.settings.noFail ? '#38b6ff' : hpGrad;
-    roundRect(ctx, 26, barY + barH - hpH, 12, hpH, 6); ctx.fill();
+    roundRect(ctx, barX, barY + barH - hpH, barW, hpH, 6); ctx.fill();
     const progress = logic.clamp(pos / Math.max(1, G.durationMs || 1), 0, 1);
     ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(0, 0, W, 5);
     ctx.fillStyle = '#ff4fa3'; ctx.fillRect(0, 0, W * progress, 5);
 
     // Hit-error tick bar.
     if (G.settings.showHitError) {
-    const errY = H - 26, errW = 260, errX = (W - errW) / 2;
+    const errY = pl ? pl.hitErrorY : H - 26, errW = pl ? 380 : 260, errX = (W - errW) / 2;
     ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(errX, errY, errW, 4);
     ctx.fillStyle = '#ffd166'; ctx.fillRect(W / 2 - 1, errY - 4, 2, 12);
     for (let ei = Math.max(0, G.errors.length - 24); ei < G.errors.length; ei++) { const err = G.errors[ei];
@@ -852,11 +922,23 @@
       ctx.fillRect(x - 1, errY - 3, 2, 10);
     }
     }
+    if (pl) {
+      /* Brand mark in the caption zone: platform UI covers part of
+       * it, the rest reads as a watermark on the Short. */
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      ctx.font = '800 ' + Math.round(30 * ui) + 'px "Segoe UI", sans-serif';
+      ctx.fillText('♪ BIAS BEAT', fieldX + fieldW / 2, H * 0.905);
+      ctx.font = '600 ' + Math.round(19 * ui) + 'px "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.26)';
+      ctx.fillText(G.map.title + ' — ' + G.map.artist,
+        fieldX + fieldW / 2, H * 0.905 + 34 * ui);
+    }
     if (G.settings.showFps) {
       ctx.textAlign = 'right';
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.font = '600 13px Consolas, monospace';
-      ctx.fillText(G.fpsValue + ' FPS', W - 28, H - 18);
+      ctx.fillText(G.fpsValue + ' FPS', W - 28, pl ? hudTop + 104 * ui : H - 18);
     }
   }
 
@@ -878,6 +960,12 @@
 
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  const gameCanvasEl = canvas();
+  if (gameCanvasEl) {
+    gameCanvasEl.addEventListener('pointerdown', onPointerDown);
+    gameCanvasEl.addEventListener('pointerup', onPointerUp);
+    gameCanvasEl.addEventListener('pointercancel', onPointerUp);
+  }
 
   window.BF = window.BF || {};
   window.BF.game = {
@@ -899,7 +987,9 @@
     },
     fpsValue: () => G.fpsValue,
     bgState: () => ({ hasImage: !!G.bgImage, gen: G.loadGen }),
-    keyLabel, SKIN_COLORS
+    keyLabel, SKIN_COLORS, pressLane, releaseLane,
+    layout: () => (G.map ? currentLayout() : null),
+    keysDown: () => [...G.keysDown]
   };
   // Silence unused warning for config (kept for future branding hooks).
   void config;

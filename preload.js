@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('biasBeatAPI', {
   exportBinaryFile: (fileName, bytes) => ipcRenderer.invoke('file:export-binary', fileName, bytes),
   toggleFullscreen: () => ipcRenderer.invoke('window:fullscreen'),
   setFullscreen: (on) => ipcRenderer.invoke('window:set-fullscreen', !!on),
+  setPortraitWindow: (mode) => ipcRenderer.invoke('window:set-portrait', mode),
   openUserData: () => ipcRenderer.invoke('app:open-user-data'),
   openLibrary: () => ipcRenderer.invoke('app:open-library'),
   setAutoCheckUpdates: (on) => ipcRenderer.invoke('update:set-auto-check', !!on),

@@ -470,6 +470,7 @@
     showFps: false,
     fpsCap: 'display', // display | 120 | 240 | 360 | unlimited (v1.4.5)
     fullscreen: false,
+    shortsMode: false, // 9:16 portrait layout for Shorts/Reels/TikTok
     reduceMotion: false,
     uiScale: 1,
     noFail: false,
@@ -639,6 +640,7 @@
     out.showFps = bool(src.showFps, false);
     out.fpsCap = FPS_CAP_OPTIONS.includes(String(src.fpsCap)) ? String(src.fpsCap) : 'display';
     out.fullscreen = bool(src.fullscreen, false);
+    out.shortsMode = bool(src.shortsMode, false);
     out.reduceMotion = bool(src.reduceMotion, false);
     out.uiScale = num(src.uiScale, 1, 0.85, 1.25);
     out.noFail = bool(src.noFail, false);
@@ -1286,6 +1288,54 @@
     return Math.round(clamp((Number(current) || 0) + (Number(delta) || 0), 0, 1) * 100) / 100;
   }
 
+  /* Portrait / Shorts layout (9:16, designed at 1080x1920).
+   * Safe areas follow TikTok/Reels/Shorts chrome: platform UI owns
+   * roughly the top 7%, the bottom ~24% (caption, music, progress)
+   * and a right-hand action rail in the lower half. Gameplay keeps
+   * receptors, judgement and HUD inside the clear zone; the full
+   * frame still renders (background art fills edge to edge), so a
+   * window capture is a native 9:16 frame — no crop, no letterbox,
+   * no upscale of a landscape render. Pure geometry so it is
+   * unit-testable and shared by gameplay + touch hit-testing. */
+  const SHORTS_WIDTH = 1080;
+  const SHORTS_HEIGHT = 1920;
+  function isPortraitViewport(w, h) {
+    return Number(w) > 0 && Number(h) > Number(w) * 1.15;
+  }
+  function portraitLayout(w, h, keys, laneWidthScale) {
+    const W = Math.max(320, Number(w) || SHORTS_WIDTH);
+    const H = Math.max(480, Number(h) || SHORTS_HEIGHT);
+    const k = keys === 7 ? 7 : 4;
+    const scale = clamp(Number(laneWidthScale) || 1, 0.75, 1.3);
+    const safe = {
+      top: Math.round(H * 0.07),          // platform header/search
+      bottom: Math.round(H * 0.24),       // caption/music/progress
+      rightRail: Math.round(W * 0.16),    // like/comment/share rail
+      left: Math.round(W * 0.045)
+    };
+    /* Lanes are thumb-sized in portrait (much wider than landscape)
+     * but the field's right edge stays clear of the action rail. */
+    const maxFieldW = W - safe.left - safe.rightRail;
+    const laneW = Math.min((k === 7 ? 118 : 196) * scale, maxFieldW / k);
+    const fieldW = laneW * k;
+    const fieldX = Math.max(safe.left, (W - safe.rightRail - fieldW) / 2);
+    /* Receptors sit above the caption zone with room for key labels
+     * and the hit-error bar underneath, all inside the clear area. */
+    const receptorY = Math.round(H - safe.bottom - H * 0.045);
+    return { W, H, keys: k, safe, laneW, fieldW, fieldX, receptorY,
+      hudTop: safe.top + Math.round(H * 0.02),
+      judgementY: Math.round(H * 0.40),
+      comboY: Math.round(H * 0.40) - Math.round(H * 0.045),
+      hitErrorY: receptorY + Math.round(H * 0.052) };
+  }
+  /* Touch/pointer lane hit-test against a portraitLayout (or any
+   * {fieldX, laneW, keys} geometry). -1 outside the field. */
+  function laneFromPoint(x, layout) {
+    if (!layout || !Number.isFinite(x)) return -1;
+    const lane = Math.floor((x - layout.fieldX) / layout.laneW);
+    return lane >= 0 && lane < layout.keys ? lane : -1;
+  }
+
   /* Update channels (admin test channel, 2026-12-26).
    * Admin builds are GitHub prereleases versioned
    * <next-patch>-beta.<run> (e.g. 1.7.4-beta.42): greater than
@@ -1333,6 +1383,8 @@
     volumeHotkey, stepVolume,
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
     updateChannelConfig, adminBuildVersion,
+    SHORTS_WIDTH, SHORTS_HEIGHT, isPortraitViewport, portraitLayout,
+    laneFromPoint,
     sanitizeBiasArtist, normalizeArtistKey, isBiasArtist,
     sanitizeFavourites, toggleFavourite, artistOptions,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS

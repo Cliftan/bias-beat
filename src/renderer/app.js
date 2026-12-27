@@ -1939,13 +1939,69 @@
     document.documentElement.style.setProperty('--accent', theme.accent);
     document.documentElement.style.setProperty('--accent2', theme.accent2);
   }
+  /* Shorts / portrait: body.shorts-mode = explicit 9:16 mode with
+   * platform safe areas; body.portrait-layout = the stacked layout
+   * itself, also auto-applied on any portrait viewport (mobile web
+   * groundwork) even when Shorts mode is off. */
+  function refreshPortraitClass() {
+    const portrait = !!state.settings.shortsMode ||
+      logic.isPortraitViewport(window.innerWidth, window.innerHeight);
+    document.body.classList.toggle('portrait-layout', portrait);
+    document.body.classList.toggle('shorts-mode', !!state.settings.shortsMode);
+    const nav = $('nav-shorts');
+    if (nav) nav.setAttribute('aria-pressed', String(!!state.settings.shortsMode));
+    const status = $('shorts-status');
+    if (status) {
+      status.textContent = state.settings.shortsMode
+        ? 'On — 9:16 portrait, safe areas clear. Window is ' +
+          window.innerWidth + '×' + window.innerHeight + '.'
+        : 'Off — landscape layout.';
+    }
+  }
+  window.addEventListener('resize', refreshPortraitClass);
+  /* Enter/exit Shorts mode. preset: 'shorts' (1080×1920 content),
+   * 'fit' (tallest 9:16 on this display), 'landscape' (restore),
+   * or null (layout only, don't touch the window). */
+  async function setShortsMode(on, preset) {
+    state.settings.shortsMode = !!on;
+    if (on) state.settings.fullscreen = false;
+    refreshPortraitClass();
+    const box = $('set-shorts');
+    if (box) box.checked = !!on;
+    const fsBox = $('set-fullscreen');
+    if (fsBox && on) fsBox.checked = false;
+    applySettingsGlobal();
+    saveDataSoon();
+    if (preset && window.biasBeatAPI && window.biasBeatAPI.setPortraitWindow) {
+      const res = await window.biasBeatAPI.setPortraitWindow(preset);
+      refreshPortraitClass();
+      if (res) {
+        toast(on
+          ? '📱 Shorts mode — window ' + res.contentWidth + '×' +
+            res.contentHeight + ' (9:16). Record the window as-is.'
+          : 'Landscape layout restored.');
+      }
+      return res;
+    }
+    if (preset && !window.biasBeatAPI) {
+      toast(on ? '📱 Shorts layout on — resize the window to 9:16.'
+        : 'Landscape layout restored.');
+    }
+    return null;
+  }
+  window.BF.setShortsMode = setShortsMode;
+  window.BF.refreshPortraitClass = refreshPortraitClass;
+
   function applySettingsGlobal() {
     const s = state.settings;
     applyAccent(s.skin);
     document.body.classList.toggle('reduce-motion', !!s.reduceMotion);
     document.body.classList.toggle('effects-off', s.effects === 'off');
     document.body.classList.toggle('effects-high', s.effects === 'high');
-    document.body.style.zoom = s.uiScale;
+    refreshPortraitClass();
+    /* Shorts renders at zoom 1 so a 1080×1920 window is pixel-exact
+     * 1080×1920; the UI-scale zoom returns in landscape. */
+    document.body.style.zoom = s.shortsMode ? 1 : s.uiScale;
     if (s.activeSkin) window.BF.skinRender.preloadSkinImages(s.activeSkin);
     window.BF.audio.setVolumes(s.musicVolume, s.sfxVolume, s.masterVolume);
     window.BF.audio.setHitsoundStyle(s.hitsoundStyle);
@@ -1988,6 +2044,7 @@
     check('set-fps', s.showFps);
     updateFpsCapUi();
     check('set-fullscreen', s.fullscreen);
+    check('set-shorts', s.shortsMode);
     check('set-reduce-motion', s.reduceMotion);
     set('set-master-vol', s.masterVolume);
     set('set-music-vol', s.musicVolume);
@@ -2856,6 +2913,11 @@
     };
     check('set-fps', 'showFps');
     check('set-reduce-motion', 'reduceMotion');
+    $('set-shorts').onchange = e =>
+      setShortsMode(e.target.checked, e.target.checked ? 'shorts' : 'landscape');
+    $('btn-shorts-1080').onclick = () => setShortsMode(true, 'shorts');
+    $('btn-shorts-fit').onclick = () => setShortsMode(true, 'fit');
+    $('btn-shorts-exit').onclick = () => setShortsMode(false, 'landscape');
     $('set-fullscreen').onchange = async e => {
       s().fullscreen = e.target.checked;
       changed();
@@ -2978,6 +3040,9 @@
       if (window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
         await window.biasBeatAPI.setFullscreen(false);
       }
+      if (window.biasBeatAPI && window.biasBeatAPI.setPortraitWindow) {
+        await window.biasBeatAPI.setPortraitWindow('landscape');
+      }
       toast('Settings reset to defaults.');
     };
     // Stage mods (stage screen) stay in sync with settings.
@@ -3040,7 +3105,10 @@
     // the stage (accent, reduce-motion, zoom, volumes) apply now;
     // the hidden settings preview canvas is not painted.
     applySettingsGlobal();
-    if (state.settings.fullscreen && window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
+    if (state.settings.shortsMode) {
+      /* Persisted Shorts mode: restore the 9:16 window on launch. */
+      setShortsMode(true, 'shorts');
+    } else if (state.settings.fullscreen && window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
       window.biasBeatAPI.setFullscreen(true);
     }
     renderSongList();
@@ -3057,6 +3125,10 @@
       else window.BF.editor.open(newCustomMap());
     };
     $('nav-settings').onclick = () => { ensureSettingsInit(); showScreen('settings'); renderSettings(); };
+    $('nav-shorts').onclick = () => {
+      const on = !state.settings.shortsMode;
+      setShortsMode(on, on ? 'shorts' : 'landscape');
+    };
     $('nav-library').onclick = async () => {
       if (window.biasBeatAPI && window.biasBeatAPI.openLibrary) await window.biasBeatAPI.openLibrary();
       else window.open(config.LIBRARY_URL, '_blank');
