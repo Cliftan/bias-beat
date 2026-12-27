@@ -1185,16 +1185,34 @@ function runSmoke(window) {
         document.body.classList.add('reduce-motion');
         const coverMap = window.BF.state.customMaps.find(m => m.id === 'smoke-cover-0');
         window.BF.startGame(coverMap, {});
-        await sleep(130);
+        await sleep(200);
         const album1 = window.BF.albumOpenState();
-        await sleep(160);
+        await sleep(250);
         const album2 = window.BF.albumOpenState();
         out.albumOpenPlays = album1.playing && !album1.hidden && album1.opacity > 0;
         out.albumOpenFrames = album1.coverTransform !== album2.coverTransform ||
           (album2.coverAnimMs != null && album1.coverAnimMs != null &&
            album2.coverAnimMs > album1.coverAnimMs);
         out.albumCoverArt = album1.coverHasBg;
-        await sleep(700);
+        // Reduce-motion flip is ~600ms: still playing at ~450ms.
+        out.albumOpenGentleDuration = album1.coverAnimDurationMs === 600 &&
+          album2.playing && !album2.hidden;
+        await sleep(500);
+        window.BF.game.quit();
+        await sleep(200);
+        // Normal flip is ~900ms: still playing at ~700ms, done after.
+        window.BF.state.settings.reduceMotion = false;
+        document.body.classList.remove('reduce-motion');
+        window.BF.startGame(coverMap, {});
+        await sleep(200);
+        const album3 = window.BF.albumOpenState();
+        await sleep(500);
+        const album4 = window.BF.albumOpenState();
+        out.albumOpenDuration = album3.coverAnimDurationMs === 900 &&
+          album4.playing && !album4.hidden &&
+          album3.coverTransform !== album4.coverTransform;
+        await sleep(500);
+        out.albumOpenEnds = window.BF.albumOpenState().hidden;
         window.BF.game.quit();
         // No sleep: quit() re-renders the lobby synchronously and
         // cache-warm covers must already be applied.

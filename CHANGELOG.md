@@ -6,6 +6,7 @@
      private build first; this section becomes the next release's
      notes only when he asks to publish. -->
 
+- Album-open PLAY transition slowed to ~900ms (was 420ms — way too fast): cover lifts, holds readable, cracks open, then flips past the spine; ~600ms gentler flip under Reduce motion. Game/countdown still start underneath, no sync delay.
 - Lobby images fix: returning from gameplay no longer shows gradient placeholders — cache-warm covers were dropped while cards were still detached; cached art now applies synchronously at first paint, binder cards use pinned downscaled thumbnails, cover loads dedupe, and gameplay hands its decoded background to the lobby cache.
 - Preview speed: the preview cache keeps only the 15s highlight clip (~5MB) instead of full decoded songs (~63MB each, which evicted each other under the old cap), so a dozen sets stay cached; hover preloads a card's clip before the click, neighbors preload sooner/wider, gameplay seeds the clip cache, and the preview bar shows instant loading feedback on a cold decode.
 - Album-open PLAY transition actually plays: it was silently gated off by Reduce motion (on in Clifton's settings) — now it always runs, gentler/shorter under Reduce motion, with reliable restart and synchronous cover art.

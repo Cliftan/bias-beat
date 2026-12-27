@@ -1550,20 +1550,21 @@ body.reduce-motion .play-btn:hover, body.reduce-motion .daily-tile:hover {
   transform: none;
 }
 
-/* Album-open PLAY transition: cover flips open like an album,
- * ~420ms, transform/opacity only, game runs underneath. */
+/* Album-open PLAY transition: cover lifts, cracks open, then
+ * flips like an album over ~900ms so it reads clearly (420ms was
+ * way too fast), transform/opacity only, game runs underneath. */
 #album-open {
   position: fixed; inset: 0; z-index: 60; pointer-events: none;
   display: grid; place-items: center; perspective: 1200px;
   background: radial-gradient(700px 500px at 50% 45%, rgba(20,12,42,.55), rgba(9,6,20,.88));
 }
 #album-open[hidden] { display: none; }
-#album-open.play { animation: album-open-fade .42s var(--ease) forwards; }
+#album-open.play { animation: album-open-fade .9s var(--ease) forwards; }
 .album-open-card {
   position: relative; width: min(46vh, 420px); aspect-ratio: 1;
   transform-style: preserve-3d;
 }
-#album-open.play .album-open-card { animation: album-open-card .42s var(--ease) forwards; }
+#album-open.play .album-open-card { animation: album-open-card .9s cubic-bezier(.22,.61,.21,1) forwards; }
 .album-open-cover {
   position: absolute; inset: 0; border-radius: 18px; overflow: hidden;
   display: grid; place-items: center; color: #fff;
@@ -1573,7 +1574,7 @@ body.reduce-motion .play-btn:hover, body.reduce-motion .daily-tile:hover {
   transform-origin: left center; backface-visibility: hidden;
 }
 #album-open.play .album-open-cover {
-  animation: album-open-flip .42s cubic-bezier(.2,.7,.25,1) forwards;
+  animation: album-open-flip .9s cubic-bezier(.3,.55,.25,1) forwards;
 }
 .album-open-cover.has-bg span { opacity: 0; }
 .album-open-spine {
@@ -1581,28 +1582,34 @@ body.reduce-motion .play-btn:hover, body.reduce-motion .daily-tile:hover {
   border-radius: 18px 0 0 18px;
   background: linear-gradient(90deg, rgba(0,0,0,.55), rgba(255,255,255,.25), transparent);
 }
+/* Lift + hold readable, crack open, then swing past the spine. */
 @keyframes album-open-flip {
   0% { transform: rotateY(0deg) scale(1); opacity: 1; }
-  55% { opacity: 1; }
-  100% { transform: rotateY(-102deg) scale(1.04); opacity: 0; }
+  20% { transform: rotateY(-7deg) scale(1.015); opacity: 1; }
+  38% { transform: rotateY(-18deg) scale(1.02); opacity: 1; }
+  72% { transform: rotateY(-82deg) scale(1.04); opacity: 1; }
+  100% { transform: rotateY(-108deg) scale(1.05); opacity: 0; }
 }
 @keyframes album-open-card {
-  0% { transform: scale(.92) translateY(14px); }
-  100% { transform: scale(1.06) translateY(-6px); }
+  0% { transform: scale(.92) translateY(16px); }
+  20% { transform: scale(1) translateY(0); }
+  100% { transform: scale(1.06) translateY(-8px); }
 }
 @keyframes album-open-fade {
-  0% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; }
+  0% { opacity: 1; } 68% { opacity: 1; } 100% { opacity: 0; }
 }
 /* Album-open is explicitly requested, so Reduce motion makes it
- * gentler instead of removing it (Clifton has Reduce motion on). */
-body.reduce-motion #album-open.play { animation-duration: .34s; }
+ * gentler (~600ms, shallow flip) instead of removing it
+ * (Clifton has Reduce motion on). */
+body.reduce-motion #album-open.play { animation-duration: .6s; }
 body.reduce-motion #album-open.play .album-open-card { animation: none; }
 body.reduce-motion #album-open.play .album-open-cover {
-  animation: album-open-flip-gentle .34s var(--ease) forwards;
+  animation: album-open-flip-gentle .6s cubic-bezier(.3,.55,.25,1) forwards;
 }
 @keyframes album-open-flip-gentle {
   0% { transform: rotateY(0deg); opacity: 1; }
-  100% { transform: rotateY(-38deg); opacity: 0; }
+  30% { transform: rotateY(-10deg); opacity: 1; }
+  100% { transform: rotateY(-42deg); opacity: 0; }
 }
 /* Preview loading feedback (cold decode in flight) */
 .preview-bar.loading .preview-fill {

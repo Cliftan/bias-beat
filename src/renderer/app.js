@@ -1438,8 +1438,9 @@
   }
   window.BF.startGame = startGame;
 
-  /* Fast album-open transition (~420ms): the photocard cover flips
-   * open over the playfield while the game/countdown already run
+  /* Album-open transition (~900ms; 420ms read as way too fast):
+   * the photocard cover lifts and flips open over the playfield
+   * while the game/countdown already run
    * underneath — no delay to audio sync.
    * Not gated on Reduce motion / Effects: Clifton asked for this
    * animation explicitly and his install has Reduce motion on,
@@ -1458,17 +1459,18 @@
     span.innerHTML = initials(map);
     cover.appendChild(span);
     // Cached art applies synchronously; a cold load would land
-    // after the 420ms flip, so gradient+initials is the fallback.
+    // after the flip, so gradient+initials is the fallback.
     applyCoverBackground(cover, map);
     el.classList.remove('play');
     el.hidden = false;
     void el.offsetWidth; // restart CSS animation
     el.classList.add('play');
     clearTimeout(albumOpenTimer);
+    const gentle = document.body.classList.contains('reduce-motion');
     albumOpenTimer = setTimeout(() => {
       el.hidden = true;
       el.classList.remove('play');
-    }, 460);
+    }, gentle ? 640 : 940);
   }
   window.BF.albumOpenState = () => {
     const el = $('album-open');
@@ -1479,7 +1481,9 @@
     return { hidden: el.hidden, playing: el.classList.contains('play'),
       opacity: Number(getComputedStyle(el).opacity),
       coverTransform: cs.transform, coverHasBg: cover.classList.contains('has-bg'),
-      coverAnimMs: anim ? Math.round(anim.currentTime || 0) : null };
+      coverAnimMs: anim ? Math.round(anim.currentTime || 0) : null,
+      coverAnimDurationMs: anim && anim.effect && anim.effect.getTiming
+        ? Math.round(anim.effect.getTiming().duration || 0) : null };
   };
 
   function showResults(result, fromEditor) {
