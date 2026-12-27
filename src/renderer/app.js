@@ -572,6 +572,10 @@
   }
 
   function renderSongList() {
+    // Drop cover jobs/observations for the cards being replaced;
+    // cached art re-applies synchronously to the new cards.
+    coverQueue.length = 0;
+    if (coverObserver) coverObserver.disconnect();
     state.maps = allMaps();
     const query = $('search').value.trim().toLowerCase();
     const keyFilter = $('filter-keys').value;
@@ -666,6 +670,10 @@
             '<small>' + set.best.accuracy.toFixed(2) + '%</small>'
           : '<div class="grade dim">—</div><small>No score</small>') + '</div>';
       card.onclick = () => selectSet(set, { previewDelay: 0 });
+      // Hover intent: start decoding the preview clip before the
+      // click lands, so selecting the card plays instantly.
+      card.onmouseenter = () => scheduleHoverPreload(map);
+      card.onmouseleave = () => clearTimeout(hoverPreloadTimer);
       card.ondblclick = () => startGame(map, {});
       const favBtn = card.querySelector('.fav-btn');
       favBtn.onclick = e => { e.stopPropagation(); toggleFavouriteSet(set); };
@@ -684,16 +692,33 @@
 
   function selectedMap() { return state.maps.find(m => m.id === state.selectedId) || null; }
 
-  /* Per-map background art for covers/detail, cached as data URLs.
-   * Gradient + initial letter remains the fallback. */
-  /* v1.7.3: binder covers load lazily (IntersectionObserver +
-   * max 4 concurrent IPC reads/decodes). At launch this used to
-   * fire a read+full-size decode for every set at once — a big
-   * chunk of the launch freeze. Detail hero stays immediate. */
+  /* Per-map background art for covers/detail. Gradient + initial
+   * letter remains the fallback.
+   * v1.7.3: binder covers load lazily (IntersectionObserver +
+   * max 4 concurrent IPC reads/decodes). Detail hero immediate.
+   * Lobby-images fix: renderSongList builds cards in a detached
+   * fragment, so a cache-warm cover used to take the "immediate"
+   * queue path and get dropped by the isConnected checks before
+   * the fragment was appended — first load (cache miss, via the
+   * observer) worked, returning from gameplay showed gradients.
+   * Now cached art applies synchronously during card creation
+   * (before first paint), binder cards use a downscaled thumbnail
+   * whose decoded bitmap is pinned in bgPins so gameplay memory
+   * pressure can't evict it, and loads dedupe per stored file. */
   const coverQueue = [];
   let coverActive = 0;
+  let coverPumpScheduled = false;
   let coverObserver = null;
+  const bgThumbCache = {};            // storedName -> thumbnail blob URL
+  const bgPins = new Map();           // key -> decoded Image (kept alive)
+  const bgLoadInFlight = new Map();   // storedName -> Promise<{full,thumb}>
+  function pinBgImage(key, img) {
+    bgPins.delete(key);
+    bgPins.set(key, img);
+    while (bgPins.size > 64) bgPins.delete(bgPins.keys().next().value);
+  }
   function pumpCoverQueue() {
+    coverPumpScheduled = false;
     while (coverActive < 4 && coverQueue.length) {
       const job = coverQueue.shift();
       if (!job.el.isConnected) continue;
@@ -705,18 +730,50 @@
   }
   function queueCover(el, map) {
     coverQueue.push({ el, map });
-    pumpCoverQueue();
+    // Defer the pump a microtask: callers may still be building a
+    // detached fragment that gets appended in the same turn.
+    if (!coverPumpScheduled) {
+      coverPumpScheduled = true;
+      queueMicrotask(pumpCoverQueue);
+    }
+  }
+  function showCover(el, map, url) {
+    if (!url) return;
+    // No isConnected guard: setting style on a detached card is
+    // exactly what makes the image present at first paint.
+    el.style.backgroundImage = 'url("' + url + '")';
+    el.style.backgroundSize = 'cover';
+    el.style.backgroundPosition = '50% 35%';
+    el.classList.add('has-bg');
+    if (el.classList.contains('detail-cover')) {
+      extractTintFromUrl(url, map.background.storedName
+        ? 'file:' + map.background.storedName : 'data:' + map.id);
+    }
+  }
+  /* Synchronous cache lookup: thumbnail for binder cards, full
+   * art everywhere else. Null when a load is still needed. */
+  function cachedCoverUrl(el, map) {
+    const bg = map.background;
+    if (bg.dataUrl) return bg.dataUrl;
+    const name = bg.storedName;
+    if (!name) return null;
+    if (el.classList.contains('song-cover') && bgThumbCache[name]) {
+      return bgThumbCache[name];
+    }
+    return state.bgCache[name] || null;
   }
   function applyCoverBackground(el, map) {
     if (!el || !map || !map.background) return;
-    const immediate = el.classList.contains('detail-cover') ||
-      !!map.background.dataUrl ||
-      (map.background.storedName && state.bgCache[map.background.storedName]);
-    if (immediate || !('IntersectionObserver' in window)) {
+    const cached = cachedCoverUrl(el, map);
+    if (cached) { showCover(el, map, cached); return; }
+    if (el.classList.contains('detail-cover') ||
+        !('IntersectionObserver' in window)) {
       queueCover(el, map);
       return;
     }
     if (!coverObserver) {
+      // Root is the binder scroll container: with the viewport as
+      // root, cards clipped by the list never counted as near.
       coverObserver = new IntersectionObserver(entries => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
@@ -724,35 +781,76 @@
           const job = entry.target.__coverJob;
           if (job) queueCover(entry.target, job);
         }
-      }, { rootMargin: '320px' });
+      }, { root: $('song-list'), rootMargin: '320px' });
     }
     el.__coverJob = map;
     coverObserver.observe(el);
   }
+  /* Downscale once to a binder thumbnail (480px wide) and pin its
+   * decoded bitmap; full-size art stays for detail/album/game. */
+  async function makeCoverThumb(name, img) {
+    if (bgThumbCache[name]) return bgThumbCache[name];
+    try {
+      const scale = Math.min(1, 480 / (img.naturalWidth || 480));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round((img.naturalWidth || 480) * scale));
+      cv.height = Math.max(1, Math.round((img.naturalHeight || 270) * scale));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+      if (!blob) return null;
+      const url = URL.createObjectURL(blob);
+      bgThumbCache[name] = url;
+      const pin = new Image();
+      pin.src = url;
+      try { await pin.decode(); } catch (e) { /* pin anyway */ }
+      pinBgImage('thumb:' + name, pin);
+      return url;
+    } catch (e) { return null; }
+  }
+  function loadBackgroundArt(map) {
+    const name = map.background.storedName;
+    if (bgLoadInFlight.has(name)) return bgLoadInFlight.get(name);
+    const promise = (async () => {
+      const bytes = await window.BF.storage.readFileBytes('background', map.background);
+      const type = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
+      const full = URL.createObjectURL(new Blob([bytes], { type }));
+      state.bgCache[name] = full;
+      const img = new Image();
+      img.src = full;
+      try { await img.decode(); } catch (e) { /* show anyway */ }
+      pinBgImage('full:' + name, img);
+      const thumb = await makeCoverThumb(name, img);
+      return { full, thumb };
+    })();
+    bgLoadInFlight.set(name, promise);
+    promise.catch(() => {}).finally(() => bgLoadInFlight.delete(name));
+    return promise;
+  }
   async function loadCoverBackground(el, map) {
     if (!el || !map || !map.background) return;
-    const show = url => {
-      if (!url || !el.isConnected) return;
-      el.style.backgroundImage = 'url("' + url + '")';
-      el.style.backgroundSize = 'cover';
-      el.style.backgroundPosition = '50% 35%';
-      el.classList.add('has-bg');
-      if (el.classList.contains('detail-cover')) {
-        extractTintFromUrl(url, map.background.storedName
-          ? 'file:' + map.background.storedName : 'data:' + map.id);
-      }
-    };
-    if (map.background.dataUrl) { show(map.background.dataUrl); return; }
-    const name = map.background.storedName;
-    if (!name) return;
-    if (state.bgCache[name]) { show(state.bgCache[name]); return; }
-    const bytes = await window.BF.storage.readFileBytes('background', map.background);
-    const type = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
-    const url = URL.createObjectURL(new Blob([bytes], { type }));
-    state.bgCache[name] = url;
-    try { const img = new Image(); img.src = url; await img.decode(); } catch (e) { /* show anyway */ }
-    show(url);
+    const cached = cachedCoverUrl(el, map);
+    if (cached) { showCover(el, map, cached); return; }
+    if (!map.background.storedName) return;
+    const art = await loadBackgroundArt(map);
+    showCover(el, map, el.classList.contains('song-cover')
+      ? (art.thumb || art.full) : art.full);
   }
+  /* Gameplay already decoded this map's background: adopt it so
+   * the lobby cover/detail/album art is cache-warm on return. */
+  window.BF.adoptBackgroundImage = (map, img, url) => {
+    const name = map && map.background && map.background.storedName;
+    if (!name || !url) return;
+    if (!state.bgCache[name]) state.bgCache[name] = url;
+    if (img) {
+      pinBgImage('full:' + name, img);
+      makeCoverThumb(name, img).catch(() => {});
+    }
+  };
+  window.BF.coverStats = () => ({
+    cached: Object.keys(state.bgCache).length,
+    thumbs: Object.keys(bgThumbCache).length,
+    pins: bgPins.size, queue: coverQueue.length, active: coverActive
+  });
 
   let lastDetailSetKey = null;
   function renderDetail() {
@@ -916,14 +1014,20 @@
   let previewDebounce = null;
   let previewPreloadTimer = null;
 
-  /* Decoded-preview LRU: decodeAudioData of a full mp3 is the slow
-   * part of preview start, so keep recent sets' buffers (bounded by
-   * count and decoded bytes) and dedupe in-flight decodes. */
-  const PREVIEW_CACHE_MAX = 8;
-  const PREVIEW_CACHE_MAX_BYTES = 96 * 1024 * 1024; // was 320MB: renderer hit ~650MB on Clifton's PC, GC/memory pressure stutter in dense charts
-  const previewBufferCache = new Map(); // key -> {buffer, bytes}
-  const previewDecodeInFlight = new Map(); // key -> Promise<buffer>
+  /* Decoded-preview LRU. Slow-preview root cause: the cache used
+   * to hold FULL decoded songs (~63MB for 3min stereo) under a
+   * 96MB cap, so only 1-2 sets survived and neighbor preloads
+   * evicted the rest — most clicks re-read + re-decoded the whole
+   * mp3. Now only the 15s highlight clip is kept (~5MB), so a
+   * dozen sets stay cached inside a smaller byte budget. Cold
+   * decode still decodes the file once, then slices the clip. */
+  const PREVIEW_CACHE_MAX = 12;
+  const PREVIEW_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+  const previewBufferCache = new Map(); // clipKey -> {buffer, bytes}
+  const previewDecodeInFlight = new Map(); // clipKey -> Promise<buffer>
   let previewCacheBytes = 0;
+  let hoverPreloadTimer = null;
+  let previewLoadingMapId = null;
   function previewAudioKey(map) {
     const a = (map && map.audio) || {};
     if (a.type !== 'file') return null;
@@ -931,8 +1035,41 @@
     if (a.dataUrl) return 'data:' + a.dataUrl.length + ':' + a.dataUrl.slice(0, 64);
     return a.fileName ? 'name:' + a.fileName : null;
   }
-  async function getPreviewBuffer(map) {
+  function previewClipKey(map, point) {
     const key = previewAudioKey(map);
+    return key ? key + '@' + point.startMs : null;
+  }
+  function slicePreviewClip(buffer, startMs) {
+    const ctx = window.BF.audio.ensureCtx();
+    const rate = buffer.sampleRate;
+    const from = Math.min(buffer.length - 1,
+      Math.max(0, Math.floor(startMs / 1000 * rate)));
+    const len = Math.max(1, Math.min(buffer.length - from,
+      Math.round(PREVIEW_CLIP_MS / 1000 * rate)));
+    const clip = ctx.createBuffer(buffer.numberOfChannels, len, rate);
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+      clip.copyToChannel(buffer.getChannelData(ch).subarray(from, from + len), ch);
+    }
+    return clip;
+  }
+  function storePreviewClip(key, clip) {
+    if (!key) return;
+    const old = previewBufferCache.get(key);
+    if (old) previewCacheBytes -= old.bytes;
+    const size = clip.length * clip.numberOfChannels * 4;
+    previewBufferCache.delete(key);
+    previewBufferCache.set(key, { buffer: clip, bytes: size });
+    previewCacheBytes += size;
+    while (previewBufferCache.size > PREVIEW_CACHE_MAX ||
+           previewCacheBytes > PREVIEW_CACHE_MAX_BYTES) {
+      const oldestKey = previewBufferCache.keys().next().value;
+      if (oldestKey === key) break;
+      previewCacheBytes -= previewBufferCache.get(oldestKey).bytes;
+      previewBufferCache.delete(oldestKey);
+    }
+  }
+  async function getPreviewBuffer(map, point) {
+    const key = previewClipKey(map, point);
     const hit = key && previewBufferCache.get(key);
     if (hit) {
       previewBufferCache.delete(key); // LRU touch
@@ -946,22 +1083,12 @@
     const decodePromise = (async () => {
       const t0 = performance.now();
       const bytes = await window.BF.storage.readFileBytes('audio', map.audio);
-      const buffer = await window.BF.audio.decode(bytes);
+      const full = await window.BF.audio.decode(bytes);
       state.previewStats.decodes++;
       state.previewStats.lastDecodeMs = Math.round(performance.now() - t0);
-      if (key) {
-        const size = buffer.length * buffer.numberOfChannels * 4;
-        previewBufferCache.set(key, { buffer, bytes: size });
-        previewCacheBytes += size;
-        while (previewBufferCache.size > PREVIEW_CACHE_MAX ||
-               previewCacheBytes > PREVIEW_CACHE_MAX_BYTES) {
-          const oldestKey = previewBufferCache.keys().next().value;
-          if (oldestKey === key) break;
-          previewCacheBytes -= previewBufferCache.get(oldestKey).bytes;
-          previewBufferCache.delete(oldestKey);
-        }
-      }
-      return buffer;
+      const clip = slicePreviewClip(full, point.startMs);
+      storePreviewClip(key, clip);
+      return clip;
     })();
     if (key) previewDecodeInFlight.set(key, decodePromise);
     try {
@@ -969,6 +1096,30 @@
     } finally {
       if (key) previewDecodeInFlight.delete(key);
     }
+  }
+  /* Gameplay already decoded the full song: seed the clip cache
+   * so the lobby preview is instant when Clifton returns. */
+  window.BF.seedPreviewClip = (map, fullBuffer) => {
+    try {
+      if (!map || !fullBuffer || !previewAudioKey(map)) return;
+      const point = logic.previewPointMs(map, PREVIEW_CLIP_MS);
+      storePreviewClip(previewClipKey(map, point),
+        slicePreviewClip(fullBuffer, point.startMs));
+      state.previewStats.seeded = (state.previewStats.seeded || 0) + 1;
+    } catch (e) { /* best-effort */ }
+  };
+  function preloadPreviewFor(map) {
+    if (!map || !map.audio || map.audio.type !== 'file') return;
+    const point = logic.previewPointMs(map, PREVIEW_CLIP_MS);
+    const key = previewClipKey(map, point);
+    if (!key || previewBufferCache.has(key) ||
+        previewDecodeInFlight.has(key)) return;
+    state.previewStats.preloads++;
+    getPreviewBuffer(map, point).catch(() => {});
+  }
+  function scheduleHoverPreload(map) {
+    clearTimeout(hoverPreloadTimer);
+    hoverPreloadTimer = setTimeout(() => preloadPreviewFor(map), 90);
   }
   /* After selection settles, decode prev/next sets at idle so
    * arrowing/clicking to a neighbor previews instantly. Stale work
@@ -981,21 +1132,15 @@
         if (state.selectedSetKey !== forSetKey) return;
         const idx = state.visibleSets.findIndex(s2 => s2.key === forSetKey);
         if (idx < 0) return;
-        for (const nIdx of [idx + 1, idx - 1]) {
+        for (const nIdx of [idx + 1, idx - 1, idx + 2, idx - 2]) {
           if (state.selectedSetKey !== forSetKey) return;
           const neighbor = state.visibleSets[nIdx];
-          const rep = neighbor && neighbor.rep;
-          const key = rep && previewAudioKey(rep);
-          if (!key || previewBufferCache.has(key) || previewDecodeInFlight.has(key)) continue;
-          try {
-            state.previewStats.preloads++;
-            await getPreviewBuffer(rep);
-          } catch (e) { /* preload is best-effort */ }
+          if (neighbor) preloadPreviewFor(neighbor.rep);
         }
       };
-      if (window.requestIdleCallback) requestIdleCallback(() => run(), { timeout: 1500 });
+      if (window.requestIdleCallback) requestIdleCallback(() => run(), { timeout: 1200 });
       else run();
-    }, 650);
+    }, 350);
   }
   function schedulePreview(map, delayMs) {
     clearTimeout(previewDebounce);
@@ -1008,9 +1153,10 @@
   async function preview(map, requestedAt) {
     if (!map) return;
     const t0 = requestedAt || performance.now();
+    const point = logic.previewPointMs(map, PREVIEW_CLIP_MS);
     // Difficulty switch within the playing set: keep the preview
     // running instead of restarting the same audio.
-    const key = previewAudioKey(map);
+    const key = previewClipKey(map, point);
     if (state.previewInfo && key && state.previewInfo.audioKey === key &&
         window.BF.audio.isPlaying()) {
       state.previewInfo.mapId = map.id;
@@ -1022,22 +1168,28 @@
     const token = ++state.previewToken;
     clearTimeout(state.previewTimer);
     clearTimeout(state.previewFadeTimer);
+    // Instant feedback while a cold decode runs: the bar/button
+    // show loading in the same turn as the click.
+    previewLoadingMapId = map.id;
+    updatePreviewUi();
     try {
-      const point = logic.previewPointMs(map, PREVIEW_CLIP_MS);
       window.BF.audio.ensureCtx();
       window.BF.audio.setVolumes(0, state.settings.sfxVolume, state.settings.masterVolume);
       window.BF.audio.setHitsoundStyle(state.settings.hitsoundStyle);
       let source = 'procedural';
       if (map.audio && map.audio.type === 'file') {
-        const got = await getPreviewBuffer(map);
+        const got = await getPreviewBuffer(map, point);
         if (token !== state.previewToken) return; // selection moved on
         source = got.source;
-        window.BF.audio.playBuffer(got.buffer, { startFromMs: point.startMs, bpm: map.bpm, offsetMs: map.offsetMs });
+        // Clip buffer is already sliced to the highlight.
+        window.BF.audio.playBuffer(got.buffer, { startFromMs: 0, bpm: map.bpm, offsetMs: map.offsetMs });
       } else {
         window.BF.audio.playProcedural(trackFor(map),
           { startFromMs: point.startMs, bpm: map.bpm, offsetMs: map.offsetMs });
       }
+      previewLoadingMapId = null;
       state.previewInfo = { mapId: map.id, audioKey: key, startMs: point.startMs,
+        clipStartMs: point.startMs,
         endMs: point.startMs + PREVIEW_CLIP_MS, label: point.label };
       state.previewStats.lastSource = source;
       state.previewStats.lastLatencyMs = Math.round(performance.now() - t0);
@@ -1052,7 +1204,12 @@
       state.previewUiTimer = setInterval(updatePreviewUi, 180);
       updatePreviewUi();
       scheduleNeighborPreload(map);
-    } catch (e) { /* preview is best-effort */ }
+    } catch (e) {
+      if (token === state.previewToken) {
+        previewLoadingMapId = null;
+        updatePreviewUi();
+      }
+    }
   }
   function updatePreviewUi() {
     const fill = $('preview-fill');
@@ -1061,10 +1218,13 @@
     const info = state.previewInfo;
     const map = selectedMap();
     const active = !!(info && map && info.mapId === map.id && window.BF.audio.isPlaying());
-    if (btn) btn.textContent = active ? '⏸' : '▶';
+    const loading = !!(map && previewLoadingMapId === map.id && !active);
+    if (btn) btn.textContent = active ? '⏸' : loading ? '…' : '▶';
     if (fill) {
+      // Clip buffers play from 0; procedural previews keep song time.
+      const pos = window.BF.audio.positionMs();
       const pct = active
-        ? logic.clamp((window.BF.audio.positionMs() - info.startMs) /
+        ? logic.clamp((info.audioKey ? pos : pos - info.startMs) /
             Math.max(1, info.endMs - info.startMs), 0, 1) * 100
         : 0;
       fill.style.width = pct.toFixed(1) + '%';
@@ -1074,12 +1234,17 @@
       label.textContent = '♪ ' + point.label + ' · ' + logic.formatTime(point.startMs);
     }
     const bar = $('preview-bar');
-    if (bar) bar.classList.toggle('playing', active);
+    if (bar) {
+      bar.classList.toggle('playing', active);
+      bar.classList.toggle('loading', loading);
+    }
   }
   function stopPreview() {
     state.previewToken++;
+    previewLoadingMapId = null;
     clearTimeout(previewDebounce);
     clearTimeout(previewPreloadTimer);
+    clearTimeout(hoverPreloadTimer);
     clearTimeout(state.previewTimer);
     clearTimeout(state.previewFadeTimer);
     clearInterval(state.previewUiTimer);
@@ -1275,27 +1440,47 @@
 
   /* Fast album-open transition (~420ms): the photocard cover flips
    * open over the playfield while the game/countdown already run
-   * underneath — no delay to audio sync. Instant (skipped) under
-   * reduce motion or Effects: Off. */
+   * underneath — no delay to audio sync.
+   * Not gated on Reduce motion / Effects: Clifton asked for this
+   * animation explicitly and his install has Reduce motion on,
+   * which silently swallowed it. Reduce motion only makes the
+   * flip gentler/shorter (CSS). Animations are scoped to .play
+   * so removing/re-adding the class reliably restarts them. */
   let albumOpenTimer = null;
   function albumOpenTransition(map) {
     const el = $('album-open');
-    if (!el || reduceMotionNow() ||
-        (state.settings && state.settings.effects === 'off')) return;
+    if (!el) return;
     const cover = el.querySelector('.album-open-cover');
     cover.setAttribute('style', coverStyle(map));
+    cover.classList.remove('has-bg');
     cover.textContent = '';
     const span = document.createElement('span');
     span.innerHTML = initials(map);
     cover.appendChild(span);
+    // Cached art applies synchronously; a cold load would land
+    // after the 420ms flip, so gradient+initials is the fallback.
     applyCoverBackground(cover, map);
-    el.hidden = false;
     el.classList.remove('play');
+    el.hidden = false;
     void el.offsetWidth; // restart CSS animation
     el.classList.add('play');
     clearTimeout(albumOpenTimer);
-    albumOpenTimer = setTimeout(() => { el.hidden = true; }, 440);
+    albumOpenTimer = setTimeout(() => {
+      el.hidden = true;
+      el.classList.remove('play');
+    }, 460);
   }
+  window.BF.albumOpenState = () => {
+    const el = $('album-open');
+    if (!el) return null;
+    const cover = el.querySelector('.album-open-cover');
+    const cs = getComputedStyle(cover);
+    const anim = cover.getAnimations && cover.getAnimations()[0];
+    return { hidden: el.hidden, playing: el.classList.contains('play'),
+      opacity: Number(getComputedStyle(el).opacity),
+      coverTransform: cs.transform, coverHasBg: cover.classList.contains('has-bg'),
+      coverAnimMs: anim ? Math.round(anim.currentTime || 0) : null };
+  };
 
   function showResults(result, fromEditor) {
     showScreen('results');

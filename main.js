@@ -918,8 +918,10 @@ function runSmoke(window) {
         clickCard('Smoke Cache B'); // cold: read + decode
         await sleep(600);
         const statsCold = window.BF.previewStats();
-        out.previewColdDecode = statsCold.decodes === stats0.decodes + 1 &&
-          statsCold.lastSource === 'decode';
+        // Neighbor preload may already have decoded B before the
+        // click (that's the point); accept decode/cache/inflight.
+        out.previewColdDecode = statsCold.decodes >= stats0.decodes &&
+          ['decode', 'cache', 'inflight'].includes(statsCold.lastSource);
         out.previewColdLatencyMs = statsCold.lastLatencyMs;
         await sleep(1600); // idle neighbor preload (A + C)
         const statsPre = window.BF.previewStats();
@@ -946,6 +948,30 @@ function runSmoke(window) {
         out.previewRapidNavNoDecode =
           window.BF.previewStats().decodes === decodesBeforeNav;
         await sleep(600); // settled preview starts
+        // Clip cache: several sets cached, bytes stay clip-sized
+        // (full-song buffers would be ~10x this for 8s wav; real
+        // 3min songs were ~63MB each and evicted each other).
+        const statsClip = window.BF.previewStats();
+        out.previewClipCacheSmall = statsClip.cacheSize >= 3 &&
+          statsClip.cacheBytes < 24 * 1024 * 1024;
+        // Hover preload: mousing over a card decodes its clip
+        // before any click/selection.
+        const hoverMap = JSON.parse(JSON.stringify(setBase));
+        hoverMap.id = 'smoke-cache-d'; hoverMap.title = 'Smoke Cache D';
+        hoverMap.artist = 'Smoke Artist'; hoverMap.creator = 'Smoke Mapper';
+        hoverMap.difficultyName = 'Debut'; hoverMap.durationMs = 8000; hoverMap.bpm = 120;
+        hoverMap.sections = [{ time: 0, label: 'Intro' }, { time: 1000, label: 'Chorus' }];
+        hoverMap.notes = Array.from({ length: 20 }, (_, i) => ({ time: 1000 + i * 250, lane: i % 4 }));
+        hoverMap.audio = await window.BF.storage.storeBytes("audio", "Cache D.wav", previewWavBytes, 'audio/wav');
+        window.BF.state.customMaps.push(hoverMap);
+        window.BF.renderSongList();
+        const decodesBeforeHover = window.BF.previewStats().decodes;
+        const hoverCard = [...document.querySelectorAll('.song-card')]
+          .find(c => c.textContent.includes('Smoke Cache D'));
+        hoverCard.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+        await sleep(1000);
+        out.previewHoverPreload =
+          window.BF.previewStats().decodes === decodesBeforeHover + 1;
         // Volume hotkeys + pause sliders, persisted.
         window.BF.state.settings.countdownMs = 0; // Skip: lead-in must still cover first note
         const early = JSON.parse(JSON.stringify(setBase));
@@ -1119,6 +1145,66 @@ function runSmoke(window) {
         window.BF.game.quit();
         await sleep(200);
 
+        // Lobby-images + album-open regression: stored-background
+        // covers load, PLAY flips the album cover (even with
+        // Reduce motion on, Clifton's setting), and returning to
+        // the lobby shows every cover immediately (cache-warm
+        // cards used to be dropped while detached).
+        const coverPngBytes = await (async () => {
+          const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+          const x = c.getContext('2d');
+          const g = x.createLinearGradient(0, 0, 320, 180);
+          g.addColorStop(0, '#ff4fa3'); g.addColorStop(1, '#38b6ff');
+          x.fillStyle = g; x.fillRect(0, 0, 320, 180);
+          const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+          return new Uint8Array(await blob.arrayBuffer());
+        })();
+        for (let i = 0; i < 4; i++) {
+          const m = JSON.parse(JSON.stringify(setBase));
+          m.id = 'smoke-cover-' + i; m.title = 'Smoke Cover ' + 'ABCD'[i];
+          m.artist = 'Smoke Artist'; m.creator = 'Smoke Mapper';
+          m.difficultyName = 'Debut'; m.durationMs = 30000; m.bpm = 120;
+          m.notes = [{ time: 500, lane: 0 }, { time: 1000, lane: 1 }];
+          m.background = await window.BF.storage.storeBytes(
+            'background', 'smoke-cover-' + i + '.png', coverPngBytes, 'image/png');
+          window.BF.state.customMaps.push(m);
+        }
+        window.BF.state.selectedId = 'smoke-cover-0';
+        document.querySelector('#search').value = 'Smoke Cover';
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        const coverCards = () => [...document.querySelectorAll('.song-card')]
+          .filter(c => c.textContent.includes('Smoke Cover'));
+        const coversWithBg = () => coverCards()
+          .filter(c => c.querySelector('.song-cover.has-bg')).length;
+        for (let i = 0; i < 40 && coversWithBg() < 4; i++) await sleep(150);
+        out.lobbyCoverDebug = [coverCards().length, coversWithBg(),
+          window.BF.coverStats()];
+        out.lobbyCoversLoad = coverCards().length === 4 && coversWithBg() === 4;
+        out.coverThumbsCached = window.BF.coverStats().thumbs >= 4;
+        window.BF.state.settings.reduceMotion = true;
+        document.body.classList.add('reduce-motion');
+        const coverMap = window.BF.state.customMaps.find(m => m.id === 'smoke-cover-0');
+        window.BF.startGame(coverMap, {});
+        await sleep(130);
+        const album1 = window.BF.albumOpenState();
+        await sleep(160);
+        const album2 = window.BF.albumOpenState();
+        out.albumOpenPlays = album1.playing && !album1.hidden && album1.opacity > 0;
+        out.albumOpenFrames = album1.coverTransform !== album2.coverTransform ||
+          (album2.coverAnimMs != null && album1.coverAnimMs != null &&
+           album2.coverAnimMs > album1.coverAnimMs);
+        out.albumCoverArt = album1.coverHasBg;
+        await sleep(700);
+        window.BF.game.quit();
+        // No sleep: quit() re-renders the lobby synchronously and
+        // cache-warm covers must already be applied.
+        out.lobbyCoversAfterPlay = coversWithBg() === 4 &&
+          !!document.querySelector('.detail-cover.has-bg');
+        window.BF.state.settings.reduceMotion = false;
+        document.body.classList.remove('reduce-motion');
+        document.querySelector('#search').value = '';
+        window.BF.state.customMaps = window.BF.state.customMaps
+          .filter(m => !m.id.startsWith('smoke-cover-'));
         window.BF.showScreen('stage'); window.BF.renderSongList();
         await sleep(200);
 
@@ -1390,6 +1476,17 @@ function runSmoke(window) {
                 if (i % 17 === 8) note.endTime = note.time + 700;
                 return note;
               }) });
+            // Synthetic cover art (gradient, no photos) so lobby
+            // screenshots prove covers render, incl. after play.
+            const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360;
+            const cx = cv.getContext('2d');
+            const gr = cx.createLinearGradient(0, 0, 640, 360);
+            gr.addColorStop(0, 'hsl(' + hue + ',85%,55%)');
+            gr.addColorStop(1, 'hsl(' + ((hue + 60) % 360) + ',85%,40%)');
+            cx.fillStyle = gr; cx.fillRect(0, 0, 640, 360);
+            cx.fillStyle = 'rgba(255,255,255,.85)';
+            cx.font = '900 120px sans-serif'; cx.fillText(title.charAt(0), 40, 180);
+            m.background = { dataUrl: cv.toDataURL('image/png') };
             S.customMaps.push(m);
             if (grade) S.scores[id] = { mapId: id, title, artist, difficultyName: diff,
               keys: 4, rate: 1, grade, score: 900000 + n * 100, accuracy: acc, maxCombo: n };
@@ -1451,6 +1548,7 @@ function runSmoke(window) {
         await wait(1600);
         await shot('gameplay.png');
         await window.webContents.executeJavaScript('window.BF.game.quit();');
+        await shot('lobby-after-play.png');
       }
       const ok = checks.songCards === 3 && checks.builtinCount === 0 && checks.tutorialCount === 3 &&
         checks.tutorialsFirst && checks.firstLaunchPromptShown && checks.tutorialBadge &&
@@ -1482,6 +1580,10 @@ function runSmoke(window) {
         checks.countInRestartReplays && checks.countInOff &&
         checks.fpsCapUi && checks.fpsCapRestartPrompt && checks.fpsCapPromptClears &&
         checks.bgLoadedA && checks.noStaleBackground && checks.bgLoadedB &&
+        checks.previewClipCacheSmall && checks.previewHoverPreload &&
+        checks.lobbyCoversLoad && checks.coverThumbsCached &&
+        checks.albumOpenPlays && checks.albumOpenFrames && checks.albumCoverArt &&
+        checks.lobbyCoversAfterPlay &&
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
         checks.timingPointAdded && checks.timingSnapShifts &&
         checks.patternDuplicated && checks.patternMirrored && checks.patternUndo &&

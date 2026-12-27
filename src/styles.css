@@ -1556,14 +1556,14 @@ body.reduce-motion .play-btn:hover, body.reduce-motion .daily-tile:hover {
   position: fixed; inset: 0; z-index: 60; pointer-events: none;
   display: grid; place-items: center; perspective: 1200px;
   background: radial-gradient(700px 500px at 50% 45%, rgba(20,12,42,.55), rgba(9,6,20,.88));
-  animation: album-open-fade .42s var(--ease) forwards;
 }
 #album-open[hidden] { display: none; }
+#album-open.play { animation: album-open-fade .42s var(--ease) forwards; }
 .album-open-card {
   position: relative; width: min(46vh, 420px); aspect-ratio: 1;
   transform-style: preserve-3d;
-  animation: album-open-card .42s var(--ease) forwards;
 }
+#album-open.play .album-open-card { animation: album-open-card .42s var(--ease) forwards; }
 .album-open-cover {
   position: absolute; inset: 0; border-radius: 18px; overflow: hidden;
   display: grid; place-items: center; color: #fff;
@@ -1571,8 +1571,11 @@ body.reduce-motion .play-btn:hover, body.reduce-motion .daily-tile:hover {
   background-size: cover; background-position: center;
   box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.4);
   transform-origin: left center; backface-visibility: hidden;
+}
+#album-open.play .album-open-cover {
   animation: album-open-flip .42s cubic-bezier(.2,.7,.25,1) forwards;
 }
+.album-open-cover.has-bg span { opacity: 0; }
 .album-open-spine {
   position: absolute; left: 0; top: 0; bottom: 0; width: 10px;
   border-radius: 18px 0 0 18px;
@@ -1590,4 +1593,20 @@ body.reduce-motion .play-btn:hover, body.reduce-motion .daily-tile:hover {
 @keyframes album-open-fade {
   0% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; }
 }
-body.reduce-motion #album-open, body.effects-off #album-open { display: none; }
+/* Album-open is explicitly requested, so Reduce motion makes it
+ * gentler instead of removing it (Clifton has Reduce motion on). */
+body.reduce-motion #album-open.play { animation-duration: .34s; }
+body.reduce-motion #album-open.play .album-open-card { animation: none; }
+body.reduce-motion #album-open.play .album-open-cover {
+  animation: album-open-flip-gentle .34s var(--ease) forwards;
+}
+@keyframes album-open-flip-gentle {
+  0% { transform: rotateY(0deg); opacity: 1; }
+  100% { transform: rotateY(-38deg); opacity: 0; }
+}
+/* Preview loading feedback (cold decode in flight) */
+.preview-bar.loading .preview-fill {
+  width: 35% !important;
+  animation: preview-loading 0.7s ease-in-out infinite alternate;
+}
+@keyframes preview-loading { from { opacity: .35; } to { opacity: 1; } }

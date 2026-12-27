@@ -79,12 +79,18 @@
       let url = map.background.dataUrl;
       if (!url && map.background.storedName) {
         const bytes = await window.BF.storage.readFileBytes('background', map.background);
-        url = window.BF.storage.bytesToDataUrl(bytes, 'image/png');
+        const type = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
+        url = URL.createObjectURL(new Blob([bytes], { type }));
       }
       if (!url) return null;
       const img = new Image();
       img.src = url;
       await img.decode();
+      // Share with the lobby cover cache so returning from
+      // gameplay shows this art immediately.
+      if (window.BF.adoptBackgroundImage) {
+        window.BF.adoptBackgroundImage(map, img, url);
+      }
       return img;
     } catch (e) { return null; }
   }
@@ -174,6 +180,9 @@
     }
     if (gen !== G.loadGen) return; // a newer stage superseded this load
     G.audioBuffer = audioBuffer;
+    if (audioBuffer && window.BF.seedPreviewClip) {
+      window.BF.seedPreviewClip(map, audioBuffer);
+    }
     G.bgImage = bgImage;
     G.bgCache = null;
     G.bgFadeStart = bgImage ? performance.now() : 0;

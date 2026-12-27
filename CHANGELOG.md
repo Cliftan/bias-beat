@@ -6,6 +6,10 @@
      private build first; this section becomes the next release's
      notes only when he asks to publish. -->
 
+- Lobby images fix: returning from gameplay no longer shows gradient placeholders — cache-warm covers were dropped while cards were still detached; cached art now applies synchronously at first paint, binder cards use pinned downscaled thumbnails, cover loads dedupe, and gameplay hands its decoded background to the lobby cache.
+- Preview speed: the preview cache keeps only the 15s highlight clip (~5MB) instead of full decoded songs (~63MB each, which evicted each other under the old cap), so a dozen sets stay cached; hover preloads a card's clip before the click, neighbors preload sooner/wider, gameplay seeds the clip cache, and the preview bar shows instant loading feedback on a cold decode.
+- Album-open PLAY transition actually plays: it was silently gated off by Reduce motion (on in Clifton's settings) — now it always runs, gentler/shorter under Reduce motion, with reliable restart and synchronous cover art.
+
 - Pro Product buttons (Linear/Stripe direction): 10–14px radius, one solid coral-pink primary, quiet bordered secondaries, ghost Delete, optically centred icon+label text at consistent heights, segmented ✓ mod toggles (no checkbox squares), hover lift / press scale 0.98 / focus ring animations across detail, nav, filters, settings, editor and results (transform/opacity only; off with Effects: Off or Reduce motion).
 - Album-open PLAY transition: pressing PLAY flips the photocard cover open like an album (~420ms, transform/opacity only) over the playfield while countdown/audio already run underneath; skipped instantly under Reduce motion or Effects: Off.
 - Favourites + bias pick: ♥ toggle on song cards/detail (or press F), persisted, with ♥ Favourites / ♥ Bias artist filters and a Favourites-first sort; pick your bias group/artist in the Settings rail (from your binder artists or custom text, Auto = highest-scoring stage as before) or from a song's detail — their songs get the ♥ Bias pick badge, profile shows the pick + favourite count, and Daily Spotlight prefers favourites, then bias songs.
