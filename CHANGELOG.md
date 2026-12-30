@@ -2,6 +2,8 @@
 
 ## Unreleased (pending test)
 
+## v1.8.3 — 2026-12-30
+
 - **Hold hitsounds: press + release only.** Sliders/holds no longer
   tick throughout — the selected hit sound (Stream Pop, Creamy
   Keyboard, or a custom file) plays on the initial press and again
