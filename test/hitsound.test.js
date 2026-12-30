@@ -25,7 +25,7 @@ test('hitsound migration: saved pop/creamy preserved, legacy -> pop', () => {
   }
 });
 
-test('hitsound: same sound per style for tap, hold head/tick/tail', () => {
+test('hitsound: same sound per style for tap/hold head/tail, ticks silent', () => {
   const creamyTap = hs.hitsoundVoice('creamy', { judgement: 'Perfect', kind: 'hit' });
   const creamyTail = hs.hitsoundVoice('creamy', { kind: 'hold-release' });
   const creamyTick = hs.hitsoundVoice('creamy', { kind: 'hold-tick' });
@@ -35,7 +35,7 @@ test('hitsound: same sound per style for tap, hold head/tick/tail', () => {
     assert.equal(v.durationSec, hs.BUILTIN_SAMPLE_DURATION_SEC);
   }
   assert.ok(creamyTail.gain < creamyTap.gain && creamyTail.gain > creamyTap.gain * 0.7);
-  assert.ok(creamyTick.gain < creamyTap.gain * 0.5);
+  assert.equal(creamyTick.gain, 0, 'creamy hold tick silent');
   const popTap = hs.hitsoundVoice('pop', { judgement: 'Perfect', kind: 'hit' });
   const popTail = hs.hitsoundVoice('pop', { kind: 'hold-release' });
   const popTick = hs.hitsoundVoice('pop', { kind: 'hold-tick' });
@@ -45,7 +45,8 @@ test('hitsound: same sound per style for tap, hold head/tick/tail', () => {
     assert.deepEqual(v.layers.map(l => [l.kind, l.freq || l.filter.freq]),
       popTap.layers.map(l => [l.kind, l.freq || l.filter.freq]));
   }
-  assert.ok(popTail.gain < popTap.gain && popTick.gain < popTap.gain * 0.5);
+  assert.ok(popTail.gain < popTap.gain);
+  assert.equal(popTick.gain, 0, 'pop hold tick silent');
   assert.ok(hs.peakBound(popTap) <= 0.95);
   for (const style of ['pro', 'neon', 'classic', 'off', 'nonsense']) {
     assert.equal(hs.hitsoundVoice(style, { judgement: 'Perfect' }).style, 'pop');
@@ -110,7 +111,7 @@ test('custom hitsound gain mirrors tap/hold balance', () => {
   const tap = hs.customHitsoundGain({ judgement: 'Perfect', kind: 'hit' });
   assert.equal(tap, hs.hitsoundGain({ judgement: 'Perfect', kind: 'hit' }));
   assert.ok(hs.customHitsoundGain({ kind: 'hold-release' }) < tap);
-  assert.ok(hs.customHitsoundGain({ kind: 'hold-tick' }) < tap * 0.5);
+  assert.equal(hs.customHitsoundGain({ kind: 'hold-tick' }), 0, 'custom hold tick silent');
   assert.ok(hs.customHitsoundGain({ judgement: 'Bad' }) < tap);
 });
 

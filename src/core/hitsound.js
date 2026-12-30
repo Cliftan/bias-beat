@@ -6,7 +6,8 @@
  *    (Copyright (c) 2021 Hai Nguyen; src/assets/MECHVIBES-LICENSE.txt).
  * Saved choice is preserved; unknown/legacy styles fall back to
  * Stream Pop. Within either style the same sound plays for taps,
- * hold heads, ticks and tails — only gain changes.
+ * hold heads and tails — only gain changes. No sound ticks
+ * during a hold (press + release only).
  * A custom imported file (Settings → Audio) overrides both. */
 (function (root, factory) {
   const api = factory();
@@ -59,7 +60,8 @@
   /* Gain for one hit — identical for the built-in creamy
    * keystroke and a custom file, so taps/holds feel the same
    * either way. opts: {judgement, kind}
-   * kind: 'hit' (tap / hold head) | 'hold-tick' | 'hold-release'. */
+   * kind: 'hit' (tap / hold head) | 'hold-release'. ('hold-tick'
+   * is silent — gain 0 — kept only so stray callers stay quiet.) */
   function hitsoundGain(opts) {
     opts = opts || {};
     const judgement = opts.judgement || 'Perfect';
@@ -70,7 +72,7 @@
     else if (judgement === 'Good') gain *= 0.85;
     else if (judgement === 'Bad' || judgement === 'Miss') gain *= 0.6;
     if (kind === 'hold-release') gain *= 0.85; // tail: same key, a touch softer
-    if (kind === 'hold-tick') gain *= 0.35;    // ticks: same key, quiet pulse
+    if (kind === 'hold-tick') gain = 0;         // silent: press/release only
     return gain;
   }
   const customHitsoundGain = hitsoundGain;
@@ -89,7 +91,7 @@
     ];
   }
   /* Voice spec. Creamy = sample buffer; Stream Pop = synth layers.
-   * Same sound for tap/hold head/tick/tail within each style. */
+   * Same sound for tap/hold head/tail; hold ticks silent. */
   function hitsoundVoice(style, opts) {
     opts = opts || {};
     const normalized = normalizeHitsoundStyle(style);
@@ -107,7 +109,7 @@
     let gain = 0.68;
     if (judgement === 'Bad' || judgement === 'Miss') gain *= 0.7;
     if (kind === 'hold-release') gain *= 0.85;
-    if (kind === 'hold-tick') gain *= 0.35;
+    if (kind === 'hold-tick') gain = 0;
     return { style: normalized, gain, layers, sample: false,
       durationSec: voiceDurationSec({ layers }) };
   }

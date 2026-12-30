@@ -486,8 +486,8 @@
           if (ticks > n.holdTicks) {
             G.score += 30 * (ticks - n.holdTicks);
             n.holdTicks = ticks;
-            // Same selected hit sound (or custom file) as taps, quieter.
-            window.BF.audio.hitSound({ kind: 'hold-tick', combo: G.combo });
+            // Score ticks only — no hitsound while holding (Clifton,
+            // 2026-12-29): sliders sound on press and release only.
           }
         }
       }

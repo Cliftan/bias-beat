@@ -866,9 +866,14 @@ function runSmoke(window) {
             }
             window.BF.audio.hitSound(arg);
           }
+          // hitArgs includes one hold-tick, which must stay silent
+          // (press/release only) — voices = args minus that tick.
+          out.holdTickSilent =
+            window.BF.audio.hitVoiceCount - voicesBefore ===
+              hitArgs.length - 1;
           out.hitsoundVoicesFire =
             window.BF.audio.ctx.state === 'running' &&
-            window.BF.audio.hitVoiceCount - voicesBefore === hitArgs.length;
+            out.holdTickSilent;
           // Stream Pop synth voices fire too, then restore default.
           window.BF.audio.setHitsoundStyle('pop');
           for (let i = 0; i < 3; i++) {
@@ -880,7 +885,8 @@ function runSmoke(window) {
             window.BF.audio.hitSound({ judgement: 'Perfect' });
           }
           out.hitsoundVoicesFire = out.hitsoundVoicesFire &&
-            window.BF.audio.hitVoiceCount - voicesBefore === hitArgs.length + 3;
+            window.BF.audio.hitVoiceCount - voicesBefore ===
+              hitArgs.length - 1 + 3;
           out.hitsoundVoiceDelta =
             window.BF.audio.hitVoiceCount - voicesBefore;
           // Custom hitsound: 0.1s 44.1kHz mono WAV generated inline.
@@ -899,8 +905,11 @@ function runSmoke(window) {
             dataUrl: 'data:audio/wav;base64,' + btoa(bin) });
           await sleep(600);
           out.customHitsoundDecoded = !!window.BF.audio.customHitsoundBuffer;
+          const customVoicesBefore = window.BF.audio.hitVoiceCount;
           window.BF.audio.hitSound({ judgement: 'Perfect' });
           window.BF.audio.hitSound({ kind: 'hold-tick' });
+          out.holdTickSilent = out.holdTickSilent &&
+            window.BF.audio.hitVoiceCount - customVoicesBefore === 1;
           window.BF.audio.setCustomHitsound(null);
           out.customHitsoundCleared = !window.BF.audio.customHitsoundBuffer;
         } catch (e) { out.hitsoundVoicesFire = false; out.hitsoundError = String(e); }
@@ -2045,7 +2054,8 @@ function runSmoke(window) {
         checks.albumOpenPlays && checks.albumOpenFrames && checks.albumCoverArt &&
         checks.lobbyCoversAfterPlay &&
         checks.hitsoundDefault && checks.builtinHitsoundDecoded &&
-        checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
+        checks.hitsoundVoicesFire && checks.holdTickSilent &&
+        checks.hitsoundTestButton &&
         checks.customHitsoundDecoded && checks.customHitsoundCleared &&
         checks.shortsHiddenPublic && checks.shortsBlockedPublic &&
         checks.shortsToggle && checks.shortsLayout &&

@@ -138,7 +138,7 @@
     /* Imported custom hitsound (Settings -> Audio). Decoded once
      * and cached; until it decodes (or if it fails) the selected built-in
      * plays, so gameplay never goes silent. Same file is used
-     * for taps, hold heads/ticks/tails and editor preview. */
+     * for taps, hold heads/tails and editor preview (never hold ticks). */
     setCustomHitsound(custom) {
       const clean = hitsoundCore.sanitizeCustomHitsound(custom);
       const key = clean ? clean.dataUrl : null;
@@ -457,6 +457,9 @@
       }
       const opts = (arg && typeof arg === 'object')
         ? arg : { judgement: arg ? 'Perfect' : 'Bad' };
+      // Holds sound only on initial press and release — tick
+      // pulses during a hold are silent for every style/custom.
+      if (opts.kind === 'hold-tick') return;
       const t0 = this.ctx.currentTime;
       if ((opts.kind || 'hit') === 'hit' && t0 - this.lastHitAt < 0.006) return;
       if (t0 - this.lastHitAt < 0.018) this.hitBurst++;
@@ -464,7 +467,7 @@
       this.lastHitAt = t0;
       // Custom file overrides both built-ins. Otherwise selected
       // style: Creamy sample or Stream Pop synth layers. Same
-      // sound for taps/hold heads/ticks/tails within the style.
+      // sound for taps/hold heads/tails within the style.
       const voice = hitsoundCore.hitsoundVoice(this.hitsoundStyle, opts);
       const buffer = this.customHitsoundBuffer ||
         (voice.sample ? this.builtinHitsoundBuffer : null);

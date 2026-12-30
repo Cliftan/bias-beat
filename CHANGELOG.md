@@ -2,6 +2,11 @@
 
 ## Unreleased (pending test)
 
+- **Hold hitsounds: press + release only.** Sliders/holds no longer
+  tick throughout — the selected hit sound (Stream Pop, Creamy
+  Keyboard, or a custom file) plays on the initial press and again
+  on release/completion. Hold score ticks are unchanged.
+
 ## v1.8.2 — 2026-12-29
 
 - **Performance fix for the maps folder.** Saves and window-focus
