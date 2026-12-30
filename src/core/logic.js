@@ -540,6 +540,46 @@
       ? list.filter(k => k !== setKey)
       : list.concat(setKey);
   }
+  /* Beatmap set identity: difficulties of one song share title,
+   * artist, creator and audio. This is the lobby grouping key and
+   * the favourites key, so it lives here (not in the renderer) and
+   * delete-all-levels uses exactly the same grouping the player
+   * sees. Tutorials are always their own set. */
+  function normalizeSetKeyPart(v) {
+    return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+  function beatmapSetKey(map) {
+    if (!map) return '';
+    if (map.source === 'tutorial') return 'tutorial:' + map.id;
+    const a = map.audio || {};
+    const audio = a.storedName || a.fileName || a.trackId || '';
+    return [normalizeSetKeyPart(map.title), normalizeSetKeyPart(map.artist),
+      normalizeSetKeyPart(map.creator), normalizeSetKeyPart(audio)].join('|');
+  }
+  /* Every custom map in a set, from the FULL library — not the
+   * filtered lobby view, which may hide difficulties (search,
+   * keys filter) that delete-all must still remove. Duplicate
+   * copies of a difficulty share the key and are included. */
+  function songSetMaps(customMaps, setKey) {
+    if (!Array.isArray(customMaps) || !setKey) return [];
+    return customMaps.filter(m => m && m.source !== 'tutorial' &&
+      beatmapSetKey(m) === setKey);
+  }
+  /* Delete-all-levels: remove every map in the set and drop the
+   * set's favourite entry (the song is gone; re-importing starts
+   * unfavourited). Scores are deliberately untouched — orphan
+   * bests are kept, matching single-level delete, so re-importing
+   * the same maps restores them. Pure: inputs are not mutated. */
+  function deleteSongSet(customMaps, favourites, setKey) {
+    const removed = songSetMaps(customMaps, setKey);
+    const removedIds = new Set(removed.map(m => m.id));
+    return {
+      removed,
+      kept: (Array.isArray(customMaps) ? customMaps : [])
+        .filter(m => !removedIds.has(m && m.id)),
+      favourites: sanitizeFavourites(favourites).filter(k => k !== setKey)
+    };
+  }
   /* Distinct artists in a map list, most-charted first — feeds the
    * bias picker. Case/space variants collapse to the first seen
    * spelling; count is difficulties, not sets. */
@@ -1421,6 +1461,7 @@
     laneFromPoint,
     sanitizeBiasArtist, normalizeArtistKey, isBiasArtist,
     sanitizeFavourites, toggleFavourite, artistOptions,
+    beatmapSetKey, songSetMaps, deleteSongSet,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS
   };
 });

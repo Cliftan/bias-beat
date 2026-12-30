@@ -2,6 +2,11 @@
 
 ## Unreleased (pending test)
 
+- **Delete all levels.** Song detail now has **Delete all levels
+  (N)** beside **Delete level**: one confirm (stating the count
+  and difficulty names) removes every difficulty of the song and
+  its map files, and drops the song from favourites. Best scores
+  are kept if the song is re-imported later.
 - **Friendly update errors.** A failed update check (e.g. checking
   while a release is still publishing) now shows one short line
   with a Retry button instead of a raw error dump in Settings.

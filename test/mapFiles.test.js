@@ -246,6 +246,23 @@ test('applyChanges writes only changed maps and deletes by id', async () => {
   assert.deepEqual(maps.map(m => m.id), ['map-b']);
 });
 
+test('applyChanges deletes every level of a set in one save', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  await store.migrate([
+    makeMap({ id: 'lvl-debut', difficultyName: 'Debut' }),
+    makeMap({ id: 'lvl-spot', difficultyName: 'Spotlight' }),
+    makeMap({ id: 'lvl-come', difficultyName: 'Comeback' }),
+    makeMap({ id: 'keep', title: 'Other Song', difficultyName: 'Debut' })
+  ]);
+  assert.equal(list(dir).length, 4);
+  // Delete-all-levels sends all ids at once.
+  await store.applyChanges([], ['lvl-debut', 'lvl-spot', 'lvl-come']);
+  assert.deepEqual(list(dir), ['tripleS - Other Song [Debut].biasbeat']);
+  const { maps } = await store.scan();
+  assert.deepEqual(maps.map(m => m.id), ['keep']);
+});
+
 test('applyChanges preserves unknown external files and malformed edits', async () => {
   const dir = tmpDir();
   const store = createMapFileStore(dir);
