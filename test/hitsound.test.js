@@ -5,43 +5,51 @@ const path = require('node:path');
 const hs = require('../src/core/hitsound.js');
 const logic = require('../src/core/logic.js');
 
-test('hitsound: Creamy Keyboard is the only built-in style', () => {
-  assert.deepEqual(hs.HITSOUND_STYLES, ['creamy']);
-  assert.equal(hs.DEFAULT_HITSOUND_STYLE, 'creamy');
+test('hitsound: Stream Pop + Creamy Keyboard built-ins, pop default', () => {
+  assert.deepEqual(hs.HITSOUND_STYLES, ['pop', 'creamy']);
+  assert.equal(hs.DEFAULT_HITSOUND_STYLE, 'pop');
+  assert.equal(hs.HITSOUND_LABELS.pop, 'Stream Pop');
   assert.equal(hs.HITSOUND_LABELS.creamy, 'Creamy Keyboard');
-  assert.equal(logic.DEFAULT_SETTINGS.hitsoundStyle, 'creamy');
+  assert.equal(logic.DEFAULT_SETTINGS.hitsoundStyle, 'pop');
   assert.equal(logic.DEFAULT_SETTINGS.customHitsound, null);
 });
 
-test('hitsound migration: every saved style becomes Creamy Keyboard', () => {
-  for (const style of ['pop', 'pro', 'tick', 'punch', 'clap', 'thock',
+test('hitsound migration: saved pop/creamy preserved, legacy -> pop', () => {
+  assert.equal(logic.mergeSettings({ hitsoundStyle: 'pop' }).hitsoundStyle, 'pop');
+  assert.equal(logic.mergeSettings({ hitsoundStyle: 'creamy' }).hitsoundStyle, 'creamy');
+  for (const style of ['pro', 'tick', 'punch', 'clap', 'thock',
     'rim', 'glass', 'argon', 'neon', 'classic', 'soft', 'click',
     'off', 'airhorn', undefined, null]) {
     assert.equal(logic.mergeSettings({ hitsoundStyle: style }).hitsoundStyle,
-      'creamy', String(style) + ' -> creamy');
+      'pop', String(style) + ' -> pop');
   }
 });
 
-test('hitsound: same creamy sample for tap, hold head/tick/tail', () => {
-  const tap = hs.hitsoundVoice('creamy', { judgement: 'Perfect', kind: 'hit' });
-  const tail = hs.hitsoundVoice('creamy', { kind: 'hold-release' });
-  const tick = hs.hitsoundVoice('creamy', { kind: 'hold-tick' });
-  for (const v of [tap, tail, tick]) {
-    assert.equal(v.sample, true);
+test('hitsound: same sound per style for tap, hold head/tick/tail', () => {
+  const creamyTap = hs.hitsoundVoice('creamy', { judgement: 'Perfect', kind: 'hit' });
+  const creamyTail = hs.hitsoundVoice('creamy', { kind: 'hold-release' });
+  const creamyTick = hs.hitsoundVoice('creamy', { kind: 'hold-tick' });
+  for (const v of [creamyTap, creamyTail, creamyTick]) {
+    assert.equal(v.style, 'creamy'); assert.equal(v.sample, true);
     assert.deepEqual(v.layers, []);
     assert.equal(v.durationSec, hs.BUILTIN_SAMPLE_DURATION_SEC);
   }
-  assert.ok(tail.gain < tap.gain && tail.gain > tap.gain * 0.7,
-    'tail slightly softer');
-  assert.ok(tick.gain < tap.gain * 0.5, 'ticks quiet');
-  for (const style of ['pop', 'pro', 'neon', 'classic', 'off', 'nonsense']) {
-    assert.equal(hs.hitsoundVoice(style, { judgement: 'Perfect' }).gain,
-      tap.gain, style + ' plays Creamy Keyboard');
+  assert.ok(creamyTail.gain < creamyTap.gain && creamyTail.gain > creamyTap.gain * 0.7);
+  assert.ok(creamyTick.gain < creamyTap.gain * 0.5);
+  const popTap = hs.hitsoundVoice('pop', { judgement: 'Perfect', kind: 'hit' });
+  const popTail = hs.hitsoundVoice('pop', { kind: 'hold-release' });
+  const popTick = hs.hitsoundVoice('pop', { kind: 'hold-tick' });
+  for (const v of [popTap, popTail, popTick]) {
+    assert.equal(v.style, 'pop'); assert.equal(v.sample, false);
+    assert.equal(v.layers.length, 3);
+    assert.deepEqual(v.layers.map(l => [l.kind, l.freq || l.filter.freq]),
+      popTap.layers.map(l => [l.kind, l.freq || l.filter.freq]));
   }
-  // No combo-milestone extra sound: one hit sound only.
-  assert.equal(
-    hs.hitsoundVoice('creamy', { judgement: 'Perfect', combo: 100 }).gain,
-    tap.gain);
+  assert.ok(popTail.gain < popTap.gain && popTick.gain < popTap.gain * 0.5);
+  assert.ok(hs.peakBound(popTap) <= 0.95);
+  for (const style of ['pro', 'neon', 'classic', 'off', 'nonsense']) {
+    assert.equal(hs.hitsoundVoice(style, { judgement: 'Perfect' }).style, 'pop');
+  }
 });
 
 test('hitsound: gain staging by judgement, peak-bounded', () => {

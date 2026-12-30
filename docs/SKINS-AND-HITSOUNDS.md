@@ -6,20 +6,21 @@ and a custom hit sound is imported in **Settings → Audio**.
 
 ## Hit sounds
 
-Bias Beat has **one built-in hit sound: Creamy Keyboard** — one
-real creamy keyboard keystroke (NK Cream linear switch, originally
-recorded by Ryan for [Mechvibes](https://mechvibes.com); MIT
-License, Copyright (c) 2021 Hai Nguyen — keyboard sounds from
-Mechvibes). The same keystroke plays for tap notes and for
-sliders/holds (head, ticks and tail — ticks are quieter, the tail
-slightly softer). There is no style picker; if you want a
-different sound, import your own file:
+Bias Beat has **two built-in hit sounds** (Settings → Audio):
+**Stream Pop** (the default soft rounded pop) and **Creamy
+Keyboard** — one real creamy keyboard keystroke (NK Cream linear
+switch, originally recorded by Ryan for
+[Mechvibes](https://mechvibes.com); MIT License, Copyright (c)
+2021 Hai Nguyen — keyboard sounds from Mechvibes). Picking one
+previews it; your choice is saved. Within either style the same
+sound plays for tap notes and sliders/holds (head, ticks and
+tail — ticks quieter, tail slightly softer). Or import your own:
 
 1. Open **Settings → Audio → Import custom hit sound…**
 2. Pick your audio file. It is previewed immediately and replaces
-   Creamy Keyboard everywhere: gameplay taps, hold heads/ticks/tails,
+   the selected built-in everywhere: gameplay taps, hold heads/ticks/tails,
    and the editor placement preview.
-3. **Remove custom** goes back to Creamy Keyboard. Your file is stored
+3. **Remove custom** goes back to your selected built-in. Your file is stored
    in your settings, so it survives updates and settings export.
 
 ### Custom hit sound requirements

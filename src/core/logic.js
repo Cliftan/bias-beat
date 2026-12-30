@@ -442,8 +442,8 @@
     sfxVolume: 0.5,
     masterVolume: 1,
     previewVolume: 0.8,
-    hitsoundStyle: 'creamy', // Creamy Keyboard: the only built-in (2026-12-29)
-    customHitsound: null, // {name, dataUrl} imported file, or null = Creamy Keyboard
+    hitsoundStyle: 'pop', // Stream Pop default; Creamy Keyboard also built-in
+    customHitsound: null, // {name, dataUrl} imported file, or null = selected built-in
     muteOnBlur: false,
     skin: 'seoul-neon', // accent/preset id (pre-v1.4 field, kept)
     activeSkin: null, // full skin object; mergeSettings fills from preset
@@ -569,10 +569,9 @@
     out.masterVolume = num(src.masterVolume, 1, 0, 1);
     // v1.1 preview used music volume; inherit it on upgrade.
     out.previewVolume = num(src.previewVolume, out.musicVolume, 0, 1);
-    // Creamy Keyboard is the only built-in hitsound (2026-12-29):
-    // any saved style (incl. Stream Pop) migrates to it. A custom
-    // imported hitsound file, if valid, overrides it everywhere.
-    out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
+    // Two built-ins: preserve a saved pop/creamy choice exactly;
+    // unknown/legacy styles fall back to Stream Pop default.
+    out.hitsoundStyle = hitsound.normalizeHitsoundStyle(src.hitsoundStyle);
     out.customHitsound = hitsound.sanitizeCustomHitsound(src.customHitsound);
     delete out.hitsoundStyleMigrated;
     delete out.hitsoundStyleMigratedV2;

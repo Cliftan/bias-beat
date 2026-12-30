@@ -1,26 +1,13 @@
-/* Bias Beat hit sound: Creamy Keyboard is the only built-in
- * sound (Clifton, 2026-12-29 — "take the creamy keyboard sound,
- * and i just want one hit sound, dont make multiple").
- *
- * It is one real keystroke recording: NK Cream (NovelKeys Cream
- * linear switch) from Mechvibes, originally recorded by Ryan,
- * MIT License (Copyright (c) 2021 Hai Nguyen; full text in
- * src/assets/MECHVIBES-LICENSE.txt, credit in Settings → Audio
- * and docs/SKINS-AND-HITSOUNDS.md). The sample lives in
- * src/core/hitsoundSample.js (data URL) and
- * src/assets/creamy-keyboard.wav (source file).
- *
- * The same creamy keystroke plays for tap notes, hold heads,
- * hold ticks and hold tails/releases — only the gain changes
- * (ticks quieter, tail slightly softer, Bad/Miss quieter) so
- * sliders never speak a different feedback language from
- * single notes. No picker, no other built-in styles: every
- * saved style migrates to 'creamy'.
- *
- * Players may still import one custom hitsound file instead
- * (Settings → Audio); it replaces Creamy Keyboard everywhere,
- * including holds and the editor preview. Requirements are
- * documented in docs/SKINS-AND-HITSOUNDS.md. */
+/* Bias Beat hit sounds: two built-ins (Clifton, 2026-12-29 —
+ * "Add that to whatever is currently in the game").
+ *  - 'pop' Stream Pop: original synthesis, the existing default.
+ *  - 'creamy' Creamy Keyboard: one real NK Cream keystroke from
+ *    Mechvibes, originally recorded by Ryan, MIT License
+ *    (Copyright (c) 2021 Hai Nguyen; src/assets/MECHVIBES-LICENSE.txt).
+ * Saved choice is preserved; unknown/legacy styles fall back to
+ * Stream Pop. Within either style the same sound plays for taps,
+ * hold heads, ticks and tails — only gain changes.
+ * A custom imported file (Settings → Audio) overrides both. */
 (function (root, factory) {
   const api = factory();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -29,12 +16,16 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const HITSOUND_STYLES = ['creamy'];
-  const DEFAULT_HITSOUND_STYLE = 'creamy';
-  const HITSOUND_LABELS = { creamy: 'Creamy Keyboard' };
+  const HITSOUND_STYLES = ['pop', 'creamy'];
+  const DEFAULT_HITSOUND_STYLE = 'pop';
+  const HITSOUND_LABELS = { pop: 'Stream Pop', creamy: 'Creamy Keyboard' };
   const HITSOUND_DESCRIPTIONS = {
-    creamy: 'One real creamy keyboard keystroke (NK Cream linear switch, from Mechvibes). The only built-in hit sound; the same keystroke plays for taps and sliders/holds.'
+    pop: 'Soft rounded pop, clear but quiet — stream-skin family, no buzz in dense choruses. The same pop plays for taps and sliders/holds.',
+    creamy: 'One real creamy keyboard keystroke (NK Cream linear switch, from Mechvibes). The same keystroke plays for taps and sliders/holds.'
   };
+  function normalizeHitsoundStyle(style) {
+    return HITSOUND_STYLES.includes(style) ? style : DEFAULT_HITSOUND_STYLE;
+  }
   /* Built-in sample facts (src/assets/creamy-keyboard.wav):
    * 190 ms, peak-normalized to 0.92, onset at ~0 ms. */
   const BUILTIN_SAMPLE_DURATION_SEC = 0.19;
@@ -52,7 +43,7 @@
   const CUSTOM_HITSOUND_ACCEPT = '.wav,.mp3,.ogg,.m4a,audio/*';
 
   /* Validate a saved custom hitsound {name, dataUrl}. Returns a
-   * clean copy or null (→ fall back to Creamy Keyboard). Never throws. */
+   * clean copy or null (→ fall back to selected built-in). Never throws. */
   function sanitizeCustomHitsound(v) {
     if (!v || typeof v !== 'object') return null;
     const dataUrl = typeof v.dataUrl === 'string' ? v.dataUrl : '';
@@ -84,17 +75,49 @@
   }
   const customHitsoundGain = hitsoundGain;
 
-  /* Voice spec for one hit. There is exactly one built-in
-   * sample; the style argument is accepted for call-site
-   * compatibility and ignored. layers is empty — the renderer
-   * plays the sample buffer, not synthesized layers. */
+  function layer(kind, peak, attackSec, decaySec, extra) {
+    return Object.assign({ kind, peak, attackSec, decaySec, delaySec: 0 }, extra || {});
+  }
+  /* Stream Pop layers — exact recipe Clifton chose as default. */
+  function popLayers(bright) {
+    return [
+      layer('osc', 0.42, 0.0008, 0.055, { wave: 'sine', freq: 880, freqEnd: 460 }),
+      layer('noise', 0.12 * bright, 0.0006, 0.018,
+        { filter: { type: 'lowpass', freq: 1600, q: 0.7 } }),
+      layer('osc', 0.05 * bright, 0.0006, 0.025,
+        { wave: 'sine', freq: 2600, freqEnd: 2400 })
+    ];
+  }
+  /* Voice spec. Creamy = sample buffer; Stream Pop = synth layers.
+   * Same sound for tap/hold head/tick/tail within each style. */
   function hitsoundVoice(style, opts) {
-    return {
-      gain: hitsoundGain(opts),
-      layers: [],
-      sample: true,
-      durationSec: BUILTIN_SAMPLE_DURATION_SEC
-    };
+    opts = opts || {};
+    const normalized = normalizeHitsoundStyle(style);
+    if (normalized === 'creamy') {
+      return { style: normalized, gain: hitsoundGain(opts), layers: [],
+        sample: true, durationSec: BUILTIN_SAMPLE_DURATION_SEC };
+    }
+    const judgement = opts.judgement || 'Perfect';
+    const kind = opts.kind || 'hit';
+    const bright = judgement === 'Marvelous' ? 1.12
+      : judgement === 'Perfect' ? 1.0
+      : judgement === 'Great' ? 0.9
+      : judgement === 'Good' ? 0.78 : 0.6;
+    const layers = popLayers(bright);
+    let gain = 0.68;
+    if (judgement === 'Bad' || judgement === 'Miss') gain *= 0.7;
+    if (kind === 'hold-release') gain *= 0.85;
+    if (kind === 'hold-tick') gain *= 0.35;
+    return { style: normalized, gain, layers, sample: false,
+      durationSec: voiceDurationSec({ layers }) };
+  }
+  function envelopeAt(l, t) {
+    const local = t - (l.delaySec || 0);
+    if (local <= 0) return 0;
+    if (local < l.attackSec) return l.peak * (local / l.attackSec);
+    if (local >= l.decaySec) return 0.0001;
+    const frac = (local - l.attackSec) / (l.decaySec - l.attackSec);
+    return l.peak * Math.pow(0.0001 / l.peak, frac);
   }
 
   /* Chords: each extra simultaneous voice is scaled down so a
@@ -107,18 +130,22 @@
   }
 
   function peakBound(voice) {
-    return voice.gain * BUILTIN_SAMPLE_PEAK;
+    if (!voice) return 0;
+    if (voice.sample) return voice.gain * BUILTIN_SAMPLE_PEAK;
+    return voice.gain * (voice.layers || []).reduce((a, l) => a + l.peak, 0);
   }
-
   function voiceDurationSec(voice) {
-    return (voice && voice.durationSec) || BUILTIN_SAMPLE_DURATION_SEC;
+    if (!voice) return BUILTIN_SAMPLE_DURATION_SEC;
+    if (voice.durationSec) return voice.durationSec;
+    return (voice.layers || []).reduce(
+      (max, l) => Math.max(max, (l.delaySec || 0) + l.decaySec), 0);
   }
 
   return {
     HITSOUND_STYLES, DEFAULT_HITSOUND_STYLE, HITSOUND_LABELS, HITSOUND_DESCRIPTIONS,
     BUILTIN_SAMPLE_DURATION_SEC, BUILTIN_SAMPLE_PEAK,
     CUSTOM_HITSOUND_MAX_BYTES, CUSTOM_HITSOUND_MIME_TYPES, CUSTOM_HITSOUND_ACCEPT,
-    sanitizeCustomHitsound, hitsoundGain, customHitsoundGain,
-    hitsoundVoice, chordGain, peakBound, voiceDurationSec
+    normalizeHitsoundStyle, sanitizeCustomHitsound, hitsoundGain, customHitsoundGain,
+    hitsoundVoice, chordGain, envelopeAt, peakBound, voiceDurationSec
   };
 });

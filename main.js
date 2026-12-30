@@ -578,7 +578,7 @@ function runPersistSmoke(window) {
         checks.customSkins === 1 && checks.activeCustomSkinId === 'skin-persist' &&
         checks.musicVolume === expectedMusic && checks.sfxVolume === 0.44 &&
         checks.masterVolume === 0.66 && checks.previewVolume === 0.22 &&
-        checks.hitsoundStyle === 'creamy' && checks.muteOnBlur === true &&
+        checks.hitsoundStyle === 'pop' && checks.muteOnBlur === true &&
         checks.keybinds4 === 'KeyA,KeyS,KeyK,KeyL' &&
         checks.keybinds7 === 'KeyA,KeyS,KeyD,Space,KeyJ,KeyK,KeyL' &&
         checks.pauseKey === 'KeyP' && checks.restartKey === 'KeyR' &&
@@ -792,11 +792,13 @@ function runSmoke(window) {
           tabPanels.push(panel ? panel.dataset.panel : 'none');
         }
         out.settingsPanels = tabPanels.join(',');
-        // Hit sound: Creamy Keyboard is the only built-in, same
-        // sample for taps/hold ticks/tails, custom import present.
-        out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'creamy' &&
-          window.BF.hitsound.HITSOUND_STYLES.length === 1 &&
-          !document.querySelector('#set-hitsound') &&
+        // Hit sounds: Stream Pop default + Creamy Keyboard picker,
+        // same sound per style for taps/holds, custom import present.
+        out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'pop' &&
+          window.BF.hitsound.HITSOUND_STYLES.join(',') === 'pop,creamy' &&
+          document.querySelector('#set-hitsound') &&
+          document.querySelector('#set-hitsound').options.length === 2 &&
+          document.querySelector('#set-hitsound').value === 'pop' &&
           !!document.querySelector('#btn-import-hitsound') &&
           !!document.querySelector('#hitsound-file');
         try {
@@ -818,6 +820,7 @@ function runSmoke(window) {
           window.BF.audio.setVolumes(0.8, 0.5, 1);
           out.builtinHitsoundDecoded =
             await window.BF.audio.whenBuiltinHitsoundReady(3000);
+          window.BF.audio.setHitsoundStyle('creamy');
           const voicesBefore = window.BF.audio.hitVoiceCount;
           const hitArgs = [
             { judgement: 'Marvelous', combo: 100 },
@@ -841,6 +844,18 @@ function runSmoke(window) {
           out.hitsoundVoicesFire =
             window.BF.audio.ctx.state === 'running' &&
             window.BF.audio.hitVoiceCount - voicesBefore === hitArgs.length;
+          // Stream Pop synth voices fire too, then restore default.
+          window.BF.audio.setHitsoundStyle('pop');
+          for (let i = 0; i < 3; i++) {
+            const lastAt = window.BF.audio.lastHitAt;
+            for (let j = 0; j < 200 &&
+                 window.BF.audio.ctx.currentTime - lastAt < 0.025; j++) {
+              await sleep(5);
+            }
+            window.BF.audio.hitSound({ judgement: 'Perfect' });
+          }
+          out.hitsoundVoicesFire = out.hitsoundVoicesFire &&
+            window.BF.audio.hitVoiceCount - voicesBefore === hitArgs.length + 3;
           out.hitsoundVoiceDelta =
             window.BF.audio.hitVoiceCount - voicesBefore;
           // Custom hitsound: 0.1s 44.1kHz mono WAV generated inline.
@@ -888,7 +903,7 @@ function runSmoke(window) {
         const st = window.BF.state.settings;
         out.settingsApplied = st.scrollSpeed === 1.6 && st.offsetMs === -45 &&
           st.effects === 'high' && st.noteSize === 1.25 && st.skin === 'sky-pop' &&
-          st.masterVolume === 0.7 && st.hitsoundStyle === 'creamy';
+          st.masterVolume === 0.7 && st.hitsoundStyle === 'pop';
         await window.BF.saveData();
         const persisted = await window.biasBeatAPI.loadData();
         out.settingsPersisted = !!(persisted && persisted.settings &&
@@ -1420,11 +1435,12 @@ function runSmoke(window) {
           .getPropertyValue('--album').trim().length > 0;
         out.defaultSkinA2 = window.BF.state.settings.activeSkin.playfield.opacity >= 0.8 &&
           window.BF.state.settings.activeSkin.judgementLine.show === true &&
-          window.BF.state.settings.hitsoundStyle === 'creamy';
+          window.BF.state.settings.hitsoundStyle === 'pop';
         document.querySelector('#nav-settings').click();
         document.querySelector('[data-tab="audio"]').click();
         await sleep(200);
-        out.hitsoundPills = !document.querySelector('#hitsound-pills') &&
+        out.hitsoundPills = !!document.querySelector('#set-hitsound') &&
+          document.querySelector('#set-hitsound').options.length === 2 &&
           !!document.querySelector('#btn-import-hitsound');
         // Admin test channel is ADMIN-BUILD ONLY. Smoke runs the
         // committed public config, so here: toggle + hint hidden,

@@ -3,8 +3,7 @@
 A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
 focused on K-pop: learn with 3 guided tutorial stages, then import
 and play your own beatmaps or map real songs yourself with the
-built-in beatmap editor. Latest public release: **v1.7.3**;
-**v1.8.0** is in testing and not yet public.
+built-in beatmap editor. Latest public release: **v1.8.0**.
 
 **[⬇ Download](https://github.com/Cliftan/bias-beat/releases/latest)** ·
 **[🎵 Beatmap Library](https://bias-beat-library.onrender.com)** ·
@@ -139,9 +138,10 @@ chart and song onto the window together and they pair automatically).
   UI scale, FPS cap (Display vsync / 120 / 240 / 360 / Unlimited —
   above-refresh caps need a restart to apply), FPS counter,
   fullscreen (also F11), reduce motion,
-  master/music/hit-sound/preview volumes, Creamy Keyboard hit sound (one real NK Cream keystroke from Mechvibes)
-  (the one built-in sound — same pop for taps and sliders/holds —
-  or import your own custom hit-sound file), mute on focus loss, remappable lane + pause/restart keys, settings
+  master/music/hit-sound/preview volumes, hit-sound picker
+  (Stream Pop default or Creamy Keyboard — one real NK Cream
+  keystroke from Mechvibes; same sound for taps and sliders/holds
+  within either style — or import your own custom file), mute on focus loss, remappable lane + pause/restart keys, settings
   export/import. Settings persist between sessions and across updates
   (saved on change and flushed on close, with a last-known-good
   backup), as do best scores/grades per stage.
@@ -157,9 +157,10 @@ chart and song onto the window together and they pair automatically).
 Make your own gameplay skin in **Settings → Skin studio** (lane
 colours, note shapes, receptors, playfield, custom PNG images per
 element or per lane) and share it as a single
-`.biasbeat-skin.json` file. The built-in hit sound is **Stream
-Pop** — the same pop for tap notes and sliders/holds — or import
-your own short audio file in **Settings → Audio**.
+`.biasbeat-skin.json` file. Built-in hit sounds are **Stream
+Pop** (default) and **Creamy Keyboard** — same sound for taps and
+sliders/holds within either style — or import your own short
+audio file in **Settings → Audio**.
 
 Requirements (image sizes/formats, colours, skin JSON format,
 hit-sound file format/length/loudness, import steps):
@@ -303,8 +304,7 @@ Publishing, once approved:
   with mid-song BPM changes will drift after the change.
 - Starter-pack charts are beat-grid starter patterns, not hand-mapped
   note-for-note to the vocals; offset may need a nudge per audio file.
-- No online multiplayer. Leaderboards arrive in v1.8.0 (in
-  testing): sign in with your Beatmap Library account in
+- No online multiplayer. Leaderboards (v1.8.0): sign in with your Beatmap Library account in
   Settings → General to submit scores, or view boards as a guest
   (accounts and uploads live on the
   [beatmap library](https://bias-beat-library.onrender.com)).

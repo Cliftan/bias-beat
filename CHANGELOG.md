@@ -2,10 +2,7 @@
 
 ## Unreleased (pending test)
 
-<!-- v1.8.0 batch pending Clifton's test/approval (see RELEASES.md).
-     Public-ready bullets only; admin-only and tooling-only changes
-     are not listed here. Rename to ## v1.8.0 — YYYY-MM-DD on
-     publish. -->
+## v1.8.0 — 2026-12-29
 
 - **Leaderboards.** Sign in with your Beatmap Library account in
   Settings → General (token stored encrypted via OS safe storage,
@@ -38,18 +35,17 @@
   always plays (~900ms: cover lifts, holds readable, cracks
   open, then flips past the spine), gentler and shorter (~600ms)
   under Reduce motion.
-- **Creamy Keyboard is the one hit sound.** One real creamy
-  keyboard keystroke (NK Cream linear switch, originally recorded
-  by Ryan for Mechvibes — https://mechvibes.com, MIT License,
-  Copyright (c) 2021 Hai Nguyen) replaces Stream Pop and every
-  other built-in style; there is no picker and saved styles
-  migrate to it. The same keystroke plays for tap notes and
-  sliders/holds — head full, ticks quiet, tail slightly softer.
-  Optional custom hit-sound file import in Settings → Audio
-  (.wav/.mp3/.ogg/.m4a, max 2 MB) replaces it everywhere
-  including editor preview. docs/SKINS-AND-HITSOUNDS.md covers
-  skin + hit-sound creation requirements, linked from README
-  and Settings.
+- **Creamy Keyboard hit sound added.** Settings → Audio now offers
+  two built-ins: Stream Pop (unchanged, still the default; saved
+  choices are preserved) and Creamy Keyboard — one real creamy
+  keystroke (NK Cream linear switch, originally recorded by Ryan
+  for Mechvibes — https://mechvibes.com, MIT License, Copyright
+  (c) 2021 Hai Nguyen). Picking a style previews it. Within either
+  style the same sound plays for taps and sliders/holds — head
+  full, ticks quiet, tail slightly softer. Optional custom
+  hit-sound file import (.wav/.mp3/.ogg/.m4a, max 2 MB) replaces
+  the selected built-in everywhere including editor preview.
+  docs/SKINS-AND-HITSOUNDS.md covers skin + hit-sound creation.
 - **Lobby images fix:** returning from gameplay no longer shows
   gradient placeholders — cache-warm covers were dropped while
   cards were still detached; cached art now applies

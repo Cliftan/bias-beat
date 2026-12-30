@@ -1315,11 +1315,19 @@
   window.BF.syncVolumeUi = syncVolumeUi;
   function updateHitsoundDesc() {
     const custom = state.settings.customHitsound;
+    const style = window.BF.hitsound.normalizeHitsoundStyle(
+      state.settings.hitsoundStyle);
+    state.settings.hitsoundStyle = style;
+    const sel = $('set-hitsound');
+    if (sel) sel.value = style;
+    const desc = $('set-hitsound-desc');
+    if (desc) desc.textContent = window.BF.hitsound.HITSOUND_DESCRIPTIONS[style];
     const status = $('hitsound-custom-status');
     if (status) {
       status.textContent = custom
-        ? 'Custom hit sound: ' + custom.name + ' (replaces Creamy Keyboard everywhere)'
-        : 'Using Creamy Keyboard (built-in).';
+        ? 'Custom hit sound: ' + custom.name + ' (replaces ' +
+          window.BF.hitsound.HITSOUND_LABELS[style] + ' everywhere)'
+        : 'Using ' + window.BF.hitsound.HITSOUND_LABELS[style] + ' (built-in).';
     }
     const remove = $('btn-remove-hitsound');
     if (remove) remove.hidden = !custom;
@@ -3036,8 +3044,16 @@
     range('set-music-vol', 'musicVolume');
     range('set-sfx-vol', 'sfxVolume');
     range('set-preview-vol', 'previewVolume');
-    // Creamy Keyboard is the only built-in; optional custom file import.
+    // Two built-ins (Stream Pop default + Creamy Keyboard);
+    // picking one previews it. Custom file import overrides both.
     updateHitsoundDesc();
+    $('set-hitsound').onchange = e => {
+      s().hitsoundStyle = window.BF.hitsound.normalizeHitsoundStyle(e.target.value);
+      changed();
+      updateHitsoundDesc();
+      const test = $('btn-test-hitsound');
+      if (test) test.click();
+    };
     $('btn-import-hitsound').onclick = () => $('hitsound-file').click();
     $('hitsound-file').onchange = async e => {
       const file = e.target.files && e.target.files[0];
