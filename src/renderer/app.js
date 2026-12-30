@@ -520,16 +520,7 @@
   function coverLetter(map) { return escapeHtml((map.title || '?').trim().charAt(0).toUpperCase()); }
 
   /* ---------- song select: grouped beatmap sets ---------- */
-  function normKeyPart(v) { return String(v || '').trim().toLowerCase().replace(/\s+/g, ' '); }
-  function audioKey(map) {
-    const a = map.audio || {};
-    return a.storedName || a.fileName || a.trackId || '';
-  }
-  function setKeyFor(map) {
-    if (isTutorial(map)) return 'tutorial:' + map.id;
-    return [normKeyPart(map.title), normKeyPart(map.artist),
-      normKeyPart(map.creator), normKeyPart(audioKey(map))].join('|');
-  }
+  function setKeyFor(map) { return logic.beatmapSetKey(map); }
   function groupSets(maps) {
     const byKey = new Map();
     for (const map of maps) {
@@ -966,6 +957,11 @@
       String(state.visibleSets.length).padStart(2, '0');
     const flip = lastDetailSetKey !== set.key && !reduceMotionNow();
     lastDetailSetKey = set.key;
+    // Full set from the library, not the filtered lobby view: a
+    // search/keys filter can hide difficulties that delete-all
+    // must still count and remove.
+    const allLevels = map.source === 'custom'
+      ? logic.songSetMaps(state.customMaps, set.key) : [];
     const diffIcon = name => {
       const n = String(name || '').toLowerCase();
       if (n.includes('debut') || n.includes('trainee')) return 'diff-debut';
@@ -1034,7 +1030,11 @@
           ? '<button class="btn small" id="detail-edit">✏️ Edit map</button>' +
             '<button class="btn small" id="detail-export-package">📦 Export package…</button>' +
             '<button class="btn small" id="detail-duplicate">Duplicate</button>' +
-            '<button class="btn small danger" id="detail-delete">Delete</button>'
+            '<button class="btn small danger" id="detail-delete">Delete level</button>' +
+            (allLevels.length > 1
+              ? '<button class="btn small danger" id="detail-delete-all">' +
+                'Delete all levels (' + allLevels.length + ')</button>'
+              : '')
           : '<button class="btn small" id="detail-remix">✏️ Remix in editor</button>') +
         '</div>' +
         (map.source === 'tutorial'
@@ -1092,12 +1092,51 @@
     };
     const delBtn = $('detail-delete');
     if (delBtn) delBtn.onclick = async () => {
-      const ok = await window.BF.confirmModal('Delete this map?',
-        '"' + map.title + ' [' + map.difficultyName + ']" will be removed.');
+      const ok = await window.BF.confirmModal('Delete this level?',
+        '"' + map.title + ' [' + map.difficultyName + ']" will be removed.' +
+        (allLevels.length > 1
+          ? ' The other ' + (allLevels.length - 1) + ' level' +
+            (allLevels.length === 2 ? '' : 's') + ' of this song stay.'
+          : ''));
       if (!ok) return;
+      if (state.previewInfo && state.previewInfo.mapId === map.id) stopPreview();
       state.customMaps = state.customMaps.filter(m => m.id !== map.id);
+      // Last level gone: the set's favourite entry goes with it.
+      if (!logic.songSetMaps(state.customMaps, set.key).length) {
+        state.favourites = state.favourites.filter(k => k !== set.key);
+      }
       await saveData();
       renderSongList();
+      toast('Deleted "' + map.title + ' [' + map.difficultyName + ']".');
+    };
+    const delAllBtn = $('detail-delete-all');
+    if (delAllBtn) delAllBtn.onclick = async () => {
+      // Recompute at click time: the library may have changed
+      // (rescan/import) since this detail panel rendered.
+      const levels = logic.songSetMaps(state.customMaps, set.key);
+      if (levels.length < 2) { renderSongList(); return; }
+      const names = levels.map(m => m.difficultyName).join(', ');
+      const ok = await window.BF.confirmModal('Delete all levels?',
+        'All ' + levels.length + ' levels of "' + map.title + '" by ' +
+        map.artist + ' (' + names + ') will be removed, including ' +
+        'their map files. This cannot be undone.' +
+        (isFavouriteSet(set) ? ' The song will also leave your favourites.' : '') +
+        ' Your best scores are kept if you re-import it later.');
+      if (!ok) return;
+      const removedIds = new Set(levels.map(m => m.id));
+      if (state.previewInfo && removedIds.has(state.previewInfo.mapId)) {
+        stopPreview();
+      }
+      const result = logic.deleteSongSet(state.customMaps,
+        state.favourites, set.key);
+      state.customMaps = result.kept;
+      state.favourites = result.favourites;
+      // saveData diffs against the last save, so every removed id
+      // lands in customMapsDeleted and main deletes each map file.
+      await saveData();
+      renderSongList();
+      toast('Deleted all ' + result.removed.length + ' levels of "' +
+        map.title + '".');
     };
     updatePreviewUi();
     if (window.BF.leaderboardClient) window.BF.leaderboardClient.renderDetail(map);

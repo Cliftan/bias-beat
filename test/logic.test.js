@@ -619,3 +619,44 @@ test('favourites + bias pick helpers', () => {
     { name: 'IVE', count: 1 }
   ]);
 });
+
+test('delete all levels removes the whole song set only', () => {
+  const mk = (id, difficultyName, extra) => Object.assign({
+    id, difficultyName, source: 'custom', title: 'Lit Pop',
+    artist: 'tripleS', creator: 'Cliftan',
+    audio: { storedName: 'litpop.mp3' }
+  }, extra || {});
+  const debut = mk('a', 'Debut');
+  // Case/spacing variants of the same set still group together.
+  const spotlight = mk('b', 'Spotlight', { title: ' lit  pop ', artist: 'TRIPLES' });
+  const comeback = mk('c', 'Comeback');
+  const duplicate = mk('c2', 'Comeback'); // duplicate copy, same set
+  const otherCreator = mk('d', 'Debut', { creator: 'SomeoneElse' });
+  const otherAudio = mk('e', 'Debut', { audio: { storedName: 'remix.mp3' } });
+  const otherSong = mk('f', 'Debut', { title: 'Girls Never Die' });
+  const tutorial = { id: 't1', source: 'tutorial', title: 'Lit Pop' };
+  const library = [debut, spotlight, comeback, duplicate,
+    otherCreator, otherAudio, otherSong, tutorial];
+  const key = logic.beatmapSetKey(debut);
+  assert.equal(logic.beatmapSetKey(spotlight), key);
+  assert.notEqual(logic.beatmapSetKey(otherCreator), key);
+  assert.notEqual(logic.beatmapSetKey(otherAudio), key);
+  assert.equal(logic.beatmapSetKey(tutorial), 'tutorial:t1');
+  assert.deepEqual(logic.songSetMaps(library, key).map(m => m.id),
+    ['a', 'b', 'c', 'c2']);
+  const favourites = [key, 'other-set'];
+  const result = logic.deleteSongSet(library, favourites, key);
+  assert.deepEqual(result.removed.map(m => m.id), ['a', 'b', 'c', 'c2']);
+  assert.deepEqual(result.kept.map(m => m.id), ['d', 'e', 'f', 't1']);
+  // Favourite entry for the deleted set is dropped, others stay.
+  assert.deepEqual(result.favourites, ['other-set']);
+  // Pure: inputs untouched; deleting again is a no-op.
+  assert.equal(library.length, 8);
+  assert.deepEqual(favourites, [key, 'other-set']);
+  const again = logic.deleteSongSet(result.kept, result.favourites, key);
+  assert.deepEqual(again.removed, []);
+  assert.deepEqual(again.kept.map(m => m.id), ['d', 'e', 'f', 't1']);
+  // Degenerate inputs never throw.
+  assert.deepEqual(logic.songSetMaps(null, key), []);
+  assert.deepEqual(logic.deleteSongSet(null, null, '').kept, []);
+});
