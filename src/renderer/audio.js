@@ -22,6 +22,8 @@
       this.customHitsound = null; // {name, dataUrl} or null
       this.customHitsoundBuffer = null;
       this.customHitsoundKey = null;
+      this.builtinHitsoundBuffer = null; // Creamy Keyboard sample
+      this.builtinHitsoundLoading = false;
       this.lastHitAt = -1;   // ctx time of last hit voice (chord staging)
       this.hitBurst = 0;     // simultaneous voices in current chord
       this.hitVoiceCount = 0; // monotonic: voices actually started
@@ -75,6 +77,7 @@
       this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = this.noiseBuffer.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this._loadBuiltinHitsound();
       return this.ctx;
     }
 
@@ -99,11 +102,43 @@
       if (this.masterGain) this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
     }
     setHitsoundStyle(style) {
-      // Stream Pop is the only built-in; legacy saved styles map to it.
+      // Creamy Keyboard is the only built-in; legacy saved
+      // styles (incl. Stream Pop) map to it. No picker.
       this.hitsoundStyle = hitsoundCore.DEFAULT_HITSOUND_STYLE;
     }
+    /* Decode the one built-in Creamy Keyboard keystroke
+     * (src/core/hitsoundSample.js data URL) once, as soon as
+     * the audio context exists, so the first gameplay hit is
+     * never silent. */
+    _loadBuiltinHitsound() {
+      if (this.builtinHitsoundBuffer || this.builtinHitsoundLoading) return;
+      const dataUrl = window.BF.hitsoundSampleDataUrl;
+      if (!dataUrl || !this.ctx) return;
+      this.builtinHitsoundLoading = true;
+      const b64 = dataUrl.split(',')[1] || '';
+      let bytes;
+      try {
+        const bin = atob(b64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } catch (e) { this.builtinHitsoundLoading = false; return; }
+      Promise.resolve(this.ctx.decodeAudioData(bytes.buffer.slice(0)))
+        .then(buf => { this.builtinHitsoundBuffer = buf; })
+        .catch(() => { /* hits stay silent until a custom file loads */ })
+        .then(() => { this.builtinHitsoundLoading = false; });
+    }
+    /* Resolves when the built-in sample is decoded (smoke/test
+     * button); resolves false on timeout instead of hanging. */
+    async whenBuiltinHitsoundReady(timeoutMs) {
+      this.ensureCtx();
+      const deadline = Date.now() + (timeoutMs || 3000);
+      while (!this.builtinHitsoundBuffer && Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 20));
+      }
+      return !!this.builtinHitsoundBuffer;
+    }
     /* Imported custom hitsound (Settings -> Audio). Decoded once
-     * and cached; until it decodes (or if it fails) Stream Pop
+     * and cached; until it decodes (or if it fails) Creamy Keyboard
      * plays, so gameplay never goes silent. Same file is used
      * for taps, hold heads/ticks/tails and editor preview. */
     setCustomHitsound(custom) {
@@ -127,7 +162,7 @@
         : Promise.reject(new Error('no decodeAudioData'));
       Promise.resolve(decode).then(buf => {
         if (this.customHitsoundKey === key) this.customHitsoundBuffer = buf;
-      }).catch(() => { /* keep Stream Pop fallback */ });
+      }).catch(() => { /* keep Creamy Keyboard fallback */ });
     }
     click(accent) {
       this.ensureCtx();
@@ -306,7 +341,7 @@
       this.track = null;
     }
 
-    /* ---- synth voices (all original, no samples) ---- */
+    /* ---- synth voices for tutorial music / clicks ---- */
     _env(gainNode, t, peak, durSec) {
       gainNode.gain.setValueAtTime(0, t);
       gainNode.gain.linearRampToValueAtTime(peak, t + 0.005);
@@ -372,47 +407,6 @@
     countInState() {
       return { total: this.countInClicks.length, scheduled: this.countInScheduled };
     }
-    /* One synthesized layer from the shared hitsound spec
-     * (src/core/hitsound.js). Attack is sub-millisecond for the
-     * timing-edge layers: the sound must land with the keypress,
-     * with no leading silence or slow swell. */
-    _hitLayer(l, t, voiceGain) {
-      const start = t + (l.delaySec || 0);
-      const g = this.ctx.createGain();
-      const peak = Math.max(0.0002, l.peak * voiceGain);
-      g.gain.setValueAtTime(0, start);
-      g.gain.linearRampToValueAtTime(peak, start + l.attackSec);
-      g.gain.exponentialRampToValueAtTime(0.0001, start + l.decaySec);
-      let head;
-      if (l.kind === 'noise') {
-        head = this.ctx.createBufferSource();
-        head.buffer = this.noiseBuffer;
-        head.loop = true;
-        // Random offset so repeated stream hits are not the exact
-        // same noise slice (avoids a mechanical loop feel).
-        head.loopStart = Math.random() * 0.5;
-        head.loopEnd = head.loopStart + 0.5;
-      } else {
-        head = this.ctx.createOscillator();
-        head.type = l.wave || 'sine';
-        head.frequency.setValueAtTime(l.freq, start);
-        if (l.freqEnd && l.freqEnd !== l.freq) {
-          head.frequency.exponentialRampToValueAtTime(
-            l.freqEnd, start + l.decaySec);
-        }
-      }
-      let node = head;
-      if (l.filter) {
-        const filter = this.ctx.createBiquadFilter();
-        filter.type = l.filter.type;
-        filter.frequency.value = l.filter.freq;
-        filter.Q.value = l.filter.q || 0.7;
-        node.connect(filter); node = filter;
-      }
-      node.connect(g); g.connect(this.sfxGain);
-      head.start(start);
-      head.stop(start + l.decaySec + 0.05);
-    }
     /* Hit feedback. Accepts the old boolean form (good/bad) or
      * {judgement, combo, kind} for brightness/milestone/hold
      * variation. Simultaneous chord voices are gain-staged down
@@ -433,25 +427,21 @@
       if (t0 - this.lastHitAt < 0.018) this.hitBurst++;
       else this.hitBurst = 0;
       this.lastHitAt = t0;
-      if (this.customHitsoundBuffer) {
-        const src = this.ctx.createBufferSource();
-        src.buffer = this.customHitsoundBuffer;
-        const g = this.ctx.createGain();
-        g.gain.value = hitsoundCore.customHitsoundGain(opts) *
-          hitsoundCore.chordGain(this.hitBurst);
-        src.connect(g); g.connect(this.sfxGain);
-        src.start(t0);
-        this.hitVoiceCount++;
-        return;
-      }
-      const voice = hitsoundCore.hitsoundVoice(this.hitsoundStyle, opts);
-      if (!voice.layers.length) return;
+      // One sound: the custom file if imported, otherwise the
+      // built-in Creamy Keyboard keystroke. Same sample for
+      // taps, hold heads/ticks/tails — only gain changes.
+      // Chord coalescing handled above: simultaneous notes
+      // share ONE voice, gain-staged down.
+      const buffer = this.customHitsoundBuffer || this.builtinHitsoundBuffer;
+      if (!buffer) { this._loadBuiltinHitsound(); return; }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      const g = this.ctx.createGain();
+      g.gain.value = hitsoundCore.hitsoundGain(opts) *
+        hitsoundCore.chordGain(this.hitBurst);
+      src.connect(g); g.connect(this.sfxGain);
+      src.start(t0);
       this.hitVoiceCount++;
-      const t = t0;
-      // Chord coalescing handled above (shared with custom file):
-      // simultaneous notes share ONE voice, gain-staged down.
-      const voiceGain = voice.gain * hitsoundCore.chordGain(this.hitBurst);
-      for (const l of voice.layers) this._hitLayer(l, t, voiceGain);
     }
   }
 

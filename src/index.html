@@ -368,7 +368,7 @@
         <label class="row"><span>Stage preview volume <b id="set-preview-vol-val"></b></span>
           <input type="range" id="set-preview-vol" min="0" max="1" step="0.05"></label>
         <h4 class="skin-h">Hit sound</h4>
-        <p class="hint" id="set-hitsound-desc">Stream Pop is the built-in hit sound — the same soft pop plays for tap notes and sliders/holds (head, ticks and tail).</p>
+        <p class="hint" id="set-hitsound-desc">Creamy Keyboard is the one built-in hit sound — a real creamy keyboard keystroke (NK Cream, from <a href="https://mechvibes.com" target="_blank" rel="noopener">Mechvibes</a>). The same keystroke plays for tap notes and sliders/holds (head, ticks and tail).</p>
         <div class="btn-row wrap">
           <button id="btn-test-hitsound" class="btn small">▶ Test hit sound</button>
           <button id="btn-import-hitsound" class="btn small">Import custom hit sound…</button>
@@ -376,7 +376,7 @@
           <input type="file" id="hitsound-file" accept=".wav,.mp3,.ogg,.m4a,audio/*" hidden>
         </div>
         <p class="hint" id="hitsound-custom-status"></p>
-        <p class="hint">Custom hit sound: one short file (.wav recommended, .mp3/.ogg/.m4a also work), max 2 MB, ideally 30–150 ms with no silence at the start — it replaces Stream Pop everywhere, including holds and the editor preview. Full requirements for skins &amp; hit sounds: <a href="https://github.com/Cliftan/bias-beat/blob/main/docs/SKINS-AND-HITSOUNDS.md" target="_blank" rel="noopener">docs/SKINS-AND-HITSOUNDS.md</a>. Volume anywhere, osu!-style: Alt+scroll adjusts master, hover the volume popup rows and scroll for music/hit-sound, Alt+←/→ picks a channel and Alt+↑/↓ adjusts it; [ ] and ; ' still work in game.</p>
+        <p class="hint">Custom hit sound: one short file (.wav recommended, .mp3/.ogg/.m4a also work), max 2 MB, ideally 30–150 ms with no silence at the start — it replaces Creamy Keyboard everywhere, including holds and the editor preview. Full requirements for skins &amp; hit sounds: <a href="https://github.com/Cliftan/bias-beat/blob/main/docs/SKINS-AND-HITSOUNDS.md" target="_blank" rel="noopener">docs/SKINS-AND-HITSOUNDS.md</a>. Volume anywhere, osu!-style: Alt+scroll adjusts master, hover the volume popup rows and scroll for music/hit-sound, Alt+←/→ picks a channel and Alt+↑/↓ adjusts it; [ ] and ; ' still work in game.</p>
         <label class="row check"><input type="checkbox" id="set-mute-blur"> Mute when window loses focus</label>
       </section>
 
@@ -451,7 +451,7 @@
         <p class="hint">What's new in 1.8.0: leaderboards — sign in with
           your Beatmap Library account above to submit scores and see
           your rank; ♥ favourites + bias pick; cleaner Pro Product
-          buttons; and Stream Pop as the one hit sound (with optional
+          buttons; and Creamy Keyboard as the one hit sound (with optional
           custom import). Your maps, scores and settings are kept
           across updates.</p>
       </section>
@@ -740,6 +740,7 @@
 <script defer src="core/config.js"></script>
 <script defer src="core/skin.js"></script>
 <script defer src="core/hitsound.js"></script>
+<script defer src="core/hitsoundSample.js"></script>
 <script defer src="core/logic.js"></script>
 <script defer src="core/parsers.js"></script>
 <script defer src="core/fileImport.js"></script>

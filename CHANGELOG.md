@@ -38,15 +38,18 @@
   always plays (~900ms: cover lifts, holds readable, cracks
   open, then flips past the spine), gentler and shorter (~600ms)
   under Reduce motion.
-- **Stream Pop is the one hit sound.** All other built-in styles
-  removed (saved picker choices migrate to Stream Pop), and
-  sliders/holds now use the same Stream Pop as tap notes — head
-  full, ticks quiet, tail slightly softer — instead of the old
-  hold-release tick. Optional custom hit-sound file import in
-  Settings → Audio (.wav/.mp3/.ogg/.m4a, max 2 MB) replaces
-  Stream Pop everywhere including editor preview. New
-  docs/SKINS-AND-HITSOUNDS.md covers skin + hit-sound creation
-  requirements, linked from README and Settings.
+- **Creamy Keyboard is the one hit sound.** One real creamy
+  keyboard keystroke (NK Cream linear switch, originally recorded
+  by Ryan for Mechvibes — https://mechvibes.com, MIT License,
+  Copyright (c) 2021 Hai Nguyen) replaces Stream Pop and every
+  other built-in style; there is no picker and saved styles
+  migrate to it. The same keystroke plays for tap notes and
+  sliders/holds — head full, ticks quiet, tail slightly softer.
+  Optional custom hit-sound file import in Settings → Audio
+  (.wav/.mp3/.ogg/.m4a, max 2 MB) replaces it everywhere
+  including editor preview. docs/SKINS-AND-HITSOUNDS.md covers
+  skin + hit-sound creation requirements, linked from README
+  and Settings.
 - **Lobby images fix:** returning from gameplay no longer shows
   gradient placeholders — cache-warm covers were dropped while
   cards were still detached; cached art now applies

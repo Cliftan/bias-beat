@@ -1318,8 +1318,8 @@
     const status = $('hitsound-custom-status');
     if (status) {
       status.textContent = custom
-        ? 'Custom hit sound: ' + custom.name + ' (replaces Stream Pop everywhere)'
-        : 'Using Stream Pop (built-in).';
+        ? 'Custom hit sound: ' + custom.name + ' (replaces Creamy Keyboard everywhere)'
+        : 'Using Creamy Keyboard (built-in).';
     }
     const remove = $('btn-remove-hitsound');
     if (remove) remove.hidden = !custom;
@@ -3036,7 +3036,7 @@
     range('set-music-vol', 'musicVolume');
     range('set-sfx-vol', 'sfxVolume');
     range('set-preview-vol', 'previewVolume');
-    // Stream Pop is the only built-in; optional custom file import.
+    // Creamy Keyboard is the only built-in; optional custom file import.
     updateHitsoundDesc();
     $('btn-import-hitsound').onclick = () => $('hitsound-file').click();
     $('hitsound-file').onchange = async e => {

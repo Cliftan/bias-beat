@@ -578,7 +578,7 @@ function runPersistSmoke(window) {
         checks.customSkins === 1 && checks.activeCustomSkinId === 'skin-persist' &&
         checks.musicVolume === expectedMusic && checks.sfxVolume === 0.44 &&
         checks.masterVolume === 0.66 && checks.previewVolume === 0.22 &&
-        checks.hitsoundStyle === 'pop' && checks.muteOnBlur === true &&
+        checks.hitsoundStyle === 'creamy' && checks.muteOnBlur === true &&
         checks.keybinds4 === 'KeyA,KeyS,KeyK,KeyL' &&
         checks.keybinds7 === 'KeyA,KeyS,KeyD,Space,KeyJ,KeyK,KeyL' &&
         checks.pauseKey === 'KeyP' && checks.restartKey === 'KeyR' &&
@@ -792,9 +792,9 @@ function runSmoke(window) {
           tabPanels.push(panel ? panel.dataset.panel : 'none');
         }
         out.settingsPanels = tabPanels.join(',');
-        // Hit sound: Stream Pop is the only built-in, same voice
-        // for taps/hold ticks/tails, custom import controls present.
-        out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'pop' &&
+        // Hit sound: Creamy Keyboard is the only built-in, same
+        // sample for taps/hold ticks/tails, custom import present.
+        out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'creamy' &&
           window.BF.hitsound.HITSOUND_STYLES.length === 1 &&
           !document.querySelector('#set-hitsound') &&
           !!document.querySelector('#btn-import-hitsound') &&
@@ -816,6 +816,8 @@ function runSmoke(window) {
             await sleep(20);
           }
           window.BF.audio.setVolumes(0.8, 0.5, 1);
+          out.builtinHitsoundDecoded =
+            await window.BF.audio.whenBuiltinHitsoundReady(3000);
           const voicesBefore = window.BF.audio.hitVoiceCount;
           const hitArgs = [
             { judgement: 'Marvelous', combo: 100 },
@@ -886,7 +888,7 @@ function runSmoke(window) {
         const st = window.BF.state.settings;
         out.settingsApplied = st.scrollSpeed === 1.6 && st.offsetMs === -45 &&
           st.effects === 'high' && st.noteSize === 1.25 && st.skin === 'sky-pop' &&
-          st.masterVolume === 0.7 && st.hitsoundStyle === 'pop';
+          st.masterVolume === 0.7 && st.hitsoundStyle === 'creamy';
         await window.BF.saveData();
         const persisted = await window.biasBeatAPI.loadData();
         out.settingsPersisted = !!(persisted && persisted.settings &&
@@ -1418,7 +1420,7 @@ function runSmoke(window) {
           .getPropertyValue('--album').trim().length > 0;
         out.defaultSkinA2 = window.BF.state.settings.activeSkin.playfield.opacity >= 0.8 &&
           window.BF.state.settings.activeSkin.judgementLine.show === true &&
-          window.BF.state.settings.hitsoundStyle === 'pop';
+          window.BF.state.settings.hitsoundStyle === 'creamy';
         document.querySelector('#nav-settings').click();
         document.querySelector('[data-tab="audio"]').click();
         await sleep(200);
@@ -1990,7 +1992,8 @@ function runSmoke(window) {
         checks.lobbyCoversLoad && checks.coverThumbsCached &&
         checks.albumOpenPlays && checks.albumOpenFrames && checks.albumCoverArt &&
         checks.lobbyCoversAfterPlay &&
-        checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
+        checks.hitsoundDefault && checks.builtinHitsoundDecoded &&
+        checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
         checks.customHitsoundDecoded && checks.customHitsoundCleared &&
         checks.shortsHiddenPublic && checks.shortsBlockedPublic &&
         checks.shortsToggle && checks.shortsLayout &&

@@ -486,7 +486,7 @@
           if (ticks > n.holdTicks) {
             G.score += 30 * (ticks - n.holdTicks);
             n.holdTicks = ticks;
-            // Same Stream Pop (or custom file) as taps, quieter.
+            // Same Creamy Keyboard (or custom file) as taps, quieter.
             window.BF.audio.hitSound({ kind: 'hold-tick', combo: G.combo });
           }
         }

@@ -139,7 +139,7 @@ chart and song onto the window together and they pair automatically).
   UI scale, FPS cap (Display vsync / 120 / 240 / 360 / Unlimited —
   above-refresh caps need a restart to apply), FPS counter,
   fullscreen (also F11), reduce motion,
-  master/music/hit-sound/preview volumes, Stream Pop hit sound
+  master/music/hit-sound/preview volumes, Creamy Keyboard hit sound (one real NK Cream keystroke from Mechvibes)
   (the one built-in sound — same pop for taps and sliders/holds —
   or import your own custom hit-sound file), mute on focus loss, remappable lane + pause/restart keys, settings
   export/import. Settings persist between sessions and across updates

@@ -1,17 +1,24 @@
-/* Bias Beat hit sound: Stream Pop is the only built-in sound
- * (Clifton, 2026-12-29 — all other built-in styles removed).
- * Original synthesis, no samples copied from any game/skin.
- * Pure layer spec shared by the WebAudio renderer, unit tests
- * and the offline sample-render tool.
+/* Bias Beat hit sound: Creamy Keyboard is the only built-in
+ * sound (Clifton, 2026-12-29 — "take the creamy keyboard sound,
+ * and i just want one hit sound, dont make multiple").
  *
- * The same Stream Pop voice plays for tap notes, hold heads,
+ * It is one real keystroke recording: NK Cream (NovelKeys Cream
+ * linear switch) from Mechvibes, originally recorded by Ryan,
+ * MIT License (Copyright (c) 2021 Hai Nguyen; full text in
+ * src/assets/MECHVIBES-LICENSE.txt, credit in Settings → Audio
+ * and docs/SKINS-AND-HITSOUNDS.md). The sample lives in
+ * src/core/hitsoundSample.js (data URL) and
+ * src/assets/creamy-keyboard.wav (source file).
+ *
+ * The same creamy keystroke plays for tap notes, hold heads,
  * hold ticks and hold tails/releases — only the gain changes
- * (ticks quieter, tail slightly softer) so sliders never speak
- * a different feedback language from single notes. Judgement
- * scales brightness/gain only; the attack never moves.
+ * (ticks quieter, tail slightly softer, Bad/Miss quieter) so
+ * sliders never speak a different feedback language from
+ * single notes. No picker, no other built-in styles: every
+ * saved style migrates to 'creamy'.
  *
- * Players may import one custom hitsound file instead
- * (Settings → Audio); it replaces Stream Pop everywhere,
+ * Players may still import one custom hitsound file instead
+ * (Settings → Audio); it replaces Creamy Keyboard everywhere,
  * including holds and the editor preview. Requirements are
  * documented in docs/SKINS-AND-HITSOUNDS.md. */
 (function (root, factory) {
@@ -22,12 +29,16 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const HITSOUND_STYLES = ['pop'];
-  const DEFAULT_HITSOUND_STYLE = 'pop';
-  const HITSOUND_LABELS = { pop: 'Stream Pop' };
+  const HITSOUND_STYLES = ['creamy'];
+  const DEFAULT_HITSOUND_STYLE = 'creamy';
+  const HITSOUND_LABELS = { creamy: 'Creamy Keyboard' };
   const HITSOUND_DESCRIPTIONS = {
-    pop: 'Soft rounded pop, clear but quiet — stream-skin family, no buzz in dense choruses. The only built-in hit sound; the same pop plays for taps and sliders/holds.'
+    creamy: 'One real creamy keyboard keystroke (NK Cream linear switch, from Mechvibes). The only built-in hit sound; the same keystroke plays for taps and sliders/holds.'
   };
+  /* Built-in sample facts (src/assets/creamy-keyboard.wav):
+   * 190 ms, peak-normalized to 0.92, onset at ~0 ms. */
+  const BUILTIN_SAMPLE_DURATION_SEC = 0.19;
+  const BUILTIN_SAMPLE_PEAK = 0.92;
 
   /* Custom hitsound import limits (docs/SKINS-AND-HITSOUNDS.md):
    * one short audio file, stored as a data URL in settings. */
@@ -41,7 +52,7 @@
   const CUSTOM_HITSOUND_ACCEPT = '.wav,.mp3,.ogg,.m4a,audio/*';
 
   /* Validate a saved custom hitsound {name, dataUrl}. Returns a
-   * clean copy or null (→ fall back to Stream Pop). Never throws. */
+   * clean copy or null (→ fall back to Creamy Keyboard). Never throws. */
   function sanitizeCustomHitsound(v) {
     if (!v || typeof v !== 'object') return null;
     const dataUrl = typeof v.dataUrl === 'string' ? v.dataUrl : '';
@@ -54,63 +65,36 @@
     return { name, dataUrl };
   }
 
-  function layer(kind, peak, attackSec, decaySec, extra) {
-    return Object.assign({ kind, peak, attackSec, decaySec, delaySec: 0 }, extra || {});
-  }
-
-  /* Stream Pop layers — unchanged from the v1.6.1 picker recipe
-   * Clifton chose as default in v1.6.2. */
-  function popLayers(bright) {
-    return [
-      layer('osc', 0.42, 0.0008, 0.055,
-        { wave: 'sine', freq: 880, freqEnd: 460 }),
-      layer('noise', 0.12 * bright, 0.0006, 0.018,
-        { filter: { type: 'lowpass', freq: 1600, q: 0.7 } }),
-      layer('osc', 0.05 * bright, 0.0006, 0.025,
-        { wave: 'sine', freq: 2600, freqEnd: 2400 })
-    ];
-  }
-
-  /* Full voice spec for one hit. opts: {judgement, combo, kind}
-   * kind: 'hit' (tap / hold head) | 'hold-tick' | 'hold-release'
-   * (hold tail). Every kind is the same Stream Pop layers; only
-   * gain differs. The style argument is accepted for call-site
-   * compatibility and ignored — there is only one built-in. */
-  function hitsoundVoice(style, opts) {
+  /* Gain for one hit — identical for the built-in creamy
+   * keystroke and a custom file, so taps/holds feel the same
+   * either way. opts: {judgement, kind}
+   * kind: 'hit' (tap / hold head) | 'hold-tick' | 'hold-release'. */
+  function hitsoundGain(opts) {
     opts = opts || {};
     const judgement = opts.judgement || 'Perfect';
     const kind = opts.kind || 'hit';
-    const bright = judgement === 'Marvelous' ? 1.12
-      : judgement === 'Perfect' ? 1.0
-      : judgement === 'Great' ? 0.9
-      : judgement === 'Good' ? 0.78 : 0.6; // Bad / Miss: same pop, duller+quieter
-    const layers = popLayers(bright);
-    let gain = 0.68;
-    if (judgement === 'Bad' || judgement === 'Miss') gain *= 0.7;
-    if (kind === 'hold-release') gain *= 0.85; // tail: same pop, a touch softer
-    if (kind === 'hold-tick') gain *= 0.35;    // ticks: same pop, quiet pulse
-    const combo = Number(opts.combo) || 0;
-    if (kind === 'hit' && combo > 0 && combo % 100 === 0) {
-      layers.push(
-        layer('osc', 0.08, 0.002, 0.24, { wave: 'sine', freq: 1568, freqEnd: 1568 }),
-        layer('osc', 0.055, 0.002, 0.24, { wave: 'sine', freq: 2093, freqEnd: 2093 })
-      );
-    }
-    return { gain, layers };
-  }
-
-  /* Gain multiplier for a custom hitsound file, mirroring the
-   * built-in voice gains so taps/holds feel the same either way. */
-  function customHitsoundGain(opts) {
-    opts = opts || {};
-    const judgement = opts.judgement || 'Perfect';
-    const kind = opts.kind || 'hit';
-    let gain = 0.9;
-    if (judgement === 'Bad' || judgement === 'Miss') gain *= 0.6;
+    let gain = 0.95;
+    if (judgement === 'Marvelous') gain *= 1.05;
+    else if (judgement === 'Great') gain *= 0.95;
     else if (judgement === 'Good') gain *= 0.85;
-    if (kind === 'hold-release') gain *= 0.85;
-    if (kind === 'hold-tick') gain *= 0.35;
+    else if (judgement === 'Bad' || judgement === 'Miss') gain *= 0.6;
+    if (kind === 'hold-release') gain *= 0.85; // tail: same key, a touch softer
+    if (kind === 'hold-tick') gain *= 0.35;    // ticks: same key, quiet pulse
     return gain;
+  }
+  const customHitsoundGain = hitsoundGain;
+
+  /* Voice spec for one hit. There is exactly one built-in
+   * sample; the style argument is accepted for call-site
+   * compatibility and ignored. layers is empty — the renderer
+   * plays the sample buffer, not synthesized layers. */
+  function hitsoundVoice(style, opts) {
+    return {
+      gain: hitsoundGain(opts),
+      layers: [],
+      sample: true,
+      durationSec: BUILTIN_SAMPLE_DURATION_SEC
+    };
   }
 
   /* Chords: each extra simultaneous voice is scaled down so a
@@ -122,31 +106,19 @@
     return Math.max(0.45, 1 / Math.sqrt(i + 1));
   }
 
-  /* Envelope value at time t (seconds from voice start), mirroring
-   * the renderer's linear-attack / exponential-decay gain ramps. */
-  function envelopeAt(l, t) {
-    const local = t - (l.delaySec || 0);
-    if (local <= 0) return 0;
-    if (local < l.attackSec) return l.peak * (local / l.attackSec);
-    if (local >= l.decaySec) return 0.0001;
-    const span = l.decaySec - l.attackSec;
-    const frac = (local - l.attackSec) / span;
-    return l.peak * Math.pow(0.0001 / l.peak, frac);
-  }
-
   function peakBound(voice) {
-    return voice.gain * voice.layers.reduce((sum, l) => sum + l.peak, 0);
+    return voice.gain * BUILTIN_SAMPLE_PEAK;
   }
 
   function voiceDurationSec(voice) {
-    return voice.layers.reduce(
-      (max, l) => Math.max(max, (l.delaySec || 0) + l.decaySec), 0);
+    return (voice && voice.durationSec) || BUILTIN_SAMPLE_DURATION_SEC;
   }
 
   return {
     HITSOUND_STYLES, DEFAULT_HITSOUND_STYLE, HITSOUND_LABELS, HITSOUND_DESCRIPTIONS,
+    BUILTIN_SAMPLE_DURATION_SEC, BUILTIN_SAMPLE_PEAK,
     CUSTOM_HITSOUND_MAX_BYTES, CUSTOM_HITSOUND_MIME_TYPES, CUSTOM_HITSOUND_ACCEPT,
-    sanitizeCustomHitsound, customHitsoundGain,
-    hitsoundVoice, chordGain, envelopeAt, peakBound, voiceDurationSec
+    sanitizeCustomHitsound, hitsoundGain, customHitsoundGain,
+    hitsoundVoice, chordGain, peakBound, voiceDurationSec
   };
 });
