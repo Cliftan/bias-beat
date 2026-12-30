@@ -242,7 +242,7 @@ function initUpdater() {
   try {
     autoUpdater = require('electron-updater').autoUpdater;
   } catch (e) {
-    setUpdateState({ state: 'error', message: 'Updater unavailable: ' + e.message });
+    console.error('updater unavailable', e); setUpdateState({ state: 'error', message: 'Updater unavailable in this build.' });
     return null;
   }
   autoUpdater.autoDownload = true;
@@ -260,8 +260,10 @@ function initUpdater() {
   autoUpdater.on('update-downloaded', info =>
     setUpdateState({ state: 'downloaded', newVersion: info.version,
       message: 'Update ' + info.version + ' is ready — restart to install.' }));
-  autoUpdater.on('error', err =>
-    setUpdateState({ state: 'error', message: 'Update check failed: ' + (err && err.message || err) }));
+  autoUpdater.on('error', err => {
+    console.error('update error', err);
+    setUpdateState({ state: 'error', message: logic.friendlyUpdateError(err) });
+  });
   return autoUpdater;
 }
 
@@ -271,7 +273,7 @@ async function checkForUpdates() {
   try {
     await updater.checkForUpdates();
   } catch (e) {
-    setUpdateState({ state: 'error', message: 'Update check failed: ' + e.message });
+    console.error('update check failed', e); setUpdateState({ state: 'error', message: logic.friendlyUpdateError(e) });
   }
   return updateState;
 }

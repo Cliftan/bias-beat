@@ -476,6 +476,12 @@ test('admin test channel: admin-build only, defaults, config, ordering', () => {
   assert.deepEqual(logic.updateChannelConfig(true, '1.7.4-beta.42', 'yes'),
     { allowPrerelease: false, allowDowngrade: true, channel: 'latest' });
   // Version scheme: next patch prerelease, run-ordered.
+  // Friendly update errors: no raw HttpError dump reaches Settings.
+  const e404 = logic.friendlyUpdateError(new Error('HttpError: 404 Not Found latest.yml {"stack":"x"}'));
+  assert.match(e404, /still be publishing/); assert.doesNotMatch(e404, /HttpError|404|stack/);
+  assert.match(logic.friendlyUpdateError(new Error('getaddrinfo ENOTFOUND github.com')), /internet connection/);
+  assert.match(logic.friendlyUpdateError(new Error('403 rate limit')), /rate-limiting/);
+  assert.equal(logic.friendlyUpdateError(null), 'Update check failed — try again in a few minutes.');
   assert.equal(logic.adminBuildVersion('1.7.3', 42), '1.7.4-beta.42');
   assert.equal(logic.adminBuildVersion('1.7.4', 43), '1.7.5-beta.43');
   assert.equal(logic.adminBuildVersion('2.0.0-beta.9', 10), '2.0.1-beta.10');
