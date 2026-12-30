@@ -15,7 +15,7 @@
     APP_NAME: 'Bias Beat',
     APP_TAGLINE: 'K-Pop Rhythm & Map Editor',
     APP_ID: 'com.cliftan.biasbeat',
-    APP_VERSION: '1.8.0',
+    APP_VERSION: '1.9.0',
     // ADMIN-ONLY build flag. Committed value is ALWAYS false (public
     // builds). tools/stamp-admin-version.js flips it to true in CI
     // for admin prerelease builds only; never commit true. Gates
