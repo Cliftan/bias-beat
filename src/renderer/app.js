@@ -703,6 +703,59 @@
   }
   window.BF.renderSongList = renderSongList;
 
+  /* Maps folder rescan: maps are .biasbeat files in
+   * %APPDATA%\Bias Beat\maps — deleting/adding/editing a file in
+   * File Explorer shows up here. Runs on window focus (back from
+   * Explorer) and from Settings → General → Refresh maps. Skipped
+   * mid-game/editor so a rescan never yanks the map being played
+   * or edited; the next focus on stage/settings picks it up. */
+  let rescanInFlight = false;
+  let lastMapErrorKey = '';
+  function reportMapFileErrors(errors) {
+    const list = Array.isArray(errors) ? errors : [];
+    const key = list.map(e => e.fileName + ':' + e.message).join('|');
+    if (!list.length || key === lastMapErrorKey) return;
+    lastMapErrorKey = key;
+    toast('Skipped ' + list.length + ' map file' +
+      (list.length === 1 ? '' : 's') + ' in the maps folder: ' +
+      list.map(e => e.fileName).join(', '));
+  }
+  window.BF.reportMapFileErrors = reportMapFileErrors;
+  async function rescanMaps(opts) {
+    if (rescanInFlight || !window.BF.storage.rescanMaps) return false;
+    const screen = document.body.dataset.screen;
+    if (!(opts && opts.force) && screen !== 'stage' && screen !== 'settings') {
+      return false;
+    }
+    rescanInFlight = true;
+    try {
+      await flushSave(); // land pending edits before comparing
+      const result = await window.BF.storage.rescanMaps();
+      if (!result || !Array.isArray(result.maps)) return false;
+      reportMapFileErrors(result.errors);
+      const canon = list => JSON.stringify(list
+        .map(m => window.BF.parsers.cleanMap(m))
+        .sort((a, b) => String(a.id).localeCompare(String(b.id))));
+      const before = canon(state.customMaps);
+      const after = canon(result.maps);
+      if (before === after) return false;
+      state.customMaps = result.maps;
+      // Cover/preview caches key off stored files; drop decoded
+      // previews so an edited map re-reads its audio/background.
+      state.bgCache = {};
+      renderSongList();
+      if (opts && opts.announce) toast('Maps refreshed from the maps folder.');
+      return true;
+    } catch (e) {
+      if (opts && opts.announce) toast('Could not rescan maps folder: ' + e.message);
+      return false;
+    } finally {
+      rescanInFlight = false;
+    }
+  }
+  window.BF.rescanMaps = rescanMaps;
+  window.addEventListener('focus', () => { rescanMaps(); });
+
   function selectedMap() { return state.maps.find(m => m.id === state.selectedId) || null; }
 
   /* Per-map background art for covers/detail. Gradient + initial
@@ -3164,6 +3217,16 @@
         if (ok !== true) toast('Could not open folder: ' + ok);
       } else toast('User-data folder is only available in the installed app.');
     };
+    $('btn-open-maps').onclick = async () => {
+      const ok = await window.BF.storage.openMapsFolder();
+      if (ok === null) toast('Maps folder is only available in the installed app.');
+      else if (ok !== true) toast('Could not open maps folder: ' + ok);
+    };
+    $('btn-refresh-maps').onclick = async () => {
+      const changed = await rescanMaps({ force: true });
+      toast(changed ? 'Maps refreshed from the maps folder.'
+        : 'Maps are already up to date.');
+    };
     $('btn-export-settings').onclick = async () => {
       const content = JSON.stringify({ app: config.APP_NAME, version: config.APP_VERSION,
         settings: state.settings }, null, 2);
@@ -3264,6 +3327,9 @@
           window.BF.leaderboard.sanitizeSubmitted(saved.submittedScores);
         state.favourites = logic.sanitizeFavourites(saved.favourites);
         state.customMaps = Array.isArray(saved.customMaps) ? saved.customMaps : [];
+        if (saved.mapFileErrors && saved.mapFileErrors.length) {
+          setTimeout(() => reportMapFileErrors(saved.mapFileErrors), 600);
+        }
         state.tutorialDone = saved.tutorialDone && typeof saved.tutorialDone === 'object' ? saved.tutorialDone : {};
         state.seenTutorialPrompt = !!saved.seenTutorialPrompt;
       }

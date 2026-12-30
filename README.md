@@ -243,7 +243,11 @@ marks a hold. Exported files never embed audio or local file paths.
 ## Where your data lives
 
 In Electron's per-user app data folder (`%APPDATA%\Bias Beat` on Windows):
-`data.json` (settings, scores, custom maps, tutorial progress),
+`maps\` (your custom maps — one readable `.biasbeat` file per
+difficulty, e.g. `tripleS - Lit Pop [Comeback].biasbeat`; delete a file
+there to remove that map, drop one in to add a map — Bias Beat rescans
+on window focus, or use Settings → General → Refresh maps),
+`data.json` (settings, scores, favourites, tutorial progress),
 `audio\` (attached songs), `backgrounds\` (stage backgrounds). Updates
 and uninstalls (unless you choose otherwise) leave this folder alone.
 Back it up to keep your maps.

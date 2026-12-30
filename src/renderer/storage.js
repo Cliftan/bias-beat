@@ -62,6 +62,17 @@
     throw new Error('Audio file is missing — re-attach it in the editor.');
   }
 
+  /* Maps folder (Electron only): rescan after Explorer edits and
+   * open the folder. Browser fallback keeps maps in localStorage. */
+  async function rescanMaps() {
+    if (api && api.rescanMaps) return api.rescanMaps();
+    return null;
+  }
+  async function openMapsFolder() {
+    if (api && api.openMapsFolder) return api.openMapsFolder();
+    return null;
+  }
+
   window.BF = window.BF || {};
-  window.BF.storage = { isElectron: !!api, loadData, saveData, storeFile, storeBytes, readFileBytes, bytesToDataUrl };
+  window.BF.storage = { isElectron: !!api, loadData, saveData, storeFile, storeBytes, readFileBytes, bytesToDataUrl, rescanMaps, openMapsFolder };
 })();

@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('biasBeatAPI', {
   setFullscreen: (on) => ipcRenderer.invoke('window:set-fullscreen', !!on),
   setPortraitWindow: (mode) => ipcRenderer.invoke('window:set-portrait', mode),
   openUserData: () => ipcRenderer.invoke('app:open-user-data'),
+  rescanMaps: () => ipcRenderer.invoke('maps:rescan'),
+  openMapsFolder: () => ipcRenderer.invoke('maps:open-folder'),
   openLibrary: (path) => ipcRenderer.invoke('app:open-library', path),
   // Library auth token: safeStorage-encrypted in main, never in
   // data.json / settings exports. Renderer only passes it through.

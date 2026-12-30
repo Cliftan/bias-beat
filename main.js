@@ -18,6 +18,7 @@ const path = require('path');
 const config = require('./src/core/config.js');
 const fileImport = require('./src/core/fileImport.js');
 const { createDataStore } = require('./src/core/dataStore.js');
+const { createMapFileStore } = require('./src/core/mapFiles.js');
 const logic = require('./src/core/logic.js');
 
 let win = null;
@@ -37,12 +38,21 @@ if (process.env.BIASBEAT_SMOKE) {
 
 function dataDir() { return app.getPath('userData'); }
 function audioDir() { return path.join(dataDir(), 'audio'); }
+function mapsDir() { return path.join(dataDir(), 'maps'); }
 function bgDir() { return path.join(dataDir(), 'backgrounds'); }
 function dataFile() { return path.join(dataDir(), 'data.json'); }
 let dataStore = null;
 function getDataStore() {
   if (!dataStore) dataStore = createDataStore(dataFile());
   return dataStore;
+}
+/* Custom maps live as one .biasbeat file each in userData/maps/
+ * (deletable in File Explorer); data.json keeps settings/scores/
+ * favourites only. See src/core/mapFiles.js. */
+let mapFileStore = null;
+function getMapFileStore() {
+  if (!mapFileStore) mapFileStore = createMapFileStore(mapsDir());
+  return mapFileStore;
 }
 
 /* FPS cap (v1.4.5): rAF is vsync-capped unless Chromium launches
@@ -714,6 +724,18 @@ function runSmoke(window) {
         out.packageImported = pkgResult.ok === true && !!pkgMap &&
           pkgMap.audio.type === 'file' && !!pkgMap.audio.storedName &&
           document.querySelector('#modal').hidden;
+
+        // Maps folder: imported maps are .biasbeat files on disk,
+        // rescan sees the same set, Settings buttons exist.
+        window.BF.ensureSettingsInit();
+        out.mapsFolderButtons = !!document.querySelector('#btn-open-maps') &&
+          !!document.querySelector('#btn-refresh-maps');
+        const rescanned = await window.biasBeatAPI.rescanMaps();
+        out.mapsRescanMatches = !!rescanned &&
+          rescanned.maps.length === window.BF.state.customMaps.length &&
+          rescanned.maps.some(m => m.title === 'Smoke Package Stage') &&
+          /maps$/.test(rescanned.dir);
+        out.mapsRescanNoChange = (await window.BF.rescanMaps({ force: true })) === false;
 
         // --- tutorial stages ---
         const t1 = window.BF.state.maps.find(m => m.id === 'tutorial-1');
@@ -1974,6 +1996,17 @@ function runSmoke(window) {
         await window.webContents.executeJavaScript('window.BF.game.quit();');
         await shot('lobby-after-play.png');
       }
+      // Maps folder on disk: data.json holds no customMaps, maps/
+      // holds one readable .biasbeat file per custom map.
+      try {
+        const onDisk = JSON.parse(fs.readFileSync(dataFile(), 'utf8'));
+        checks.dataJsonHasNoMaps = !('customMaps' in onDisk);
+        checks.mapFilesOnDisk = fs.readdirSync(mapsDir())
+          .filter(n => n.endsWith('.biasbeat')).length >= 3;
+      } catch (e) {
+        checks.dataJsonHasNoMaps = false;
+        checks.mapFilesOnDisk = false;
+      }
       const ok = checks.songCards === 3 && checks.builtinCount === 0 && checks.tutorialCount === 3 &&
         checks.tutorialsFirst && checks.firstLaunchPromptShown && checks.tutorialBadge &&
         checks.tutorialPlayable && checks.tutorialPaused && checks.tutorialCompletionPersisted &&
@@ -2040,7 +2073,10 @@ function runSmoke(window) {
         checks.lbTokenNotInData && checks.lbAuthIpc && checks.lbDetailMe &&
         checks.lbResultsSubmit && checks.lbQueueOffline &&
         checks.lbQueueFlush && checks.lbUnmatched && checks.lbIneligible &&
-        checks.lbSignOut;
+        checks.lbSignOut &&
+        checks.mapsFolderButtons && checks.mapsRescanMatches &&
+        checks.mapsRescanNoChange && checks.dataJsonHasNoMaps &&
+        checks.mapFilesOnDisk;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {
@@ -2051,8 +2087,44 @@ function runSmoke(window) {
 }
 
 /* ---------- IPC: data, files, window ---------- */
-ipcMain.handle('data:load', () => getDataStore().load());
-ipcMain.handle('data:save', (_e, data) => {
+/* Load: data.json (settings/scores/favourites) + maps folder scan.
+ * Legacy data.json customMaps are migrated into maps/ once, with a
+ * timestamped backup of the pre-migration data.json; only after
+ * every file is written is customMaps stripped from data.json, so
+ * a failed/interrupted migration retries next launch instead of
+ * losing maps. Corrupt map files are skipped and reported to the
+ * renderer via mapFileErrors (never persisted). */
+ipcMain.handle('data:load', async () => {
+  const data = await getDataStore().load();
+  const legacy = data && Array.isArray(data.customMaps) ? data.customMaps : [];
+  try {
+    let result;
+    if (legacy.length) {
+      const backup = dataFile() + '.pre-maps-folder-' +
+        new Date().toISOString().replace(/[:.]/g, '-');
+      try { await fs.promises.copyFile(dataFile(), backup); }
+      catch { /* data.json may not exist if load came from .bak */ }
+      result = await getMapFileStore().migrate(legacy);
+      const stripped = Object.assign({}, data);
+      delete stripped.customMaps;
+      await getDataStore().save(stripped);
+    } else {
+      result = await getMapFileStore().scan();
+    }
+    const out = Object.assign({}, data || {});
+    out.customMaps = result.maps;
+    out.mapFileErrors = result.errors;
+    return out;
+  } catch (e) {
+    // Folder unavailable (permissions etc.): fall back to whatever
+    // data.json held so the game still opens with its maps.
+    const out = Object.assign({}, data || {});
+    out.customMaps = legacy;
+    out.mapFileErrors = [{ fileName: 'maps', message: e.message }];
+    return out;
+  }
+});
+ipcMain.handle('data:save', async (_e, data) => {
   if (data && data.settings) writeFpsCapSidecar(String(data.settings.fpsCap));
   // Defense in depth: an auth token must never persist in data.json
   // (it belongs in the safeStorage file below), even if a renderer
@@ -2063,7 +2135,24 @@ ipcMain.handle('data:save', (_e, data) => {
       delete data.account.token; delete data.account.authToken;
     }
   }
-  return getDataStore().save(data);
+  // Maps go to the maps folder (create/edit/import write a file,
+  // in-game delete removes it); data.json never stores them again.
+  const payload = Object.assign({}, data);
+  const maps = Array.isArray(payload.customMaps) ? payload.customMaps : [];
+  delete payload.customMaps;
+  delete payload.mapFileErrors;
+  await getMapFileStore().sync(maps);
+  return getDataStore().save(payload);
+});
+/* Rescan the maps folder (Explorer deletes/adds/edits) and open it. */
+ipcMain.handle('maps:rescan', async () => {
+  const result = await getMapFileStore().scan();
+  return { maps: result.maps, errors: result.errors, dir: mapsDir() };
+});
+ipcMain.handle('maps:open-folder', async () => {
+  await fs.promises.mkdir(mapsDir(), { recursive: true });
+  const err = await shell.openPath(mapsDir());
+  return err || true;
 });
 /* Library auth token, encrypted with Electron safeStorage (DPAPI on
  * Windows, Keychain on macOS, libsecret/kwallet on Linux) into a

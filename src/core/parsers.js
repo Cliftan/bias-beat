@@ -68,6 +68,33 @@
     }, null, 2);
   }
 
+  /* Stored map file (userData/maps/*.biasbeat): same native format,
+   * but local audio/background *references* (storedName into the
+   * audio/ and backgrounds/ folders) are preserved so the map still
+   * plays after a restart, and id/source survive so scores and
+   * favourites keep pointing at the same map. Exported files use
+   * serializeNative above, which strips those local references. */
+  function serializeStoredNative(map) {
+    const m = cleanMap(map);
+    return JSON.stringify({
+      format: config.FILE_FORMAT,
+      version: config.FILE_FORMAT_VERSION,
+      exportedBy: config.APP_NAME,
+      map: m
+    }, null, 2) + '\n';
+  }
+
+  function parseStoredNative(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error('Not a valid ' + config.APP_NAME + ' map file (bad JSON).'); }
+    const m = data && data.map ? data.map : data;
+    if (!m || !Array.isArray(m.notes)) throw new Error('Map file has no notes array — is this a ' + config.FILE_EXT + ' file?');
+    const map = cleanMap(m); // keeps id + source (unlike import)
+    const errors = logic.validateChart(map);
+    if (errors.length) throw new Error('Stored chart is invalid: ' + errors[0]);
+    return map;
+  }
+
   function parseNative(text) {
     let data;
     try { data = JSON.parse(text); } catch (e) { throw new Error('Not a valid ' + config.APP_NAME + ' map file (bad JSON).'); }
@@ -304,7 +331,8 @@
   }
 
   return {
-    cleanMap, serializeNative, parseNative, parseOsu, parseQua,
+    cleanMap, serializeNative, parseNative, serializeStoredNative,
+    parseStoredNative, parseOsu, parseQua,
     serializeOsu, serializeQua, parseAnyMapFile
   };
 });

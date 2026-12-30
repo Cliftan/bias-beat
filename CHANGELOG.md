@@ -2,6 +2,18 @@
 
 ## Unreleased (pending test)
 
+- **Maps folder.** Custom maps now live as one readable `.biasbeat`
+  file per difficulty in `%APPDATA%\Bias Beat\maps` (e.g.
+  `tripleS - Lit Pop [Comeback].biasbeat`) instead of inside
+  `data.json`, so they can be seen, copied and deleted in File
+  Explorer. Existing maps migrate automatically on first launch
+  (pre-migration `data.json` backed up); `data.json` keeps
+  settings/scores/favourites. Deleting a file removes that map,
+  dropping a `.biasbeat` file in adds one — the game rescans on
+  window focus, and Settings → General gains **Open maps folder**
+  and **Refresh maps**. Corrupt files are skipped and reported,
+  never deleted.
+
 ## v1.8.0 — 2026-12-29
 
 - **Leaderboards.** Sign in with your Beatmap Library account in
