@@ -433,24 +433,47 @@ test('parseSeekTime: seconds and m:ss forms', () => {
   assert.equal(logic.parseSeekTime('-5'), null);
 });
 
-test('admin test channel: defaults, config, version ordering', () => {
-  // Players (stable, no choice): off. Admin build, no choice: on.
-  // Explicit choice always sticks.
+test('admin test channel: admin-build only, defaults, config, ordering', () => {
+  // Public build (adminBuild false OR omitted): always off. A
+  // persisted/imported true and a beta-looking version are both
+  // ignored/reset — players cannot opt into prereleases.
   assert.equal(logic.mergeSettings(null).adminTestChannel, false);
   assert.equal(logic.mergeSettings(null, '1.7.3').adminTestChannel, false);
-  assert.equal(logic.mergeSettings({}, '1.7.4-beta.42').adminTestChannel, true);
-  assert.equal(logic.mergeSettings({ adminTestChannel: false }, '1.7.4-beta.42').adminTestChannel, false);
-  assert.equal(logic.mergeSettings({ adminTestChannel: true }, '1.7.3').adminTestChannel, true);
-  assert.equal(logic.mergeSettings({ adminTestChannel: 'yes' }, '1.7.3').adminTestChannel, false);
-  // Channel config: admin on gets prereleases, never downgrades;
-  // off is stable-only, downgrade only to leave a prerelease build.
-  assert.deepEqual(logic.updateChannelConfig(true, '1.7.3'),
+  assert.equal(logic.mergeSettings(null, '1.7.3', false).adminTestChannel, false);
+  assert.equal(logic.mergeSettings({ adminTestChannel: true }, '1.7.3', false).adminTestChannel, false);
+  assert.equal(logic.mergeSettings({ adminTestChannel: true }, '1.7.4-beta.42', false).adminTestChannel, false);
+  assert.equal(logic.mergeSettings({}, '1.7.4-beta.42', false).adminTestChannel, false);
+  assert.equal(logic.mergeSettings({ adminTestChannel: true }, '1.7.3').adminTestChannel, false);
+  assert.equal(logic.mergeSettings({}, '1.7.4-beta.42').adminTestChannel, false);
+  assert.equal(logic.mergeSettings({ adminTestChannel: true }, '1.7.3', 'yes').adminTestChannel, false);
+  // Admin build: beta version with no choice defaults on (never
+  // offers a downgrade before the toggle is found); explicit
+  // choice sticks, including off = return to stable.
+  assert.equal(logic.mergeSettings({}, '1.7.4-beta.42', true).adminTestChannel, true);
+  assert.equal(logic.mergeSettings({ adminTestChannel: false }, '1.7.4-beta.42', true).adminTestChannel, false);
+  assert.equal(logic.mergeSettings({ adminTestChannel: true }, '1.7.3', true).adminTestChannel, true);
+  assert.equal(logic.mergeSettings({ adminTestChannel: 'yes' }, '1.7.3', true).adminTestChannel, false);
+  assert.equal(logic.mergeSettings(null, '1.7.3', true).adminTestChannel, false);
+  // Channel config, admin build: on gets prereleases, never
+  // downgrades; off is stable-only, downgrade only to leave a
+  // prerelease build.
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.3', true),
     { allowPrerelease: true, allowDowngrade: false, channel: 'beta' });
-  assert.deepEqual(logic.updateChannelConfig(true, '1.7.4-beta.42'),
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.4-beta.42', true),
     { allowPrerelease: true, allowDowngrade: false, channel: 'beta' });
-  assert.deepEqual(logic.updateChannelConfig(false, '1.7.3'),
+  assert.deepEqual(logic.updateChannelConfig(false, '1.7.3', true),
     { allowPrerelease: false, allowDowngrade: false, channel: 'latest' });
-  assert.deepEqual(logic.updateChannelConfig(false, '1.7.4-beta.42'),
+  assert.deepEqual(logic.updateChannelConfig(false, '1.7.4-beta.42', true),
+    { allowPrerelease: false, allowDowngrade: true, channel: 'latest' });
+  // Channel config, public build: stable forced regardless of
+  // the toggle value or version; omitted adminBuild fails closed.
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.3', false),
+    { allowPrerelease: false, allowDowngrade: false, channel: 'latest' });
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.4-beta.42', false),
+    { allowPrerelease: false, allowDowngrade: true, channel: 'latest' });
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.3'),
+    { allowPrerelease: false, allowDowngrade: false, channel: 'latest' });
+  assert.deepEqual(logic.updateChannelConfig(true, '1.7.4-beta.42', 'yes'),
     { allowPrerelease: false, allowDowngrade: true, channel: 'latest' });
   // Version scheme: next patch prerelease, run-ordered.
   assert.equal(logic.adminBuildVersion('1.7.3', 42), '1.7.4-beta.42');
@@ -531,9 +554,12 @@ test('shorts admin-only gate: never public', () => {
   assert.equal(logic.shortsFeatureEnabled('yes', true), false);
   assert.equal(logic.shortsFeatureEnabled(true, 'yes'), false);
   assert.equal(logic.shortsFeatureEnabled(undefined, undefined), false);
-  // Public build: persisted shortsMode reset even with channel on.
+  // Public build: persisted shortsMode AND admin channel reset,
+  // even with both persisted on / a beta version.
   assert.equal(logic.mergeSettings({ shortsMode: true, adminTestChannel: true },
     '1.7.3', false).shortsMode, false);
+  assert.equal(logic.mergeSettings({ shortsMode: true, adminTestChannel: true },
+    '1.7.4-beta.42', false).adminTestChannel, false);
   assert.equal(logic.mergeSettings({ shortsMode: true, adminTestChannel: true },
     '1.7.3').shortsMode, false);
   // Admin build, channel off: reset (return-to-stable path).

@@ -30,7 +30,10 @@ Clifton approved an **admin auto-update channel** (2026-12-26):
 his install auto-updates to test builds, players stay on stable.
 
 - **Toggle:** Settings → General → **Admin test channel**
-  (default off). On = `allowPrerelease: true`, channel `beta`.
+  (default off), shown **only in admin builds**
+  (`ADMIN_BUILD: true`); public builds hide the toggle entirely,
+  so players cannot opt into test builds. On =
+  `allowPrerelease: true`, channel `beta`.
   Off = stable only. Turning it off while running a test build
   allows the one downgrade back to the latest stable; stable
   installs can never downgrade. An admin build with no explicit
@@ -45,12 +48,20 @@ his install auto-updates to test builds, players stay on stable.
   + blockmap, titled "Admin test build <version>" with the
   commit SHA in the notes. The installer is also uploaded as a
   workflow artifact (14 days) for direct delivery.
-- **Version scheme:** `<next-patch>-beta.<run-number>`, e.g.
-  stable 1.7.3 → admin `1.7.4-beta.42`. Semver ordering:
-  above current stable, increasing per run, below the eventual
-  `1.7.4` stable — so admin installs roll forward onto the
-  public release when it publishes, and the next batch becomes
-  `1.7.5-beta.<run>`. The `beta` component is required:
+- **Version scheme:** `<next-version>-beta.<run-number>`.
+  `tools/stamp-admin-version.js` derives it from `package.json`:
+  if the package version is already prepared at the next
+  minor/major (`x.y.0` — currently **1.8.0** in testing while
+  public stable is 1.7.3), the admin build is that version's
+  beta, e.g. `1.8.0-beta.42` (it must NOT bump the patch to
+  `1.8.1-beta.*`). If `package.json` still sits at the current
+  stable patch (e.g. 1.7.3), the stamp bumps to the next patch
+  beta (`1.7.4-beta.42`) — so don't pre-bump a patch version in
+  `package.json` before admin builds, or it bumps again. Semver
+  ordering either way: above current stable, increasing per run,
+  below the eventual stable (`1.8.0`) — so admin installs roll
+  forward onto the public release when it publishes. The `beta`
+  component is required:
   electron-updater's GitHub provider only treats alpha/beta as
   channels that may move between prerelease and stable; a
   custom component (`-admin.1`) would strand admin installs
@@ -60,7 +71,7 @@ his install auto-updates to test builds, players stay on stable.
   and enables the toggle once (admin builds default it on);
   every later admin build auto-updates like a public release.
 
-### Why admin builds can't leak to players
+### Why admin builds don't reach players automatically — and the direct-download caveat
 
 Verified 2026-12-26 against `electron-updater` 6.8.x
 (`AppUpdater.js`, `providers/GitHubProvider.js`) and `main.js`:
@@ -80,6 +91,18 @@ Verified 2026-12-26 against `electron-updater` 6.8.x
   channel setter forces it true): false on the admin channel,
   and off-channel only true when the running build is itself
   a prerelease (the return-to-stable path).
+
+**Direct-download exposure (accepted risk):** the above only
+covers the auto-update feed. GitHub prereleases on this public
+repo are still publicly listed/downloadable — anyone with the
+GitHub link can download an admin installer directly and install
+it manually, even though the Admin test channel toggle is hidden
+in public builds. That manual install is possible today; the
+toggle/channel gating stops *automatic* delivery to players, not
+a determined direct download. True privacy would require a
+private repo (or hosting admin builds elsewhere private).
+Accepted for now — do not describe admin builds as "private" or
+"un-downloadable" to players.
 
 Local alternative (Windows machine): `npm run dist:win` builds
 a plain installer into `dist/` with `--publish never` (stable
@@ -106,8 +129,14 @@ to the public** (Clifton, 2026-12-26). Enforcement, in depth:
 ## Publishing (only when Clifton asks)
 
 1. Pick the version: patch for fixes/polish, minor for features.
-2. Bump `version` in `package.json` **and** `APP_VERSION` in
-   `src/core/config.js` (they must match).
+2. Bump `version` in `package.json`, the two root `version`
+   fields in `package-lock.json`, **and** `APP_VERSION` in
+   `src/core/config.js` (all must match; the release workflow
+   asserts tag = package version = `APP_VERSION` and
+   `ADMIN_BUILD: false`, and fails otherwise). Update the
+   "What's new" hint in `src/index.html` and the README
+   current-release line. (For v1.8.0 these are already prepared
+   at 1.8.0 while public stable remains v1.7.3.)
 3. Verify `ADMIN_BUILD: false` in `src/core/config.js` (admin-only
    Shorts must not ship publicly — see above).
 4. In `CHANGELOG.md`, rename `## Unreleased (pending test)` to
@@ -118,7 +147,11 @@ to the public** (Clifton, 2026-12-26). Enforcement, in depth:
    The tag triggers `.github/workflows/release.yml`, which builds
    the installer on Windows and publishes the GitHub Release
    (installer + `latest.yml` + blockmap + starter pack) — the
-   feed installed apps auto-update from.
+   feed installed apps auto-update from. Beta/prerelease tags
+   (`*-beta*`) are ignored by that workflow; it pre-creates the
+   release (failing if one already exists for the tag, to stop
+   duplicate/racing releases) and fails if the starter-pack zip
+   is missing rather than publishing without it.
 6. Verify exactly **one** published release for the tag with all
    assets (the duplicate-release race has bitten before; merge
    and delete duplicates if it happens), and that
@@ -129,8 +162,8 @@ to the public** (Clifton, 2026-12-26). Enforcement, in depth:
 ## Test checklist to send with each test build
 
 - Built from commit `<sha>` on `main`; version shows the admin
-  prerelease (e.g. `1.7.4-beta.42`) — public version is unchanged
-  until publish.
+  prerelease (e.g. `1.8.0-beta.42`) — latest public release is
+  unchanged (v1.7.3) until publish.
 - What changed since the last test build / public release
   (copy from the pending changelog).
 - Specific things to try, especially anything feel-based

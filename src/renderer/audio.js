@@ -24,6 +24,9 @@
       this.customHitsoundKey = null;
       this.lastHitAt = -1;   // ctx time of last hit voice (chord staging)
       this.hitBurst = 0;     // simultaneous voices in current chord
+      this.hitVoiceCount = 0; // monotonic: voices actually started
+                              // (smoke/debug; burst resets on timing,
+                              // this never does)
       this.noiseBuffer = null;
       this.schedulerTimer = null;
       this.source = null;        // BufferSource for custom audio
@@ -438,10 +441,12 @@
           hitsoundCore.chordGain(this.hitBurst);
         src.connect(g); g.connect(this.sfxGain);
         src.start(t0);
+        this.hitVoiceCount++;
         return;
       }
       const voice = hitsoundCore.hitsoundVoice(this.hitsoundStyle, opts);
       if (!voice.layers.length) return;
+      this.hitVoiceCount++;
       const t = t0;
       // Chord coalescing handled above (shared with custom file):
       // simultaneous notes share ONE voice, gain-staged down.

@@ -3,7 +3,8 @@
 A Windows PC rhythm game (Electron) in the style of Quaver / osu!mania,
 focused on K-pop: learn with 3 guided tutorial stages, then import
 and play your own beatmaps or map real songs yourself with the
-built-in beatmap editor. Current release: **v1.7.0**.
+built-in beatmap editor. Latest public release: **v1.7.3**;
+**v1.8.0** is in testing and not yet public.
 
 **[⬇ Download](https://github.com/Cliftan/bias-beat/releases/latest)** ·
 **[🎵 Beatmap Library](https://bias-beat-library.onrender.com)** ·
@@ -302,8 +303,11 @@ Publishing, once approved:
   with mid-song BPM changes will drift after the change.
 - Starter-pack charts are beat-grid starter patterns, not hand-mapped
   note-for-note to the vocals; offset may need a nudge per audio file.
-- No online multiplayer or leaderboards in the game itself (accounts
-  and uploads live on the [beatmap library](https://bias-beat-library.onrender.com)).
+- No online multiplayer. Leaderboards arrive in v1.8.0 (in
+  testing): sign in with your Beatmap Library account in
+  Settings → General to submit scores, or view boards as a guest
+  (accounts and uploads live on the
+  [beatmap library](https://bias-beat-library.onrender.com)).
 
 ## License
 

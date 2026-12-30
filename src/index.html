@@ -431,8 +431,11 @@
           <button id="btn-install-update" class="btn small primary" hidden>Restart to update</button>
         </div>
         <label class="row check"><input type="checkbox" id="set-auto-update"> Check for updates automatically</label>
-        <label class="row check"><input type="checkbox" id="set-admin-channel"> Admin test channel</label>
-        <p class="hint">Admin only: also auto-update to private test builds
+        <!-- Admin test channel: ADMIN BUILDS ONLY. Hidden in the
+             markup (public default); renderer unhides it only when
+             config.ADMIN_BUILD is true (admin prerelease builds). -->
+        <label class="row check" id="admin-channel-row" hidden><input type="checkbox" id="set-admin-channel"> Admin test channel</label>
+        <p class="hint" id="admin-channel-hint" hidden>Admin only: also auto-update to private test builds
           (GitHub prereleases) before they are published. Off = stable
           releases only. Turning it off on a test build returns this
           install to the latest stable release.</p>
@@ -445,10 +448,12 @@
           <button id="btn-import-settings" class="btn small">Import settings…</button>
           <button id="btn-reset-settings" class="btn small danger">Reset all settings</button>
         </div>
-        <p class="hint">What's new in 1.7.3: faster launch — covers load
-          as you scroll, settings/editor load on demand, and the bottom
-          lights + fanchant ticker are gone. Your maps, scores and
-          settings are kept across updates.</p>
+        <p class="hint">What's new in 1.8.0: leaderboards — sign in with
+          your Beatmap Library account above to submit scores and see
+          your rank; ♥ favourites + bias pick; cleaner Pro Product
+          buttons; and Stream Pop as the one hit sound (with optional
+          custom import). Your maps, scores and settings are kept
+          across updates.</p>
       </section>
     </div>
 

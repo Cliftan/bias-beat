@@ -1,11 +1,14 @@
 name: Release (Windows installer + auto-update feed)
 
-# Publishing a release is: bump "version" in package.json, commit,
-# then tag and push, e.g.
-#   git tag v1.2.0 && git push origin v1.2.0
+# Publishing a release is: bump "version" in package.json (and
+# APP_VERSION in src/core/config.js), commit, then tag and push, e.g.
+#   git tag v1.8.0 && git push origin v1.8.0
 # This workflow builds the NSIS installer on a Windows runner and
-# publishes a GitHub Release with the installer, latest.yml and the
-# blockmap — the feed installed Bias Beat apps auto-update from.
+# publishes a GitHub Release with the installer, latest.yml, the
+# blockmap and the K-pop starter pack — the feed installed Bias
+# Beat apps auto-update from. See RELEASES.md.
+# Admin prerelease tags (vX.Y.Z-beta.N) must never trigger a public
+# release; the job-level `if` below excludes them.
 
 on:
   push:
@@ -17,10 +20,35 @@ permissions:
 
 jobs:
   release-windows:
+    # Ignore beta/prerelease tags: only plain vX.Y.Z stable tags
+    # publish publicly. (Tag patterns alone can't express this
+    # exclusion reliably, so gate the whole job.)
+    if: ${{ !contains(github.ref_name, '-beta') }}
     runs-on: windows-latest
     steps:
       - name: Check out
         uses: actions/checkout@v4
+
+      - name: Assert tag, package version, APP_VERSION agree; ADMIN_BUILD false
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $config = Get-Content src/core/config.js -Raw
+          if ($config -notmatch "APP_VERSION:\s*'([^']+)'") {
+            throw "APP_VERSION not found in src/core/config.js"
+          }
+          $appVersion = $Matches[1]
+          if ($tag -ne "v$pkgVersion") {
+            throw "Tag $tag does not match package.json version $pkgVersion"
+          }
+          if ($appVersion -ne $pkgVersion) {
+            throw "APP_VERSION $appVersion does not match package.json version $pkgVersion"
+          }
+          if ($config -notmatch "ADMIN_BUILD:\s*false") {
+            throw "ADMIN_BUILD is not false in src/core/config.js; admin-only features must not ship publicly"
+          }
+          Write-Host "Version check OK: tag=$tag package=$pkgVersion APP_VERSION=$appVersion ADMIN_BUILD=false"
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -34,26 +62,55 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build K-pop starter pack zip (extra release asset)
+      # Starter pack is a required release asset: fail here
+      # (no error-swallowing) if the zip is missing or
+      # empty rather than publishing a release without it.
+      - name: Build K-pop starter pack zip (required release asset)
         shell: pwsh
         run: |
           node tools/make-kpop-starter-pack.js
+          if ($LASTEXITCODE -ne 0) { throw "make-kpop-starter-pack.js failed" }
           # Generator writes to ..\your_files\bias-beat\kpop-starter-pack
           Compress-Archive -Path "..\your_files\bias-beat\kpop-starter-pack" -DestinationPath BiasBeat-Kpop-Starter-Pack.zip -Force
-        continue-on-error: true
+          if (-not (Test-Path BiasBeat-Kpop-Starter-Pack.zip)) {
+            throw "Starter pack zip was not created"
+          }
+          if ((Get-Item BiasBeat-Kpop-Starter-Pack.zip).Length -eq 0) {
+            throw "Starter pack zip is empty"
+          }
+
+      # Duplicate-release protection: fail if a release already
+      # exists for this tag (re-run / duplicate race), otherwise
+      # pre-create it so electron-builder's parallel publish tasks
+      # upload into one release instead of racing to create it
+      # (same pattern as test-build.yml).
+      - name: Pre-create GitHub Release (fail if one already exists)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view "$tag" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            throw "A release already exists for $tag; refusing to publish over it. Merge/delete duplicates manually (see RELEASES.md), then re-run."
+          }
+          gh release create "$tag" --verify-tag `
+            --title "Bias Beat $tag" `
+            --notes "Bias Beat $tag. See CHANGELOG.md for what's new. Installed builds auto-update from this release."
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed for $tag" }
 
       - name: Build NSIS installer and publish GitHub Release
         run: npx electron-builder --win nsis --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Attach starter pack to the release (if built)
+      - name: Attach starter pack to the release (required)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if (Test-Path BiasBeat-Kpop-Starter-Pack.zip) {
-            gh release upload "${{ github.ref_name }}" BiasBeat-Kpop-Starter-Pack.zip --clobber
-          } else {
-            Write-Host "Starter pack zip not found; skipping extra asset."
+          if (-not (Test-Path BiasBeat-Kpop-Starter-Pack.zip)) {
+            throw "Starter pack zip missing; refusing to finish a release without it"
           }
+          gh release upload "${{ github.ref_name }}" BiasBeat-Kpop-Starter-Pack.zip --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Starter pack upload failed" }

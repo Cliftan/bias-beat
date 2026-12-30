@@ -179,13 +179,19 @@ if (!gotSingleInstanceLock) {
 /* ---------- auto-update (electron-updater, GitHub Releases) ---------- */
 let autoUpdater = null;
 let autoCheckUpdates = true;
-/* Admin test channel (opt-in prerelease updates). Default mirrors
- * mergeSettings: on for admin (prerelease) builds with no explicit
- * choice, off for stable players; renderer sends the saved toggle
- * via update:set-admin-channel on load and on every change. */
-let adminTestChannel = app.getVersion().includes('-');
+/* Admin test channel (prerelease updates): ADMIN BUILDS ONLY.
+ * Default mirrors mergeSettings: on for an admin build running a
+ * beta version with no explicit choice, off otherwise; renderer
+ * sends the saved toggle via update:set-admin-channel on load and
+ * on every change. In a public build (config.ADMIN_BUILD false)
+ * the channel can never turn on — not via IPC, not via a
+ * persisted setting, not via a prerelease-looking version — so
+ * the updater is always on the stable config there. */
+let adminTestChannel = config.ADMIN_BUILD === true &&
+  app.getVersion().includes('-');
 function applyUpdateChannel(updater) {
-  const cfg = logic.updateChannelConfig(adminTestChannel, app.getVersion());
+  const cfg = logic.updateChannelConfig(adminTestChannel,
+    app.getVersion(), config.ADMIN_BUILD);
   // channel setter forces allowDowngrade=true; set it after.
   updater.channel = cfg.channel;
   updater.allowPrerelease = cfg.allowPrerelease;
@@ -795,15 +801,46 @@ function runSmoke(window) {
           !!document.querySelector('#hitsound-file');
         try {
           window.BF.audio.ensureCtx();
-          await window.BF.audio.ctx.resume().catch(() => {});
+          // Deterministic voice check. The old version asserted
+          // hitBurst >= 3 after sleep(10) spacing: hitBurst resets
+          // whenever the gap between hits reaches 18ms (and hits
+          // within 6ms are chord-deduped, suspended-ctx hits are
+          // dropped), so timer jitter under load flaked it. Now:
+          // poll until the ctx is actually running, space hits by
+          // the AUDIO clock (past the 6ms dedupe window, however
+          // long that takes in wall time), and assert the exact
+          // number of voices started via the monotonic counter.
+          for (let i = 0; i < 100 &&
+               window.BF.audio.ctx.state !== 'running'; i++) {
+            await window.BF.audio.ctx.resume().catch(() => {});
+            await sleep(20);
+          }
           window.BF.audio.setVolumes(0.8, 0.5, 1);
-          window.BF.audio.hitSound({ judgement: 'Marvelous', combo: 100 });
-          window.BF.audio.hitSound({ judgement: 'Bad' });
-          window.BF.audio.hitSound({ kind: 'hold-tick' });
-          window.BF.audio.hitSound({ kind: 'hold-release' });
-          window.BF.audio.hitSound(true);
-          for (let i = 0; i < 4; i++) { window.BF.audio.hitSound({ judgement: 'Perfect' }); await sleep(10); }
-          out.hitsoundVoicesFire = window.BF.audio.hitBurst >= 3;
+          const voicesBefore = window.BF.audio.hitVoiceCount;
+          const hitArgs = [
+            { judgement: 'Marvelous', combo: 100 },
+            { judgement: 'Bad' },
+            { kind: 'hold-tick' },
+            { kind: 'hold-release' },
+            true,
+            { judgement: 'Perfect' }, { judgement: 'Perfect' },
+            { judgement: 'Perfect' }, { judgement: 'Perfect' }
+          ];
+          for (const arg of hitArgs) {
+            const lastAt = window.BF.audio.lastHitAt;
+            // Wait (bounded) until the audio clock is >25ms past
+            // the previous hit so this one cannot be deduped.
+            for (let i = 0; i < 200 &&
+                 window.BF.audio.ctx.currentTime - lastAt < 0.025; i++) {
+              await sleep(5);
+            }
+            window.BF.audio.hitSound(arg);
+          }
+          out.hitsoundVoicesFire =
+            window.BF.audio.ctx.state === 'running' &&
+            window.BF.audio.hitVoiceCount - voicesBefore === hitArgs.length;
+          out.hitsoundVoiceDelta =
+            window.BF.audio.hitVoiceCount - voicesBefore;
           // Custom hitsound: 0.1s 44.1kHz mono WAV generated inline.
           const sr = 44100, n = 4410, buf = new ArrayBuffer(44 + n * 2);
           const dv = new DataView(buf);
@@ -1387,11 +1424,54 @@ function runSmoke(window) {
         await sleep(200);
         out.hitsoundPills = !document.querySelector('#hitsound-pills') &&
           !!document.querySelector('#btn-import-hitsound');
+        // Admin test channel is ADMIN-BUILD ONLY. Smoke runs the
+        // committed public config, so here: toggle + hint hidden,
+        // persisted true ignored/reset (even with a beta version),
+        // updater forced to the stable config, and main refuses
+        // the IPC. Admin-simulated visibility is checked with the
+        // Shorts gate below (renderer flag flip; main stays
+        // public, so its IPC refusal above is the real behaviour).
+        const adminRow = document.querySelector('#admin-channel-row');
+        const adminHint = document.querySelector('#admin-channel-hint');
         out.adminChannelToggle = !!document.querySelector('#set-admin-channel') &&
           document.querySelector('#set-admin-channel').checked ===
             window.BF.state.settings.adminTestChannel &&
-          window.BF.logic.updateChannelConfig(true, '1.7.3').allowPrerelease === true &&
-          window.BF.logic.updateChannelConfig(false, '1.7.3').allowPrerelease === false;
+          window.BF.state.settings.adminTestChannel === false &&
+          window.BF.logic.updateChannelConfig(true, '1.7.3', true).allowPrerelease === true &&
+          window.BF.logic.updateChannelConfig(false, '1.7.4-beta.42', true).channel === 'latest';
+        out.adminChannelHiddenPublic =
+          window.BF.config.ADMIN_BUILD === false &&
+          !!adminRow && adminRow.hidden &&
+          getComputedStyle(adminRow).display === 'none' &&
+          !!adminHint && adminHint.hidden &&
+          getComputedStyle(adminHint).display === 'none';
+        const persistedPublic = window.BF.logic.mergeSettings(
+          { adminTestChannel: true, shortsMode: true },
+          '1.7.4-beta.42', window.BF.config.ADMIN_BUILD);
+        out.adminChannelPersistedIgnoredPublic =
+          persistedPublic.adminTestChannel === false &&
+          persistedPublic.shortsMode === false &&
+          window.BF.logic.mergeSettings({ adminTestChannel: true },
+            '1.7.3', false).adminTestChannel === false;
+        const publicUpdater = window.BF.logic.updateChannelConfig(
+          true, '1.7.4-beta.42', false);
+        out.adminUpdaterStablePublic =
+          publicUpdater.allowPrerelease === false &&
+          publicUpdater.channel === 'latest' &&
+          window.BF.logic.updateChannelConfig(true, '1.7.3')
+            .allowPrerelease === false;
+        out.adminChannelIpcRefusedPublic =
+          await window.biasBeatAPI.setAdminTestChannel(true) === false &&
+          (await window.biasBeatAPI.appInfo()).adminTestChannel === false;
+        // Admin behaviour preserved (pure logic): beta defaults
+        // on, explicit off returns to stable with downgrade.
+        out.adminChannelAdminLogic =
+          window.BF.logic.mergeSettings({}, '1.7.4-beta.42', true)
+            .adminTestChannel === true &&
+          window.BF.logic.mergeSettings({ adminTestChannel: false },
+            '1.7.4-beta.42', true).adminTestChannel === false &&
+          window.BF.logic.updateChannelConfig(false, '1.7.4-beta.42', true)
+            .allowDowngrade === true;
         // --- favourites + bias pick ---
         window.BF.showScreen('stage'); window.BF.renderSongList();
         await sleep(200);
@@ -1639,6 +1719,14 @@ function runSmoke(window) {
           !document.querySelector('#nav-shorts').hidden &&
           !document.querySelector('#shorts-card').hidden &&
           !!document.querySelector('#btn-shorts-1080');
+        // Simulated admin build: channel toggle + hint appear,
+        // checked, and the setting survives applySettingsGlobal.
+        out.adminChannelShownAdminSim =
+          !document.querySelector('#admin-channel-row').hidden &&
+          !document.querySelector('#admin-channel-hint').hidden &&
+          document.querySelector('#set-admin-channel').checked === true &&
+          window.BF.state.settings.adminTestChannel === true &&
+          window.BF.shortsAllowed();
         await window.BF.setShortsMode(true, null);
         await sleep(150);
         out.shortsLayout = document.body.classList.contains('shorts-mode') &&
@@ -1919,7 +2007,12 @@ function runSmoke(window) {
         checks.altScrollMaster && checks.altArrowChannel &&
         checks.photocardHero && checks.binderIdentity && checks.noBottomLightsOrTicker &&
         checks.albumTint && checks.defaultSkinA2 && checks.hitsoundPills &&
-        checks.adminChannelToggle &&
+        checks.adminChannelToggle && checks.adminChannelHiddenPublic &&
+        checks.adminChannelPersistedIgnoredPublic &&
+        checks.adminUpdaterStablePublic &&
+        checks.adminChannelIpcRefusedPublic &&
+        checks.adminChannelAdminLogic &&
+        checks.adminChannelShownAdminSim &&
         checks.favouriteToggle && checks.favouriteFilter && checks.favouriteKeyToggle &&
         checks.biasPick && checks.biasFilter && checks.biasPicker && checks.biasCustom &&
         checks.favBiasPersisted &&
@@ -2134,7 +2227,10 @@ ipcMain.handle('update:set-auto-check', (_e, on) => {
   return autoCheckUpdates;
 });
 ipcMain.handle('update:set-admin-channel', (_e, on) => {
-  adminTestChannel = !!on;
+  // Public builds refuse the admin channel outright (toggle is
+  // hidden there; this is the main-process backstop) and stay on
+  // the stable updater config.
+  adminTestChannel = config.ADMIN_BUILD === true && !!on;
   if (autoUpdater) applyUpdateChannel(autoUpdater);
   return adminTestChannel;
 });

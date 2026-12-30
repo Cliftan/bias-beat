@@ -1674,7 +1674,8 @@ body.portrait-layout .profile-text small { font-size: calc(19 * var(--u)); }
 body.portrait-layout .topnav { order: 3; width: 100%; margin: 0; display: flex; }
 body.portrait-layout .nav-btn { flex: 1; min-height: calc(64 * var(--u));
   font-size: calc(25 * var(--u)); padding: 0 calc(8 * var(--u)); white-space: nowrap; }
-#nav-shorts[hidden], #shorts-card[hidden] { display: none !important; }
+#nav-shorts[hidden], #shorts-card[hidden],
+#admin-channel-row[hidden], #admin-channel-hint[hidden] { display: none !important; }
 #nav-shorts[aria-pressed="true"] {
   background: linear-gradient(92deg, #ff7a59, #ff4fa3 70%); color: #fff;
   border-color: rgba(255,255,255,.22);

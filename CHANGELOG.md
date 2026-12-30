@@ -2,27 +2,89 @@
 
 ## Unreleased (pending test)
 
-<!-- Batch pending changes here (see RELEASES.md). Clifton tests a
-     private build first; this section becomes the next release's
-     notes only when he asks to publish. -->
+<!-- v1.8.0 batch pending Clifton's test/approval (see RELEASES.md).
+     Public-ready bullets only; admin-only and tooling-only changes
+     are not listed here. Rename to ## v1.8.0 — YYYY-MM-DD on
+     publish. -->
 
-- Leaderboard: sign in with your Beatmap Library account in Settings → General (token stored encrypted via OS safe storage, never in settings/data exports; guests can view boards). Standard plays (1.00x, no Mirror/Random) submit your best score per map+difficulty in the background with a persistent retry queue (cold-start tolerant); results show your rank (#x of y) + top 10 with your row highlighted, and song select shows a compact top-5 board for the selected difficulty. Maps not in the library simply show no board.
-- Hit sound simplified to Stream Pop only: all other built-in styles removed (saved picker choices migrate to Stream Pop), and sliders/holds now use the same Stream Pop as tap notes — head full, ticks quiet, tail slightly softer — instead of the old hold-release tick. Optional custom hit-sound file import in Settings → Audio (.wav/.mp3/.ogg/.m4a, max 2 MB) replaces Stream Pop everywhere including editor preview. New docs/SKINS-AND-HITSOUNDS.md covers skin + hit-sound creation requirements, linked from README and Settings.
-- Shorts settings layout (admin): portrait Settings no longer clips — bias dropdown/input are full-width with proper ellipsis (shorter "Auto — best stage" label), tabs wrap in minmax(0,1fr) columns, panels/rows/buttons can't overflow, and narrow portrait (fit-to-screen/phone) reflows to 2-column tabs with stacked full-width controls. Landscape unchanged.
-- Shorts scrolling (admin): portrait binder/settings/editor/results scroll again — the ≤1020px landscape media query had set the binder overflow:visible inside the overflow:hidden stage; now explicit overflow-y:auto + touch pan-y, wheel over the lobby detail forwards to the binder, and mouse drag scrolls portrait containers (gameplay touch lanes untouched).
-- Shorts gameplay centring (admin): portrait playfield is centred on the frame (lane centre = frame centre, was shifted against the action rail) and vertically balanced inside the safe clear zone — field box spans below the header zone to above the caption zone, receptors/labels/hit-error stay clear of platform UI, HUD/health align to the centred field. Lobby, landscape and timing unchanged.
-- Shorts / portrait mode (9:16) — **ADMIN-ONLY, never release to public** (Clifton, 2026-12-26): gated by build-time `ADMIN_BUILD` flag (false in public builds, stamped true only by admin workflow) + Admin test channel on; public builds hide the toggle/card, ignore/reset persisted state, and disable portrait layout/touch lanes. Remove this bullet from public release notes when publishing.
-- Shorts details (admin): 📱 Shorts nav toggle + Settings → Graphics card resize the window to native 1080×1920 (or tallest 9:16 that fits) with a designed portrait layout for lobby/detail, gameplay, editor, settings and results — large type, thumb-sized touch lanes (multi-touch, holds included), and TikTok/Reels/Shorts safe areas (caption zone + action rail kept clear, receptors above them) so window captures need no crop/letterbox/upscale. Persisted across launches; one tap exits back to the previous landscape window. Portrait layout also auto-applies on any portrait viewport (mobile groundwork).
-- Album-open PLAY transition slowed to ~900ms (was 420ms — way too fast): cover lifts, holds readable, cracks open, then flips past the spine; ~600ms gentler flip under Reduce motion. Game/countdown still start underneath, no sync delay.
-- Lobby images fix: returning from gameplay no longer shows gradient placeholders — cache-warm covers were dropped while cards were still detached; cached art now applies synchronously at first paint, binder cards use pinned downscaled thumbnails, cover loads dedupe, and gameplay hands its decoded background to the lobby cache.
-- Preview speed: the preview cache keeps only the 15s highlight clip (~5MB) instead of full decoded songs (~63MB each, which evicted each other under the old cap), so a dozen sets stay cached; hover preloads a card's clip before the click, neighbors preload sooner/wider, gameplay seeds the clip cache, and the preview bar shows instant loading feedback on a cold decode.
-- Album-open PLAY transition actually plays: it was silently gated off by Reduce motion (on in Clifton's settings) — now it always runs, gentler/shorter under Reduce motion, with reliable restart and synchronous cover art.
+- **Leaderboards.** Sign in with your Beatmap Library account in
+  Settings → General (token stored encrypted via OS safe storage,
+  never in settings/data exports; guests can view boards).
+  Standard plays (1.00x, no Mirror/Random) submit your best score
+  per map+difficulty in the background with a persistent retry
+  queue (cold-start tolerant); results show your rank (#x of y) +
+  top 10 with your row highlighted, and song select shows a
+  compact top-5 board for the selected difficulty. Maps not in
+  the library simply show no board.
+- **Favourites + bias pick.** ♥ toggle on song cards/detail (or
+  press F), persisted, with ♥ Favourites / ♥ Bias artist filters
+  and a Favourites-first sort; pick your bias group/artist in the
+  Settings rail (from your binder artists or custom text, Auto =
+  highest-scoring stage as before) or from a song's detail —
+  their songs get the ♥ Bias pick badge, profile shows the pick +
+  favourite count, and Daily Spotlight prefers favourites, then
+  bias songs.
+- **Pro Product buttons** (Linear/Stripe direction): 10–14px
+  radius, one solid coral-pink primary, quiet bordered
+  secondaries, ghost Delete, optically centred icon+label text at
+  consistent heights, segmented ✓ mod toggles (no checkbox
+  squares), hover lift / press scale 0.98 / focus ring animations
+  across detail, nav, filters, settings, editor and results
+  (transform/opacity only; off with Effects: Off or Reduce
+  motion).
+- **Album-open PLAY transition.** Pressing PLAY flips the
+  photocard cover open like an album over the playfield while
+  countdown/audio already run underneath (no sync delay). It
+  always plays (~900ms: cover lifts, holds readable, cracks
+  open, then flips past the spine), gentler and shorter (~600ms)
+  under Reduce motion.
+- **Stream Pop is the one hit sound.** All other built-in styles
+  removed (saved picker choices migrate to Stream Pop), and
+  sliders/holds now use the same Stream Pop as tap notes — head
+  full, ticks quiet, tail slightly softer — instead of the old
+  hold-release tick. Optional custom hit-sound file import in
+  Settings → Audio (.wav/.mp3/.ogg/.m4a, max 2 MB) replaces
+  Stream Pop everywhere including editor preview. New
+  docs/SKINS-AND-HITSOUNDS.md covers skin + hit-sound creation
+  requirements, linked from README and Settings.
+- **Lobby images fix:** returning from gameplay no longer shows
+  gradient placeholders — cache-warm covers were dropped while
+  cards were still detached; cached art now applies
+  synchronously at first paint, binder cards use pinned
+  downscaled thumbnails, cover loads dedupe, and gameplay hands
+  its decoded background to the lobby cache.
+- **Preview speed:** the preview cache keeps only the 15s
+  highlight clip (~5MB) instead of full decoded songs (~63MB
+  each, which evicted each other under the old cap), so a dozen
+  sets stay cached; hover preloads a card's clip before the
+  click, neighbors preload sooner/wider, gameplay seeds the clip
+  cache, and the preview bar shows instant loading feedback on a
+  cold decode.
 
-- Pro Product buttons (Linear/Stripe direction): 10–14px radius, one solid coral-pink primary, quiet bordered secondaries, ghost Delete, optically centred icon+label text at consistent heights, segmented ✓ mod toggles (no checkbox squares), hover lift / press scale 0.98 / focus ring animations across detail, nav, filters, settings, editor and results (transform/opacity only; off with Effects: Off or Reduce motion).
-- Album-open PLAY transition: pressing PLAY flips the photocard cover open like an album (~420ms, transform/opacity only) over the playfield while countdown/audio already run underneath; skipped instantly under Reduce motion or Effects: Off.
-- Favourites + bias pick: ♥ toggle on song cards/detail (or press F), persisted, with ♥ Favourites / ♥ Bias artist filters and a Favourites-first sort; pick your bias group/artist in the Settings rail (from your binder artists or custom text, Auto = highest-scoring stage as before) or from a song's detail — their songs get the ♥ Bias pick badge, profile shows the pick + favourite count, and Daily Spotlight prefers favourites, then bias songs.
-- Admin test channel: Settings → General toggle (default off) auto-updates Clifton's install to prerelease test builds (`<next-patch>-beta.<run>`); players stay on stable, turning it off returns a test install to stable.
-- Chart generator: Supersonic calibration (contrast/eighth-groove/motif/onset targets, sparse intro/bridge, bright same-hold-set mode, nested-tier seeding). Tooling only; no game change.
+## v1.7.3 — 2026-12-26
+
+- **Bottom lights + fanchant ticker removed** from stage select.
+- **Launch freeze fix / faster launch:** covers load as you
+  scroll and settings/editor load on demand instead of blocking
+  startup.
+
+## v1.7.2 — 2026-12-26
+
+- **Note sprites + fast hold bodies (screen-fill lag fix).**
+  Visible-note count was the scaling factor, sliders worst (body
+  + head + tail paths each). Notes are now pre-rendered to
+  sprites per shape/color/size and blitted; hold bodies are
+  plain rect fills.
+
+## v1.7.1 — 2026-12-26
+
+- **Dense-chart lag fix** (frame-time spikes, not FPS):
+  update/key scans start at the resolved-note pointer instead of
+  note zero; no shadowBlur glow, fewer paths per note/hold,
+  cached colors/gradients; gameplay canvas DPR cap 2 → 1.5;
+  preview decode cache 320MB → 96MB; chord hitsounds coalesce to
+  one voice; output latency cached. Frame/draw p50/p95/p99 stats
+  + dense perf smoke added for verification.
 
 ## v1.7.0 — 2026-12-26
 

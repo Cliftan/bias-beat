@@ -625,13 +625,19 @@
     out.mirror = bool(src.mirror, false);
     out.random = bool(src.random, false);
     out.autoCheckUpdates = bool(src.autoCheckUpdates, true);
-    // Admin test channel: default off for players. An admin
-    // (prerelease) build with no explicit choice defaults ON, so
-    // installing a test build never offers a downgrade back to
-    // stable before the toggle is found; an explicit off sticks
-    // and returns the install to stable (see updateChannelConfig).
-    out.adminTestChannel = bool(src.adminTestChannel,
-      String(appVersion || '').includes('-'));
+    // Admin test channel: ADMIN BUILDS ONLY. In a public build
+    // (adminBuild !== true, including callers that omit it) a
+    // persisted/imported true — and a prerelease-looking version
+    // string — is ignored and reset to off, so players can never
+    // opt into prerelease (admin/Shorts) builds. In an admin
+    // build with no explicit choice it defaults ON for a beta
+    // version, so installing a test build never offers a
+    // downgrade back to stable before the toggle is found; an
+    // explicit off sticks and returns the install to stable
+    // (see updateChannelConfig).
+    out.adminTestChannel = adminBuild === true &&
+      bool(src.adminTestChannel,
+        String(appVersion || '').includes('-'));
     // Shorts portrait mode is ADMIN-ONLY (Clifton, 2026-12-26:
     // never release to public). Persisted state is honoured only
     // in an admin build with the admin channel on; everywhere
@@ -1355,14 +1361,18 @@
    * prerelease and stable; a custom component (e.g. -admin.1)
    * would strand admin installs off future stable releases.
    * User-facing naming stays "Admin test channel".
-   * - admin on:  allowPrerelease, channel beta, no downgrade.
-   * - admin off: stable only; allowDowngrade only when the
-   *   running build is itself a prerelease, so turning the
-   *   toggle off returns that install to the latest stable
-   *   instead of stranding it, while stable installs can
-   *   never downgrade. */
-  function updateChannelConfig(adminTestChannel, currentVersion) {
-    if (adminTestChannel) {
+   * - admin build + channel on: allowPrerelease, channel beta,
+   *   no downgrade.
+   * - otherwise (channel off, or ANY public build — adminBuild
+   *   !== true, including callers that omit it): stable only,
+   *   whatever the persisted toggle or version string says, so
+   *   prereleases are impossible in public builds.
+   *   allowDowngrade only when the running build is itself a
+   *   prerelease, so turning the toggle off in an admin build
+   *   returns that install to the latest stable instead of
+   *   stranding it, while stable installs can never downgrade. */
+  function updateChannelConfig(adminTestChannel, currentVersion, adminBuild) {
+    if (adminBuild === true && adminTestChannel) {
       return { allowPrerelease: true, allowDowngrade: false, channel: 'beta' };
     }
     return { allowPrerelease: false,

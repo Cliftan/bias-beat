@@ -1954,6 +1954,24 @@
       state.settings.adminTestChannel);
   }
   window.BF.shortsAllowed = shortsAllowed;
+  /* Admin test channel toggle: ADMIN BUILDS ONLY. Public builds
+   * hide the toggle + hint entirely and force the setting off
+   * (mergeSettings already resets a persisted true on load; this
+   * also covers in-memory/imported state), so players can never
+   * opt into prerelease admin builds (and thus Shorts). */
+  function refreshAdminChannelUi() {
+    const admin = config.ADMIN_BUILD === true;
+    if (!admin && state.settings.adminTestChannel) {
+      state.settings.adminTestChannel = false;
+    }
+    const row = $('admin-channel-row');
+    if (row) row.hidden = !admin;
+    const hint = $('admin-channel-hint');
+    if (hint) hint.hidden = !admin;
+    const box = $('set-admin-channel');
+    if (box) box.checked = admin && !!state.settings.adminTestChannel;
+  }
+  window.BF.refreshAdminChannelUi = refreshAdminChannelUi;
   function refreshPortraitClass() {
     const allowed = shortsAllowed();
     if (!allowed && state.settings.shortsMode) {
@@ -2074,6 +2092,7 @@
 
   function applySettingsGlobal() {
     const s = state.settings;
+    refreshAdminChannelUi(); // public: toggle hidden, channel forced off
     applyAccent(s.skin);
     document.body.classList.toggle('reduce-motion', !!s.reduceMotion);
     document.body.classList.toggle('effects-off', s.effects === 'off');
@@ -3094,6 +3113,14 @@
     // General
     check('set-auto-update', 'autoCheckUpdates');
     $('set-admin-channel').onchange = async e => {
+      // Public builds never show this toggle; if it is somehow
+      // fired anyway (DOM tampering), refuse and stay stable.
+      if (config.ADMIN_BUILD !== true) {
+        s().adminTestChannel = false;
+        e.target.checked = false;
+        refreshAdminChannelUi();
+        return;
+      }
       // Capture before changed()/refresh resets shortsMode.
       const wasShorts = state.settings.shortsMode;
       const on = e.target.checked;
