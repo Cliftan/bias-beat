@@ -6,6 +6,7 @@ and play your own beatmaps or map real songs yourself with the
 built-in beatmap editor. Latest public release: **v1.8.3**.
 
 **[⬇ Download](https://github.com/Cliftan/bias-beat/releases/latest)** ·
+**[🎮 itch.io](https://cliftan.itch.io/bias-beat)** ·
 **[🎵 Beatmap Library](https://bias-beat-library.onrender.com)** ·
 **[👤 Clifton's portfolio](https://cliftan.github.io/)**
 
@@ -23,6 +24,19 @@ double-clicking one launches the game and imports it.
 
 > Windows SmartScreen may warn because the app isn't code-signed yet:
 > **More info → Run anyway**.
+>
+> **Prefer no SmartScreen prompt? Install via the itch.io app:**
+> 1. Install the free [itch.io app](https://itch.io/app) and sign in.
+> 2. Search for **Bias Beat** (or open
+>    [cliftan.itch.io/bias-beat](https://cliftan.itch.io/bias-beat)
+>    in the app) and click **Install**, then **Launch** — that runs
+>    the same one-click setup.
+> 3. Play from the desktop / Start Menu shortcut; the game
+>    auto-updates itself from then on.
+>
+> Because the itch app downloads the installer itself (not your
+> browser), Windows usually skips the SmartScreen warning. If it
+> still appears, **More info → Run anyway**.
 
 A portable zip is also attached to each release if you prefer no
 install — but only the installed version auto-updates and gets file
