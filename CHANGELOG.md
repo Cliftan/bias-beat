@@ -2,6 +2,13 @@
 
 ## Unreleased (pending test)
 
+- **Performance fix for the maps folder.** Saves and window-focus
+  rescans no longer re-read, re-parse and re-serialize every map
+  file: the folder is stat-cached, unchanged rescans transfer
+  nothing, settings/score saves send no maps, and editor/import
+  saves write only the maps that changed. With ~145 maps this cuts
+  a save/focus spike from ~140ms+ to a few ms.
+
 ## v1.8.1 — 2026-12-29
 
 - **Maps folder.** Custom maps now live as one readable `.biasbeat`

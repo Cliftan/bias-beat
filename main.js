@@ -730,7 +730,10 @@ function runSmoke(window) {
         window.BF.ensureSettingsInit();
         out.mapsFolderButtons = !!document.querySelector('#btn-open-maps') &&
           !!document.querySelector('#btn-refresh-maps');
-        const rescanned = await window.biasBeatAPI.rescanMaps();
+        const rescanned = await window.biasBeatAPI.rescanMaps(true);
+        const rescannedCached = await window.biasBeatAPI.rescanMaps();
+        out.mapsRescanUnchangedCached = !!rescannedCached &&
+          rescannedCached.unchanged === true && !rescannedCached.maps;
         out.mapsRescanMatches = !!rescanned &&
           rescanned.maps.length === window.BF.state.customMaps.length &&
           rescanned.maps.some(m => m.title === 'Smoke Package Stage') &&
@@ -2075,6 +2078,7 @@ function runSmoke(window) {
         checks.lbQueueFlush && checks.lbUnmatched && checks.lbIneligible &&
         checks.lbSignOut &&
         checks.mapsFolderButtons && checks.mapsRescanMatches &&
+        checks.mapsRescanUnchangedCached &&
         checks.mapsRescanNoChange && checks.dataJsonHasNoMaps &&
         checks.mapFilesOnDisk;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
@@ -2138,11 +2142,23 @@ ipcMain.handle('data:save', async (_e, data) => {
   // Maps go to the maps folder (create/edit/import write a file,
   // in-game delete removes it); data.json never stores them again.
   const payload = Object.assign({}, data);
-  const maps = Array.isArray(payload.customMaps) ? payload.customMaps : [];
+  const maps = Array.isArray(payload.customMaps) ? payload.customMaps : null;
+  const changed = Array.isArray(payload.customMapsChanged)
+    ? payload.customMapsChanged : null;
+  const deleted = Array.isArray(payload.customMapsDeleted)
+    ? payload.customMapsDeleted : null;
   delete payload.customMaps;
+  delete payload.customMapsChanged;
+  delete payload.customMapsDeleted;
   delete payload.mapFileErrors;
   try {
-    await getMapFileStore().sync(maps);
+    // Settings/score-only saves carry no maps: skip the folder
+    // entirely. Map edits arrive incrementally (changed/deleted);
+    // a full customMaps array is the legacy/first-save path.
+    if (maps) await getMapFileStore().sync(maps);
+    else if (changed || deleted) {
+      await getMapFileStore().applyChanges(changed || [], deleted || []);
+    }
   } catch (e) {
     // A maps-folder failure (disk full, permissions) must not also
     // lose settings/scores: persist data.json, then surface the
@@ -2153,9 +2169,15 @@ ipcMain.handle('data:save', async (_e, data) => {
   return getDataStore().save(payload);
 });
 /* Rescan the maps folder (Explorer deletes/adds/edits) and open it. */
-ipcMain.handle('maps:rescan', async () => {
+ipcMain.handle('maps:rescan', async (_e, force) => {
   const result = await getMapFileStore().scan();
-  return { maps: result.maps, errors: result.errors, dir: mapsDir() };
+  // Unchanged folder (the common window-focus path): don't IPC
+  // 145 maps to the renderer just to compare them.
+  if (result.unchanged && !force) {
+    return { unchanged: true, errors: result.errors, dir: mapsDir() };
+  }
+  return { maps: result.maps, errors: result.errors,
+    unchanged: !!result.unchanged, dir: mapsDir() };
 });
 ipcMain.handle('maps:open-folder', async () => {
   await fs.promises.mkdir(mapsDir(), { recursive: true });

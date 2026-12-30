@@ -11,6 +11,16 @@
   }
   async function saveData(data) {
     if (api) return api.saveData(data);
+    // Browser fallback has no maps folder: keep maps in the blob
+    // even when the renderer sent an incremental/no-map payload.
+    if (!Array.isArray(data.customMaps)) {
+      try {
+        const prev = JSON.parse(localStorage.getItem(LS_KEY));
+        if (prev && Array.isArray(prev.customMaps)) {
+          data = Object.assign({}, data, { customMaps: prev.customMaps });
+        }
+      } catch { /* first run */ }
+    }
     localStorage.setItem(LS_KEY, JSON.stringify(data));
     return true;
   }
@@ -64,8 +74,8 @@
 
   /* Maps folder (Electron only): rescan after Explorer edits and
    * open the folder. Browser fallback keeps maps in localStorage. */
-  async function rescanMaps() {
-    if (api && api.rescanMaps) return api.rescanMaps();
+  async function rescanMaps(force) {
+    if (api && api.rescanMaps) return api.rescanMaps(!!force);
     return null;
   }
   async function openMapsFolder() {

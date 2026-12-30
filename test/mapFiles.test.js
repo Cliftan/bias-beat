@@ -207,3 +207,52 @@ test('Explorer rename sticks across stale saves until map is edited', async () =
   await store.sync([makeMap({ difficultyName: 'Encore' })]); // edited in game
   assert.deepEqual(list(dir), ['tripleS - Lit Pop [Encore].biasbeat']);
 });
+
+test('scan reports unchanged when folder untouched (focus rescan fast path)', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  await store.migrate([makeMap(), makeMap({ id: 'map-2', title: 'Other' })]);
+  const again = await store.scan();
+  assert.equal(again.unchanged, true);
+  assert.equal(again.maps.length, 2);
+  fs.unlinkSync(path.join(dir, 'tripleS - Other [Comeback].biasbeat'));
+  const afterDelete = await store.scan();
+  assert.equal(afterDelete.unchanged, false);
+  assert.deepEqual(afterDelete.maps.map(m => m.id), ['map-1']);
+  const settled = await store.scan();
+  assert.equal(settled.unchanged, true);
+});
+
+test('applyChanges writes only changed maps and deletes by id', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  const a = makeMap({ id: 'map-a' });
+  const b = makeMap({ id: 'map-b', title: 'Second' });
+  await store.migrate([a, b]);
+  const aFile = path.join(dir, 'tripleS - Lit Pop [Comeback].biasbeat');
+  const aMtime = fs.statSync(aFile).mtimeMs;
+  // Edit b only: a's file must not be rewritten.
+  await store.applyChanges([makeMap({ id: 'map-b', title: 'Second', difficultyName: 'Encore' })], []);
+  assert.deepEqual(list(dir), [
+    'tripleS - Lit Pop [Comeback].biasbeat',
+    'tripleS - Second [Encore].biasbeat'
+  ]);
+  assert.equal(fs.statSync(aFile).mtimeMs, aMtime);
+  // External rename of a, then in-game delete by id still finds it.
+  fs.renameSync(aFile, path.join(dir, 'renamed by explorer.biasbeat'));
+  await store.applyChanges([], ['map-a']);
+  assert.deepEqual(list(dir), ['tripleS - Second [Encore].biasbeat']);
+  const { maps } = await store.scan();
+  assert.deepEqual(maps.map(m => m.id), ['map-b']);
+});
+
+test('applyChanges preserves unknown external files and malformed edits', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  await store.migrate([makeMap()]);
+  fs.writeFileSync(path.join(dir, 'Dropped - In [Debut].biasbeat'),
+    parsers.serializeStoredNative(makeMap({ id: 'map-x', artist: 'Dropped', title: 'In', difficultyName: 'Debut' })));
+  await store.applyChanges([makeMap({ notes: 'oops' })], []);
+  assert.ok(fs.existsSync(path.join(dir, 'Dropped - In [Debut].biasbeat')));
+  assert.ok(fs.existsSync(path.join(dir, 'tripleS - Lit Pop [Comeback].biasbeat')));
+});

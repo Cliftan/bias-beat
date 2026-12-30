@@ -36,19 +36,51 @@
   /* ---------- persistence ---------- */
   let saveTimer = null;
   let saveDirty = false;
+  // Map objects as of the last successful save/load/rescan. Map
+  // mutations replace/push/filter objects (editor save swaps in a
+  // cleaned copy), so an identity diff finds changed/deleted maps
+  // in O(n) without touching notes. Settings/score saves then send
+  // no maps at all — previously every save cloned, IPC'd, cleaned,
+  // serialized and folder-scanned all ~145 maps (~140ms main +
+  // ~50ms renderer) and the game felt laggy after 1.8.1.
+  let savedMapRefs = null;
+  function markMapsClean() { savedMapRefs = state.customMaps.slice(); }
+  window.BF.markMapsClean = markMapsClean;
   async function saveData() {
     // Snapshot now: later mutations must not leak into this write,
     // and a newer change during the async save re-marks dirty.
+    const mapRefsSnapshot = state.customMaps.slice();
     const payload = JSON.parse(JSON.stringify({
       settings: state.settings, scores: state.scores,
       account: state.account, scoreQueue: state.scoreQueue,
       submittedScores: state.submittedScores,
       favourites: state.favourites,
-      customMaps: state.customMaps, tutorialDone: state.tutorialDone,
+      tutorialDone: state.tutorialDone,
       seenTutorialPrompt: state.seenTutorialPrompt }));
+    if (!window.BF.storage.isElectron || !savedMapRefs) {
+      payload.customMaps = JSON.parse(JSON.stringify(state.customMaps));
+    } else {
+      const before = new Map(savedMapRefs.map(m => [m.id, m]));
+      const currentIds = new Set();
+      const changed = [];
+      for (const m of state.customMaps) {
+        currentIds.add(m.id);
+        if (before.get(m.id) !== m) changed.push(m);
+      }
+      const deleted = savedMapRefs
+        .filter(m => !currentIds.has(m.id)).map(m => m.id);
+      if (changed.length) {
+        payload.customMapsChanged =
+          JSON.parse(JSON.stringify(changed));
+      }
+      if (deleted.length) payload.customMapsDeleted = deleted;
+    }
     saveDirty = false;
-    try { await window.BF.storage.saveData(payload); return true; }
-    catch (e) {
+    try {
+      await window.BF.storage.saveData(payload);
+      savedMapRefs = mapRefsSnapshot;
+      return true;
+    } catch (e) {
       saveDirty = true;
       toast('Could not save your settings/data: ' + e.message);
       return false;
@@ -730,16 +762,16 @@
     rescanInFlight = true;
     try {
       await flushSave(); // land pending edits before comparing
-      const result = await window.BF.storage.rescanMaps();
-      if (!result || !Array.isArray(result.maps)) return false;
+      const result = await window.BF.storage.rescanMaps(
+        !!(opts && opts.manual));
+      if (!result) return false;
       reportMapFileErrors(result.errors);
-      const canon = list => JSON.stringify(list
-        .map(m => window.BF.parsers.cleanMap(m))
-        .sort((a, b) => String(a.id).localeCompare(String(b.id))));
-      const before = canon(state.customMaps);
-      const after = canon(result.maps);
-      if (before === after) return false;
+      // Main stat-caches the folder: an unchanged rescan transfers
+      // no maps and we skip re-rendering the whole binder. This is
+      // the common focus path (alt-tab back into the game).
+      if (result.unchanged || !Array.isArray(result.maps)) return false;
       state.customMaps = result.maps;
+      markMapsClean();
       // Cover/preview caches key off stored files; drop decoded
       // previews so an edited map re-reads its audio/background.
       state.bgCache = {};
@@ -3223,7 +3255,7 @@
       else if (ok !== true) toast('Could not open maps folder: ' + ok);
     };
     $('btn-refresh-maps').onclick = async () => {
-      const changed = await rescanMaps({ force: true });
+      const changed = await rescanMaps({ force: true, manual: true });
       toast(changed ? 'Maps refreshed from the maps folder.'
         : 'Maps are already up to date.');
     };
@@ -3327,6 +3359,7 @@
           window.BF.leaderboard.sanitizeSubmitted(saved.submittedScores);
         state.favourites = logic.sanitizeFavourites(saved.favourites);
         state.customMaps = Array.isArray(saved.customMaps) ? saved.customMaps : [];
+        markMapsClean();
         if (saved.mapFileErrors && saved.mapFileErrors.length) {
           setTimeout(() => reportMapFileErrors(saved.mapFileErrors), 600);
         }

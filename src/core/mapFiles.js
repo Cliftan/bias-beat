@@ -48,6 +48,13 @@ function createMapFileStore(dir) {
   // Lets sync() tell "deleted in game" apart from "added/deleted/
   // edited in Explorer behind our back".
   let known = new Map();
+  // fileName -> { statKey, text, map } or { statKey, error }.
+  // Focus rescans/saves stat the folder and only read+parse files
+  // whose size/mtime/ctime/inode changed — with 145 maps a full
+  // re-read+parse on every save/focus was ~90-140ms of main-process
+  // work and showed up as lag (2026-12-29).
+  let fileCache = new Map();
+  let lastErrorsKey = '';
   let queue = Promise.resolve();
 
   function enqueue(fn) {
@@ -65,41 +72,83 @@ function createMapFileStore(dir) {
       .sort((a, b) => a.localeCompare(b));
   }
 
-  /* Read the folder. Returns { maps, errors, files } where files is
-   * id -> {fileName, text}. Does not mutate anything on disk. */
+  function statKey(st) {
+    return [st.size, st.mtimeMs, st.ctimeMs, st.ino].join(':');
+  }
+
+  /* Read the folder, reusing cached parses for unchanged files.
+   * Returns { maps, errors, files } where files is
+   * id -> {fileName, text, map, statKey}. Does not mutate disk. */
   async function scanRaw() {
     const maps = [];
     const errors = [];
     const files = new Map();
-    for (const fileName of await listMapFiles()) {
-      let text;
-      try {
-        text = await fs.promises.readFile(path.join(dir, fileName), 'utf8');
-      } catch (e) {
-        errors.push({ fileName, message: 'Could not read: ' + e.message });
+    const names = await listMapFiles();
+    const stats = await Promise.all(names.map(async fileName => {
+      try { return await fs.promises.stat(path.join(dir, fileName)); }
+      catch { return null; }
+    }));
+    const nextCache = new Map();
+    for (let i = 0; i < names.length; i++) {
+      const fileName = names[i];
+      const st = stats[i];
+      if (!st) {
+        errors.push({ fileName, message: 'Could not read: file vanished.' });
         continue;
       }
-      try {
-        const map = parsers.parseStoredNative(text);
-        if (files.has(map.id)) {
-          errors.push({ fileName, message: 'Duplicate of ' +
-            files.get(map.id).fileName + ' (same map id) — skipped.' });
+      const key = statKey(st);
+      let entry = fileCache.get(fileName);
+      if (!entry || entry.statKey !== key) {
+        let text;
+        try {
+          text = await fs.promises.readFile(path.join(dir, fileName), 'utf8');
+        } catch (e) {
+          entry = { statKey: key, error: 'Could not read: ' + e.message };
+          nextCache.set(fileName, entry);
+          errors.push({ fileName, message: entry.error });
           continue;
         }
-        files.set(map.id, { fileName, text });
-        maps.push(map);
-      } catch (e) {
-        errors.push({ fileName, message: e.message });
+        try {
+          entry = { statKey: key, text, map: parsers.parseStoredNative(text) };
+        } catch (e) {
+          entry = { statKey: key, text, error: e.message };
+        }
       }
+      nextCache.set(fileName, entry);
+      if (entry.error) {
+        errors.push({ fileName, message: entry.error });
+        continue;
+      }
+      const map = entry.map;
+      if (files.has(map.id)) {
+        errors.push({ fileName, message: 'Duplicate of ' +
+          files.get(map.id).fileName + ' (same map id) — skipped.' });
+        continue;
+      }
+      files.set(map.id, { fileName, text: entry.text, map, statKey: key });
+      maps.push(map);
     }
+    fileCache = nextCache;
     return { maps, errors, files };
   }
 
   async function scan() {
     return enqueue(async () => {
       const { maps, errors, files } = await scanRaw();
+      const errorsKey = errors.map(e => e.fileName + ':' + e.message).join('|');
+      let unchanged = known.size === files.size && errorsKey === lastErrorsKey;
+      if (unchanged) {
+        for (const [id, f] of files) {
+          const prev = known.get(id);
+          if (!prev || prev.text !== f.text || prev.fileName !== f.fileName) {
+            unchanged = false;
+            break;
+          }
+        }
+      }
       known = files;
-      return { maps, errors };
+      lastErrorsKey = errorsKey;
+      return { maps, errors, unchanged };
     });
   }
 
@@ -115,6 +164,9 @@ function createMapFileStore(dir) {
       await handle.close();
     }
     await fs.promises.rename(tmp, target);
+    fileCache.delete(fileName);
+    try { return statKey(await fs.promises.stat(target)); }
+    catch { return ''; }
   }
 
   /* Pick a free file name for `map`, avoiding names taken by other
@@ -244,9 +296,10 @@ function createMapFileStore(dir) {
           ? (taken.add(onDisk.fileName.toLowerCase()), onDisk.fileName)
           : claimFileName(map, taken);
         if (!onDisk || onDisk.fileName !== fileName || onDisk.text !== text) {
-          writes.push({ fileName, text });
+          writes.push({ fileName, text, map });
         }
-        nextKnown.set(map.id, { fileName, text });
+        nextKnown.set(map.id, { fileName, text, map,
+          statKey: onDisk && onDisk.fileName === fileName && onDisk.text === text ? onDisk.statKey : '' });
       }
 
       // Remove files vacated by renames and in-game deletions
@@ -265,11 +318,15 @@ function createMapFileStore(dir) {
       }
       for (const fileName of vacated) {
         if (finalNames.has(fileName.toLowerCase())) continue;
-        try { await fs.promises.unlink(path.join(dir, fileName)); }
+        try { await fs.promises.unlink(path.join(dir, fileName)); fileCache.delete(fileName); }
         catch { /* already gone */ }
       }
       for (const write of writes) {
-        await writeMapFile(write.fileName, write.text);
+        const key = await writeMapFile(write.fileName, write.text);
+        fileCache.set(write.fileName,
+          { statKey: key, text: write.text, map: write.map });
+        const entry = nextKnown.get(write.map.id);
+        if (entry) entry.statKey = key;
       }
 
       known = nextKnown;
@@ -277,7 +334,68 @@ function createMapFileStore(dir) {
     });
   }
 
-  return { scan, migrate, sync, dir, mapFileStem };
+
+  /* Incremental save: only the maps the renderer actually changed
+   * (editor autosave, import, duplicate) plus deleted ids. Avoids
+   * cleaning/serializing the whole binder on every settings/score
+   * save. External files are located via the stat-cached scan, so
+   * Explorer renames/edits of affected maps are still honoured and
+   * unknown external files are never touched. */
+  async function applyChanges(changedMaps, deletedIds) {
+    return enqueue(async () => {
+      const current = await scanRaw();
+      const errors = current.errors.slice();
+      const taken = new Set();
+      for (const name of await listMapFiles()) taken.add(name.toLowerCase());
+      const nextKnown = new Map(known);
+      let externallyChanged = false;
+
+      for (const rawId of Array.isArray(deletedIds) ? deletedIds : []) {
+        const id = String(rawId);
+        const onDisk = current.files.get(id);
+        if (onDisk && known.has(id)) {
+          taken.delete(onDisk.fileName.toLowerCase());
+          try {
+            await fs.promises.unlink(path.join(dir, onDisk.fileName));
+            fileCache.delete(onDisk.fileName);
+          } catch { /* already gone */ }
+        }
+        nextKnown.delete(id);
+      }
+
+      const seen = new Set();
+      for (const raw of Array.isArray(changedMaps) ? changedMaps : []) {
+        if (!raw || typeof raw !== 'object') continue;
+        let map;
+        try { map = parsers.cleanMap(raw); } catch {
+          continue; // malformed: preserve its file untouched
+        }
+        if (seen.has(map.id)) continue;
+        seen.add(map.id);
+        const text = parsers.serializeStoredNative(map);
+        const onDisk = current.files.get(map.id);
+        if (onDisk && onDisk.text === text) {
+          nextKnown.set(map.id, onDisk);
+          continue;
+        }
+        if (onDisk) taken.delete(onDisk.fileName.toLowerCase());
+        const fileName = claimFileName(map, taken);
+        if (onDisk && onDisk.fileName !== fileName) {
+          try {
+            await fs.promises.unlink(path.join(dir, onDisk.fileName));
+            fileCache.delete(onDisk.fileName);
+          } catch { /* already gone */ }
+        }
+        const key = await writeMapFile(fileName, text);
+        fileCache.set(fileName, { statKey: key, text, map });
+        nextKnown.set(map.id, { fileName, text, map, statKey: key });
+      }
+      known = nextKnown;
+      return { errors, externallyChanged };
+    });
+  }
+
+  return { scan, migrate, sync, applyChanges, dir, mapFileStem };
 }
 
 module.exports = { createMapFileStore, mapFileStem };
