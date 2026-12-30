@@ -2,6 +2,8 @@
 
 ## Unreleased (pending test)
 
+## v1.8.2 — 2026-12-29
+
 - **Performance fix for the maps folder.** Saves and window-focus
   rescans no longer re-read, re-parse and re-serialize every map
   file: the folder is stat-cached, unchanged rescans transfer
