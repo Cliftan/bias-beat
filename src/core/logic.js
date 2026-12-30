@@ -1326,19 +1326,37 @@
       left: Math.round(W * 0.045)
     };
     /* Lanes are thumb-sized in portrait (much wider than landscape)
-     * but the field's right edge stays clear of the action rail. */
-    const maxFieldW = W - safe.left - safe.rightRail;
-    const laneW = Math.min((k === 7 ? 118 : 196) * scale, maxFieldW / k);
+     * and the field is centred on the FRAME (lane centre = W/2 —
+     * Clifton, 2026-12-29: it sat shifted up-left against the rail).
+     * Centring + safe areas cap the width: the right edge stays
+     * clear of the action rail and the left edge clear of the left
+     * margin, so max width is twice the tighter side's room. */
+    const maxFieldW = 2 * Math.min(W / 2 - safe.left,
+      W - safe.rightRail - W / 2);
+    const laneW = Math.min((k === 7 ? 118 : 196) * scale,
+      Math.max(40, maxFieldW) / k);
     const fieldW = laneW * k;
-    const fieldX = Math.max(safe.left, (W - safe.rightRail - fieldW) / 2);
-    /* Receptors sit above the caption zone with room for key labels
-     * and the hit-error bar underneath, all inside the clear area. */
-    const receptorY = Math.round(H - safe.bottom - H * 0.045);
+    const fieldX = (W - fieldW) / 2;
+    /* Vertically balanced inside the clear zone (below the platform
+     * header, above the caption zone): the field box spans from
+     * just under the header to just above the caption zone, so its
+     * centre sits near the clear zone's centre instead of hugging
+     * the top with a dead quarter underneath. Receptors, key labels
+     * and the hit-error bar all stay above the caption zone. */
+    const clearTop = safe.top;
+    const clearBottom = H - safe.bottom;
+    const fieldTop = Math.round(clearTop + H * 0.024);
+    const fieldBottom = Math.round(clearBottom - H * 0.010);
+    const receptorY = fieldBottom - 52;
+    const judgementY = Math.round((fieldTop + receptorY) / 2);
     return { W, H, keys: k, safe, laneW, fieldW, fieldX, receptorY,
+      fieldTop, fieldBottom,
+      centerX: fieldX + fieldW / 2,
+      centerY: (fieldTop + fieldBottom) / 2,
       hudTop: safe.top + Math.round(H * 0.02),
-      judgementY: Math.round(H * 0.40),
-      comboY: Math.round(H * 0.40) - Math.round(H * 0.045),
-      hitErrorY: receptorY + Math.round(H * 0.052) };
+      judgementY,
+      comboY: judgementY - Math.round(H * 0.045),
+      hitErrorY: clearBottom - 8 };
   }
   /* Touch/pointer lane hit-test against a portraitLayout (or any
    * {fieldX, laneW, keys} geometry). -1 outside the field. */

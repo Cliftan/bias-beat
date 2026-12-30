@@ -1497,6 +1497,17 @@ function runSmoke(window) {
             clientY: rect.top + layout.receptorY, bubbles: true, cancelable: true }));
         await sleep(80);
         out.touchLaneUp = !window.BF.game.keysDown().includes(1);
+        // Portrait gameplay centring (2026-12-29): lane centre is
+        // the 1080x1920 frame centre, field balanced in clear zone.
+        const pl1080 = window.BF.logic.portraitLayout(1080, 1920, 4, 1.3);
+        out.shortsGameplayCentered =
+          Math.abs(pl1080.centerX - 540) < 0.01 &&
+          pl1080.fieldX >= pl1080.safe.left &&
+          pl1080.fieldX + pl1080.fieldW <= 1080 - pl1080.safe.rightRail + 1 &&
+          pl1080.fieldTop >= pl1080.safe.top &&
+          pl1080.fieldBottom <= 1920 - pl1080.safe.bottom &&
+          Math.abs(pl1080.centerY -
+            (pl1080.safe.top + 1920 - pl1080.safe.bottom) / 2) < 40;
         window.BF.game.quit();
         await window.BF.flushSave();
         const savedShorts = await window.BF.storage.loadData();
@@ -1665,7 +1676,8 @@ function runSmoke(window) {
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
         checks.shortsHiddenPublic && checks.shortsBlockedPublic &&
         checks.shortsToggle && checks.shortsLayout && checks.touchLaneDown &&
-        checks.touchLaneUp && checks.shortsPersisted && checks.shortsExit &&
+        checks.touchLaneUp && checks.shortsGameplayCentered &&
+        checks.shortsPersisted && checks.shortsExit &&
         checks.timingPointAdded && checks.timingSnapShifts &&
         checks.patternDuplicated && checks.patternMirrored && checks.patternUndo &&
         checks.loopOn && checks.loopOff && checks.shortcutsButton &&

@@ -485,10 +485,21 @@ test('shorts portrait layout: safe areas, lanes, touch hit-test', () => {
     const pl = logic.portraitLayout(1080, 1920, keys, 1);
     // Receptors + labels + hit-error stay above the caption zone.
     assert.ok(pl.receptorY < 1920 - pl.safe.bottom, 'receptor above caption');
-    assert.ok(pl.hitErrorY < 1920 - pl.safe.bottom + 40, 'hit error clear');
-    // Field stays clear of the right action rail, thumb-wide lanes.
+    assert.ok(pl.receptorY + 56 < 1920 - pl.safe.bottom, 'key labels clear');
+    assert.ok(pl.hitErrorY < 1920 - pl.safe.bottom, 'hit error clear');
+    // Lane centre is the frame centre (2026-12-29 centring fix),
+    // field clear of left margin + right action rail.
+    assert.ok(Math.abs(pl.centerX - 540) < 0.01, 'centred ' + pl.centerX);
+    assert.ok(pl.fieldX >= pl.safe.left - 1, 'left margin clear');
     assert.ok(pl.fieldX + pl.fieldW <= 1080 - pl.safe.rightRail + 1);
-    assert.ok(pl.laneW >= 110, 'thumb lane width ' + pl.laneW);
+    assert.ok(pl.laneW >= 100, 'thumb lane width ' + pl.laneW);
+    // Vertically balanced in the clear zone: field box centre near
+    // the clear-zone centre, top below the header safe zone.
+    const clearCentre = (pl.safe.top + (1920 - pl.safe.bottom)) / 2;
+    assert.ok(pl.fieldTop >= pl.safe.top, 'field below header zone');
+    assert.ok(pl.fieldBottom <= 1920 - pl.safe.bottom, 'field above caption');
+    assert.ok(Math.abs(pl.centerY - clearCentre) < 40,
+      'vertical balance ' + pl.centerY + ' vs ' + clearCentre);
     assert.ok(pl.hudTop >= pl.safe.top);
     // Touch hit-test: lane centres map back, outside misses.
     for (let lane = 0; lane < keys; lane++) {
@@ -504,9 +515,12 @@ test('shorts portrait layout: safe areas, lanes, touch hit-test', () => {
   const narrow = logic.portraitLayout(1080, 1920, 4, 0.75);
   assert.ok(wide.laneW > narrow.laneW);
   assert.ok(wide.fieldX + wide.fieldW <= 1080 - wide.safe.rightRail + 1);
+  assert.ok(Math.abs(wide.centerX - 540) < 0.01, 'wide centred');
+  assert.ok(Math.abs(narrow.centerX - 540) < 0.01, 'narrow centred');
   // Small phone viewport still yields usable geometry.
   const phone = logic.portraitLayout(390, 844, 4, 1);
   assert.ok(phone.laneW > 60 && phone.receptorY < 844 - phone.safe.bottom);
+  assert.ok(Math.abs(phone.centerX - 195) < 0.01, 'phone centred');
 });
 
 test('shorts admin-only gate: never public', () => {

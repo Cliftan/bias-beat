@@ -551,8 +551,9 @@
     return layer;
   }
 
-  function fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin) {
-    const key = [W, H, dpr, fieldX, fieldW, laneW, receptorY, G.map.keys].join('|');
+  function fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin, fieldTop) {
+    const top = fieldTop || 0; // portrait field starts below the header safe zone
+    const key = [W, H, dpr, fieldX, fieldW, laneW, receptorY, top, G.map.keys].join('|');
     if (G.fieldCache && G.fieldCache.key === key && G.fieldCache.skin === skin) {
       return G.fieldCache.canvas;
     }
@@ -568,33 +569,33 @@
     const roundedField = skin.playfield.opacity > 0;
     if (roundedField) {
       c.save();
-      roundRect(c, fieldX - 6, -18, fieldW + 12, fieldBottom + 18, 20);
+      roundRect(c, fieldX - 6, top ? top : -18, fieldW + 12, fieldBottom - (top ? top : -18), 20);
       c.clip();
       c.fillStyle = skinCore.hexToRgba(skin.playfield.color, skin.playfield.opacity);
-      c.fillRect(fieldX - 6, -18, fieldW + 12, fieldBottom + 18);
+      c.fillRect(fieldX - 6, top ? top : -18, fieldW + 12, fieldBottom - (top ? top : -18));
     }
     for (let lane = 0; lane < G.map.keys; lane++) {
       const x = fieldX + lane * laneW;
       if (skin.laneTint.alternate && lane % 2) {
         c.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity);
-        c.fillRect(x, 0, laneW, fieldBottom);
+        c.fillRect(x, top, laneW, fieldBottom - top);
       } else if (!skin.laneTint.alternate && skin.laneTint.opacity > 0) {
         c.fillStyle = skinCore.hexToRgba(skin.laneTint.color, skin.laneTint.opacity * 0.5);
-        c.fillRect(x, 0, laneW, fieldBottom);
+        c.fillRect(x, top, laneW, fieldBottom - top);
       } else {
         c.fillStyle = lane % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
-        c.fillRect(x, 0, laneW, fieldBottom);
+        c.fillRect(x, top, laneW, fieldBottom - top);
       }
       if (skin.laneSeparators.show) {
         c.strokeStyle = skinCore.hexToRgba(skin.laneSeparators.color, skin.laneSeparators.opacity);
-        c.strokeRect(x + 0.5, -10, laneW - 1, fieldBottom + 10);
+        c.strokeRect(x + 0.5, top ? top : -10, laneW - 1, fieldBottom - (top ? top : -10));
       }
     }
     if (roundedField) {
       c.restore();
       c.strokeStyle = 'rgba(255,255,255,0.10)';
       c.lineWidth = 1;
-      roundRect(c, fieldX - 6, -18, fieldW + 12, fieldBottom + 18, 20);
+      roundRect(c, fieldX - 6, top ? top : -18, fieldW + 12, fieldBottom - (top ? top : -18), 20);
       c.stroke();
     }
     if (skin.judgementLine.show) {
@@ -605,7 +606,8 @@
       if (skin.judgementLine.style === 'glow') {
         c.shadowColor = skin.judgementLine.color; c.shadowBlur = 12;
       }
-      c.beginPath(); c.moveTo(fieldX - 26, receptorY); c.lineTo(fieldX + fieldW + 26, receptorY); c.stroke();
+      c.beginPath(); c.moveTo(fieldX - 26, receptorY);
+      c.lineTo(Math.min(fieldX + fieldW + 26, top ? W * 0.84 : W), receptorY); c.stroke();
       c.restore();
     }
     G.fieldCache = { key, skin, canvas: layer };
@@ -648,6 +650,8 @@
     const fieldW = laneW * keys;
     const fieldX = pl ? pl.fieldX : (W - fieldW) / 2;
     const receptorY = pl ? pl.receptorY : H * 0.86;
+    const fieldTop = pl ? pl.fieldTop : 0;
+    const fallPx = receptorY - fieldTop; // notes spawn at the field top
     const hudTop = pl ? pl.hudTop : 0;
     const judgeY = pl ? pl.judgementY : H * G.settings.judgementY;
     const ui = pl ? Math.max(1.35, W / 720) : 1; // portrait type scale
@@ -699,12 +703,12 @@
 
     // Playfield background + lanes (skin-customizable), cached as a
     // static layer; only the key-down flash is dynamic.
-    ctx.drawImage(fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin), 0, 0, W, H);
+    ctx.drawImage(fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin, fieldTop), 0, 0, W, H);
     if (effectsLevel() !== 'off') {
       for (let lane = 0; lane < keys; lane++) {
         if (G.keysDown.has(lane)) {
           ctx.fillStyle = skinCore.hexToRgba(laneColors[lane], 0.2);
-          ctx.fillRect(fieldX + lane * laneW, 0, laneW, receptorY + 40);
+          ctx.fillRect(fieldX + lane * laneW, fieldTop, laneW, receptorY + 40 - fieldTop);
         }
       }
     }
@@ -714,8 +718,8 @@
     ctx.beginPath();
     logic.gridLinesInRange(G.map.timingPoints || G.map, pos - 300, pos + approachMs, 1,
       line => {
-        const y = receptorY - ((line.time - pos) / approachMs) * receptorY;
-        if (y < 0 || y > receptorY) return;
+        const y = receptorY - ((line.time - pos) / approachMs) * fallPx;
+        if (y < fieldTop || y > receptorY) return;
         ctx.moveTo(fieldX, y); ctx.lineTo(fieldX + fieldW, y);
       });
     ctx.stroke();
@@ -738,11 +742,11 @@
       if (n.holdState === 'complete' || n.holdState === 'missed' || n.holdState === 'skipped') continue;
       const x = fieldX + n.lane * laneW + 4;
       const w = laneW - 8;
-      const headY = receptorY - (headDt / approachMs) * receptorY;
+      const headY = receptorY - (headDt / approachMs) * fallPx;
       const broken = n.holdState === 'broken';
       const color = broken ? '#666666' : laneColors[n.lane];
       if (n.endTime != null) {
-        const tailY = receptorY - (tailDt / approachMs) * receptorY;
+        const tailY = receptorY - (tailDt / approachMs) * fallPx;
         const top = Math.min(tailY, receptorY);
         skinRender.drawHoldBody(ctx, skin, {
           x, w, topY: top, bottomY: Math.max(top + 6, Math.min(headY, receptorY)),
@@ -764,17 +768,18 @@
 
     // Lane cover (hidden+): hide the top of the highway.
     if (G.settings.laneCover > 0) {
-      const coverH = receptorY * G.settings.laneCover;
-      if (!G.coverGradCache || G.coverGradCache.h !== coverH) {
-        const cg = ctx.createLinearGradient(0, 0, 0, coverH);
+      const coverH = fallPx * G.settings.laneCover;
+      if (!G.coverGradCache || G.coverGradCache.h !== coverH ||
+          G.coverGradCache.top !== fieldTop) {
+        const cg = ctx.createLinearGradient(0, fieldTop, 0, fieldTop + coverH);
         cg.addColorStop(0, 'rgba(8,5,20,0.98)');
         cg.addColorStop(0.85, 'rgba(8,5,20,0.96)');
         cg.addColorStop(1, 'rgba(8,5,20,0)');
-        G.coverGradCache = { h: coverH, grad: cg };
+        G.coverGradCache = { h: coverH, top: fieldTop, grad: cg };
       }
       const cg = G.coverGradCache.grad;
       ctx.fillStyle = cg;
-      ctx.fillRect(fieldX - 6, 0, fieldW + 12, coverH);
+      ctx.fillRect(fieldX - 6, fieldTop, fieldW + 12, coverH);
     }
     // Hit particles (burst effect).
     if (effectsLevel() !== 'off' && G.particles.length) {
@@ -834,15 +839,15 @@
     const acc = G.accCache;
     ctx.textAlign = 'right';
     ctx.fillStyle = '#fff'; ctx.font = '800 ' + Math.round(30 * ui) + 'px "Segoe UI", sans-serif';
-    ctx.fillText(String(G.score).padStart(7, '0'), W - 28, hudTop + Math.round(46 * ui));
+    ctx.fillText(String(G.score).padStart(7, '0'), pl ? fieldX + fieldW : W - 28, hudTop + Math.round(46 * ui));
     ctx.font = '600 ' + Math.round(17 * ui) + 'px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
-    ctx.fillText(acc.toFixed(2) + '%', W - 28, hudTop + Math.round(74 * ui));
+    ctx.fillText(acc.toFixed(2) + '%', pl ? fieldX + fieldW : W - 28, hudTop + Math.round(74 * ui));
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 ' + Math.round(15 * ui) + 'px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.title + ' — ' + G.map.artist, 28, hudTop + Math.round(40 * ui),
+    ctx.fillText(G.map.title + ' — ' + G.map.artist, pl ? fieldX : 28, hudTop + Math.round(40 * ui),
       pl ? W * 0.52 : undefined);
     ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = Math.round(13 * ui) + 'px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', 28, hudTop + Math.round(62 * ui));
+    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', pl ? fieldX : 28, hudTop + Math.round(62 * ui));
     if (pos < 0) {
       // Ready state: title, countdown, and the first notes already
       // falling into view so the start is never a surprise.
@@ -900,8 +905,9 @@
     }
 
     // Health bar (left) + progress (top).
-    const barH = pl ? H * 0.42 : H * 0.55, barY = pl ? H * 0.20 : H * 0.22;
-    const barX = pl ? 30 : 26, barW = pl ? 16 : 12;
+    const barY = pl ? fieldTop + Math.round(H * 0.06) : H * 0.22;
+    const barH = pl ? receptorY - barY - Math.round(H * 0.03) : H * 0.55;
+    const barX = pl ? Math.max(24, fieldX - 44) : 26, barW = pl ? 16 : 12;
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
     roundRect(ctx, barX, barY, barW, barH, 6); ctx.fill();
     const hpH = barH * (G.health / 100);
@@ -919,11 +925,11 @@
 
     // Hit-error tick bar.
     if (G.settings.showHitError) {
-    const errY = pl ? pl.hitErrorY : H - 26, errW = pl ? 380 : 260, errX = (W - errW) / 2;
+    const errY = pl ? pl.hitErrorY : H - 26, errW = pl ? 380 : 260, errX = fieldX + (fieldW - errW) / 2;
     ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(errX, errY, errW, 4);
-    ctx.fillStyle = '#ffd166'; ctx.fillRect(W / 2 - 1, errY - 4, 2, 12);
+    ctx.fillStyle = '#ffd166'; ctx.fillRect(fieldX + fieldW / 2 - 1, errY - 4, 2, 12);
     for (let ei = Math.max(0, G.errors.length - 24); ei < G.errors.length; ei++) { const err = G.errors[ei];
-      const x = W / 2 + logic.clamp(err, -200, 200) / 200 * (errW / 2);
+      const x = fieldX + fieldW / 2 + logic.clamp(err, -200, 200) / 200 * (errW / 2);
       ctx.fillStyle = Math.abs(err) <= 50 ? '#2ee6a8' : Math.abs(err) <= 100 ? '#ffd166' : '#ff3860';
       ctx.fillRect(x - 1, errY - 3, 2, 10);
     }
