@@ -138,15 +138,9 @@ chart and song onto the window together and they pair automatically).
   UI scale, FPS cap (Display vsync / 120 / 240 / 360 / Unlimited —
   above-refresh caps need a restart to apply), FPS counter,
   fullscreen (also F11), reduce motion,
-  master/music/hit-sound/preview volumes, 14 hit-sound styles
-  (Pro Click default — BTMC FREEDOM DiVE-style resonant click;
-  plus Sharp Tick, Aesthetic Punch, Stream Pop, Hand Clap, Deep
-  Thock, Rimshot Stick, Glass Chime, Argon Polish, Neon Snap,
-  Classic ping, Soft bell, Click, Off — each researched from the
-  osu!/mania skin families players copy, all original synthesis,
-  brighter on Marvelous/Perfect with hold-release tick and
-  100-combo shimmer), mute on
-  focus loss, remappable lane + pause/restart keys, settings
+  master/music/hit-sound/preview volumes, Stream Pop hit sound
+  (the one built-in sound — same pop for taps and sliders/holds —
+  or import your own custom hit-sound file), mute on focus loss, remappable lane + pause/restart keys, settings
   export/import. Settings persist between sessions and across updates
   (saved on change and flushed on close, with a last-known-good
   backup), as do best scores/grades per stage.
@@ -156,6 +150,19 @@ chart and song onto the window together and they pair automatically).
   (~★5–6) and Comeback (~★7.5) — so there's always a next step up.
 
 ![Skin editor with live preview](docs/skin-editor.jpg)
+
+## Skins & custom hit sounds
+
+Make your own gameplay skin in **Settings → Skin studio** (lane
+colours, note shapes, receptors, playfield, custom PNG images per
+element or per lane) and share it as a single
+`.biasbeat-skin.json` file. The built-in hit sound is **Stream
+Pop** — the same pop for tap notes and sliders/holds — or import
+your own short audio file in **Settings → Audio**.
+
+Requirements (image sizes/formats, colours, skin JSON format,
+hit-sound file format/length/loudness, import steps):
+**[docs/SKINS-AND-HITSOUNDS.md](docs/SKINS-AND-HITSOUNDS.md)**
 
 ## Map editor (osu!-style)
 

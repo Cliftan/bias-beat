@@ -74,7 +74,8 @@ test('full settings object survives save -> load -> merge unchanged', async t =>
   const custom = logic.mergeSettings(null);
   Object.assign(custom, {
     scrollSpeed: 1.9, offsetMs: -72, musicVolume: 0.33, sfxVolume: 0.44,
-    masterVolume: 0.66, previewVolume: 0.22, hitsoundStyle: 'soft',
+    masterVolume: 0.66, previewVolume: 0.22, hitsoundStyle: 'pop',
+    customHitsound: { name: 'my-pop.wav', dataUrl: 'data:audio/wav;base64,UklGRg==' },
     muteOnBlur: true, skin: 'sky-pop', bgDim: 0.61, bgBlur: 7,
     judgementY: 0.35, showEarlyLate: false, showHitError: false,
     showCombo: false, comboSize: 1.4, judgementSize: 0.8,

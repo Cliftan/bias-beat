@@ -1334,6 +1334,7 @@
         // Hitsound preview: placing a note sounds like hitting it.
         window.BF.audio.ensureCtx();
         window.BF.audio.setHitsoundStyle(window.BF.state.settings.hitsoundStyle);
+        window.BF.audio.setCustomHitsound(window.BF.state.settings.customHitsound);
         window.BF.audio.hitSound({ judgement: 'Perfect' });
         afterEdit();
       }

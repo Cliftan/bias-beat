@@ -19,6 +19,9 @@
       this.masterVolume = 1;
       this.muted = false;
       this.hitsoundStyle = hitsoundCore.DEFAULT_HITSOUND_STYLE;
+      this.customHitsound = null; // {name, dataUrl} or null
+      this.customHitsoundBuffer = null;
+      this.customHitsoundKey = null;
       this.lastHitAt = -1;   // ctx time of last hit voice (chord staging)
       this.hitBurst = 0;     // simultaneous voices in current chord
       this.noiseBuffer = null;
@@ -93,8 +96,35 @@
       if (this.masterGain) this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
     }
     setHitsoundStyle(style) {
-      this.hitsoundStyle = hitsoundCore.HITSOUND_STYLES.includes(style)
-        ? style : hitsoundCore.DEFAULT_HITSOUND_STYLE;
+      // Stream Pop is the only built-in; legacy saved styles map to it.
+      this.hitsoundStyle = hitsoundCore.DEFAULT_HITSOUND_STYLE;
+    }
+    /* Imported custom hitsound (Settings -> Audio). Decoded once
+     * and cached; until it decodes (or if it fails) Stream Pop
+     * plays, so gameplay never goes silent. Same file is used
+     * for taps, hold heads/ticks/tails and editor preview. */
+    setCustomHitsound(custom) {
+      const clean = hitsoundCore.sanitizeCustomHitsound(custom);
+      const key = clean ? clean.dataUrl : null;
+      if (key === this.customHitsoundKey) return;
+      this.customHitsoundKey = key;
+      this.customHitsound = clean;
+      this.customHitsoundBuffer = null;
+      if (!clean) return;
+      this.ensureCtx();
+      const b64 = clean.dataUrl.split(',')[1] || '';
+      let bytes;
+      try {
+        const bin = atob(b64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } catch (e) { return; }
+      const decode = this.ctx.decodeAudioData
+        ? this.ctx.decodeAudioData(bytes.buffer.slice(0))
+        : Promise.reject(new Error('no decodeAudioData'));
+      Promise.resolve(decode).then(buf => {
+        if (this.customHitsoundKey === key) this.customHitsoundBuffer = buf;
+      }).catch(() => { /* keep Stream Pop fallback */ });
     }
     click(accent) {
       this.ensureCtx();
@@ -385,7 +415,6 @@
      * variation. Simultaneous chord voices are gain-staged down
      * (see hitsoundCore.chordGain) plus the sfx limiter. */
     hitSound(arg) {
-      if (this.hitsoundStyle === 'off') return;
       this.ensureCtx();
       if (this.ctx.state === 'suspended') {
         // Autoplay-policy suspension (e.g. first Settings test
@@ -396,18 +425,26 @@
       }
       const opts = (arg && typeof arg === 'object')
         ? arg : { judgement: arg ? 'Perfect' : 'Bad' };
+      const t0 = this.ctx.currentTime;
+      if ((opts.kind || 'hit') === 'hit' && t0 - this.lastHitAt < 0.006) return;
+      if (t0 - this.lastHitAt < 0.018) this.hitBurst++;
+      else this.hitBurst = 0;
+      this.lastHitAt = t0;
+      if (this.customHitsoundBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.customHitsoundBuffer;
+        const g = this.ctx.createGain();
+        g.gain.value = hitsoundCore.customHitsoundGain(opts) *
+          hitsoundCore.chordGain(this.hitBurst);
+        src.connect(g); g.connect(this.sfxGain);
+        src.start(t0);
+        return;
+      }
       const voice = hitsoundCore.hitsoundVoice(this.hitsoundStyle, opts);
       if (!voice.layers.length) return;
-      const t = this.ctx.currentTime;
-      // Chord coalescing: notes judged in the same instant share
-      // ONE hitsound voice instead of stacking 2-4 full synth
-      // voices (each several oscillator/filter/gain nodes) — the
-      // node churn + limiter pumping was audible lag in dense
-      // chords. Hold-release/milestone kinds always sound.
-      if ((opts.kind || 'hit') === 'hit' && t - this.lastHitAt < 0.006) return;
-      if (t - this.lastHitAt < 0.018) this.hitBurst++;
-      else this.hitBurst = 0;
-      this.lastHitAt = t;
+      const t = t0;
+      // Chord coalescing handled above (shared with custom file):
+      // simultaneous notes share ONE voice, gain-staged down.
       const voiceGain = voice.gain * hitsoundCore.chordGain(this.hitBurst);
       for (const l of voice.layers) this._hitLayer(l, t, voiceGain);
     }

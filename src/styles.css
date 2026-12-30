@@ -1104,14 +1104,6 @@ body[data-screen="game"] #stage-beams { display: none; }
 .settings-panel label.row input[type="range"] { width: min(430px, 48%); height: 10px; }
 input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px;
   box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
-.hitsound-pills { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 14px; }
-.hitsound-pill { border: 1px solid var(--line); background: rgba(255,255,255,0.07);
-  color: var(--text); border-radius: 999px; padding: 11px 19px; font-size: 14.5px;
-  font-weight: 700; cursor: pointer; transition: transform .16s var(--ease), background .16s var(--ease); }
-.hitsound-pill:hover { transform: translateY(-2px); background: rgba(255,255,255,0.14); }
-.hitsound-pill.active { background: linear-gradient(90deg, var(--accent), var(--accent2));
-  border-color: transparent; color: #fff; box-shadow: 0 10px 28px rgba(255,79,163,0.45); }
-.hitsound-select-row { opacity: 0.72; font-size: 13px !important; }
 .settings-preview { border-radius: 28px; padding: 22px; }
 .settings-preview h3 { text-transform: none; color: #fff; font-family: var(--display-font); font-size: 19px; }
 
@@ -1232,7 +1224,6 @@ body.reduce-motion .res-judge-track i { transition: none; }
 
 /* v1.7 polish from screenshot review */
 .photocard-title { font-size: 19px; padding-right: 88px; letter-spacing: -0.3px; }
-label.hitsound-select-row { display: none; }
 .res-grade { width: 196px; height: 196px; font-size: 106px; }
 .res-stats { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 9px; }
 .res-stat { padding: 10px 4px; }
@@ -1846,7 +1837,7 @@ body.portrait-layout #screen-settings .btn-row { flex-wrap: wrap; min-width: 0; 
 body.portrait-layout #screen-settings .btn {
   max-width: 100%; white-space: normal; overflow-wrap: break-word;
   text-align: center; line-height: 1.15; }
-body.portrait-layout .hitsound-pills, body.portrait-layout .color-grid,
+body.portrait-layout .color-grid,
 body.portrait-layout .keybinds { flex-wrap: wrap; min-width: 0; }
 body.portrait-layout .keybind-row { flex-wrap: wrap; min-width: 0; }
 body.portrait-layout .color-pair { min-width: 0; max-width: 100%; }
@@ -1855,8 +1846,6 @@ body.portrait-layout .skin-drop, body.portrait-layout .skin-image-row {
   min-width: 0; overflow-wrap: break-word; }
 body.portrait-layout .skin-image-row { flex-wrap: wrap; }
 body.portrait-layout .shorts-card h4 { font-size: calc(30 * var(--u)); margin: 0 0 calc(8 * var(--u)); }
-body.portrait-layout .hitsound-pill { min-height: calc(62 * var(--u));
-  font-size: calc(23 * var(--u)); padding: 0 calc(24 * var(--u)); }
 body.portrait-layout .settings-preview { border-radius: calc(28 * var(--u)); padding: calc(28 * var(--u)); }
 body.portrait-layout .settings-preview h3 { font-size: calc(32 * var(--u)); }
 body.portrait-layout #settings-preview-canvas { width: min(calc(540 * var(--u)), 82vw);
@@ -1997,8 +1986,6 @@ body.portrait-layout .res-next-daily {
   body.portrait-layout .settings-panel .color-pair input[type="range"] {
     flex: 1 1 auto; width: auto; }
   body.portrait-layout #screen-settings .btn-row .btn { flex: 1 1 auto; }
-  body.portrait-layout .hitsound-pill {
-    min-height: 46px; font-size: 16px; padding: 0 16px; }
   body.portrait-layout .keybind {
     min-width: 52px; height: 52px; font-size: 17px; border-radius: 12px; }
   body.portrait-layout .skin-swatch { width: 44px; height: 44px; }

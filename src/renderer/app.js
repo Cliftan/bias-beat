@@ -1176,6 +1176,7 @@
       window.BF.audio.ensureCtx();
       window.BF.audio.setVolumes(0, state.settings.sfxVolume, state.settings.masterVolume);
       window.BF.audio.setHitsoundStyle(state.settings.hitsoundStyle);
+      window.BF.audio.setCustomHitsound(state.settings.customHitsound);
       let source = 'procedural';
       if (map.audio && map.audio.type === 'file') {
         const got = await getPreviewBuffer(map, point);
@@ -1295,40 +1296,15 @@
   window.BF.adjustVolume = adjustVolume;
   window.BF.syncVolumeUi = syncVolumeUi;
   function updateHitsoundDesc() {
-    const el = $('set-hitsound-desc');
-    const style = state.settings.hitsoundStyle;
-    if (el) el.textContent = window.BF.hitsound.HITSOUND_DESCRIPTIONS[style] || '';
-    document.querySelectorAll('#hitsound-pills .hitsound-pill').forEach(pill => {
-      const active = pill.dataset.style === style;
-      pill.classList.toggle('active', active);
-      pill.setAttribute('aria-checked', active ? 'true' : 'false');
-      pill.textContent = window.BF.hitsound.HITSOUND_LABELS[pill.dataset.style]
-        .replace(' (default)', '') + (active ? ' ✓' : '');
-    });
-  }
-  function renderHitsoundPills() {
-    const box = $('hitsound-pills');
-    if (!box) return;
-    box.innerHTML = '';
-    for (const id of window.BF.hitsound.HITSOUND_STYLES) {
-      const b = document.createElement('button');
-      b.className = 'hitsound-pill';
-      b.dataset.style = id;
-      b.setAttribute('role', 'radio');
-      b.onclick = () => {
-        state.settings.hitsoundStyle = id;
-        const sel = $('set-hitsound');
-        if (sel) sel.value = id;
-        updateHitsoundDesc();
-        applySettingsGlobal();
-        saveDataSoon();
-        // Tap to preview (same stream+chord as the Test button).
-        const test = $('btn-test-hitsound');
-        if (test) test.click();
-      };
-      box.appendChild(b);
+    const custom = state.settings.customHitsound;
+    const status = $('hitsound-custom-status');
+    if (status) {
+      status.textContent = custom
+        ? 'Custom hit sound: ' + custom.name + ' (replaces Stream Pop everywhere)'
+        : 'Using Stream Pop (built-in).';
     }
-    updateHitsoundDesc();
+    const remove = $('btn-remove-hitsound');
+    if (remove) remove.hidden = !custom;
   }
   window.BF.updateHitsoundDesc = updateHitsoundDesc;
 
@@ -2083,6 +2059,7 @@
     if (s.activeSkin) window.BF.skinRender.preloadSkinImages(s.activeSkin);
     window.BF.audio.setVolumes(s.musicVolume, s.sfxVolume, s.masterVolume);
     window.BF.audio.setHitsoundStyle(s.hitsoundStyle);
+    window.BF.audio.setCustomHitsound(s.customHitsound);
     if (window.biasBeatAPI && window.biasBeatAPI.setAutoCheckUpdates) {
       window.biasBeatAPI.setAutoCheckUpdates(s.autoCheckUpdates);
     }
@@ -2128,7 +2105,6 @@
     set('set-music-vol', s.musicVolume);
     set('set-sfx-vol', s.sfxVolume);
     set('set-preview-vol', s.previewVolume);
-    set('set-hitsound', s.hitsoundStyle);
     updateHitsoundDesc();
     check('set-mute-blur', s.muteOnBlur);
     check('set-auto-update', s.autoCheckUpdates);
@@ -3014,21 +2990,56 @@
     range('set-music-vol', 'musicVolume');
     range('set-sfx-vol', 'sfxVolume');
     range('set-preview-vol', 'previewVolume');
-    // Hit-sound picker options come from the core style list so
-    // new families appear without touching markup.
-    $('set-hitsound').innerHTML = window.BF.hitsound.HITSOUND_STYLES.map(id =>
-      '<option value="' + id + '">' + window.BF.hitsound.HITSOUND_LABELS[id] +
-      '</option>').join('');
-    select('set-hitsound', 'hitsoundStyle');
-    $('set-hitsound').addEventListener('change', updateHitsoundDesc);
-    renderHitsoundPills();
+    // Stream Pop is the only built-in; optional custom file import.
+    updateHitsoundDesc();
+    $('btn-import-hitsound').onclick = () => $('hitsound-file').click();
+    $('hitsound-file').onchange = async e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const status = $('hitsound-custom-status');
+      const fail = msg => { if (status) status.textContent = msg; };
+      if (file.size > window.BF.hitsound.CUSTOM_HITSOUND_MAX_BYTES) {
+        fail('That file is over 2 MB — hit sounds should be a short clip (30–150 ms).');
+        return;
+      }
+      const dataUrl = await new Promise(resolve => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ''));
+        r.onerror = () => resolve('');
+        r.readAsDataURL(file);
+      });
+      // Browsers sometimes report .wav as '' or octet-stream; normalize by extension.
+      let normalized = dataUrl;
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const mimeByExt = { wav: 'audio/wav', mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a: 'audio/mp4' };
+      if (mimeByExt[ext]) {
+        normalized = dataUrl.replace(/^data:[^;]*;base64,/, 'data:' + mimeByExt[ext] + ';base64,');
+      }
+      const clean = window.BF.hitsound.sanitizeCustomHitsound(
+        { name: file.name, dataUrl: normalized });
+      if (!clean) {
+        fail('Could not use that file — use a .wav, .mp3, .ogg or .m4a under 2 MB.');
+        return;
+      }
+      s().customHitsound = clean;
+      changed();
+      updateHitsoundDesc();
+      const test = $('btn-test-hitsound');
+      if (test) test.click();
+    };
+    $('btn-remove-hitsound').onclick = () => {
+      s().customHitsound = null;
+      changed();
+      updateHitsoundDesc();
+    };
     $('btn-test-hitsound').onclick = async () => {
       window.BF.audio.ensureCtx();
       if (window.BF.audio.ctx.state === 'suspended') {
         await window.BF.audio.ctx.resume().catch(() => {});
       }
       applySettingsGlobal();
-      // Stream + chord, so styles can be judged at gameplay density
+      // Stream + chord, judged at gameplay density
       // (single hits hide muddiness/clipping), not just in isolation.
       const seq = [
         { at: 0, judgement: 'Perfect' }, { at: 160, judgement: 'Perfect' },

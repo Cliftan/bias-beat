@@ -572,7 +572,7 @@ function runPersistSmoke(window) {
         checks.customSkins === 1 && checks.activeCustomSkinId === 'skin-persist' &&
         checks.musicVolume === expectedMusic && checks.sfxVolume === 0.44 &&
         checks.masterVolume === 0.66 && checks.previewVolume === 0.22 &&
-        checks.hitsoundStyle === 'soft' && checks.muteOnBlur === true &&
+        checks.hitsoundStyle === 'pop' && checks.muteOnBlur === true &&
         checks.keybinds4 === 'KeyA,KeyS,KeyK,KeyL' &&
         checks.keybinds7 === 'KeyA,KeyS,KeyD,Space,KeyJ,KeyK,KeyL' &&
         checks.pauseKey === 'KeyP' && checks.restartKey === 'KeyR' &&
@@ -786,26 +786,44 @@ function runSmoke(window) {
           tabPanels.push(panel ? panel.dataset.panel : 'none');
         }
         out.settingsPanels = tabPanels.join(',');
-        // Hit sound (v1.4.9): Neon Snap default, all styles listed,
-        // every voice type fires without error, test button works.
-        const hsSel = document.querySelector('#set-hitsound');
+        // Hit sound: Stream Pop is the only built-in, same voice
+        // for taps/hold ticks/tails, custom import controls present.
         out.hitsoundDefault = window.BF.state.settings.hitsoundStyle === 'pop' &&
-          !!hsSel && hsSel.value === 'pop' && hsSel.options.length === 14 &&
-          hsSel.options[0].value === 'pop';
+          window.BF.hitsound.HITSOUND_STYLES.length === 1 &&
+          !document.querySelector('#set-hitsound') &&
+          !!document.querySelector('#btn-import-hitsound') &&
+          !!document.querySelector('#hitsound-file');
         try {
           window.BF.audio.ensureCtx();
           await window.BF.audio.ctx.resume().catch(() => {});
           window.BF.audio.setVolumes(0.8, 0.5, 1);
-          for (const style of window.BF.hitsound.HITSOUND_STYLES) {
-            window.BF.audio.setHitsoundStyle(style);
-            window.BF.audio.hitSound({ judgement: 'Marvelous', combo: 100 });
-            window.BF.audio.hitSound({ judgement: 'Bad' });
-            window.BF.audio.hitSound({ kind: 'hold-release' });
-            window.BF.audio.hitSound(true);
-          }
-          window.BF.audio.setHitsoundStyle('neon');
-          for (let i = 0; i < 4; i++) window.BF.audio.hitSound({ judgement: 'Perfect' });
+          window.BF.audio.hitSound({ judgement: 'Marvelous', combo: 100 });
+          window.BF.audio.hitSound({ judgement: 'Bad' });
+          window.BF.audio.hitSound({ kind: 'hold-tick' });
+          window.BF.audio.hitSound({ kind: 'hold-release' });
+          window.BF.audio.hitSound(true);
+          for (let i = 0; i < 4; i++) { window.BF.audio.hitSound({ judgement: 'Perfect' }); await sleep(10); }
           out.hitsoundVoicesFire = window.BF.audio.hitBurst >= 3;
+          // Custom hitsound: 0.1s 44.1kHz mono WAV generated inline.
+          const sr = 44100, n = 4410, buf = new ArrayBuffer(44 + n * 2);
+          const dv = new DataView(buf);
+          const wstr = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+          wstr(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); wstr(8, 'WAVEfmt ');
+          dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+          dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true);
+          dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+          wstr(36, 'data'); dv.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.round(12000 * Math.sin(i / 8) * (1 - i / n)), true);
+          let bin = ''; const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+          window.BF.audio.setCustomHitsound({ name: 'smoke.wav',
+            dataUrl: 'data:audio/wav;base64,' + btoa(bin) });
+          await sleep(600);
+          out.customHitsoundDecoded = !!window.BF.audio.customHitsoundBuffer;
+          window.BF.audio.hitSound({ judgement: 'Perfect' });
+          window.BF.audio.hitSound({ kind: 'hold-tick' });
+          window.BF.audio.setCustomHitsound(null);
+          out.customHitsoundCleared = !window.BF.audio.customHitsoundBuffer;
         } catch (e) { out.hitsoundVoicesFire = false; out.hitsoundError = String(e); }
         document.querySelector('[data-tab="audio"]').click();
         document.querySelector('#btn-test-hitsound').click();
@@ -827,13 +845,11 @@ function runSmoke(window) {
         document.querySelector('[data-tab="audio"]').click();
         const master = document.querySelector('#set-master-vol');
         master.value = '0.7'; fire(master, 'input');
-        const hitsound = document.querySelector('#set-hitsound');
-        hitsound.value = 'click'; fire(hitsound, 'change');
         await sleep(200);
         const st = window.BF.state.settings;
         out.settingsApplied = st.scrollSpeed === 1.6 && st.offsetMs === -45 &&
           st.effects === 'high' && st.noteSize === 1.25 && st.skin === 'sky-pop' &&
-          st.masterVolume === 0.7 && st.hitsoundStyle === 'click';
+          st.masterVolume === 0.7 && st.hitsoundStyle === 'pop';
         await window.BF.saveData();
         const persisted = await window.biasBeatAPI.loadData();
         out.settingsPersisted = !!(persisted && persisted.settings &&
@@ -1369,8 +1385,8 @@ function runSmoke(window) {
         document.querySelector('#nav-settings').click();
         document.querySelector('[data-tab="audio"]').click();
         await sleep(200);
-        out.hitsoundPills = document.querySelectorAll('#hitsound-pills .hitsound-pill').length === 14 &&
-          document.querySelector('#hitsound-pills .hitsound-pill.active').dataset.style === 'pop';
+        out.hitsoundPills = !document.querySelector('#hitsound-pills') &&
+          !!document.querySelector('#btn-import-hitsound');
         out.adminChannelToggle = !!document.querySelector('#set-admin-channel') &&
           document.querySelector('#set-admin-channel').checked ===
             window.BF.state.settings.adminTestChannel &&
@@ -1738,6 +1754,7 @@ function runSmoke(window) {
         checks.albumOpenPlays && checks.albumOpenFrames && checks.albumCoverArt &&
         checks.lobbyCoversAfterPlay &&
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
+        checks.customHitsoundDecoded && checks.customHitsoundCleared &&
         checks.shortsHiddenPublic && checks.shortsBlockedPublic &&
         checks.shortsToggle && checks.shortsLayout &&
         checks.portraitSettingsNoOverflow && checks.portraitScroll &&

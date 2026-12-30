@@ -442,10 +442,8 @@
     sfxVolume: 0.5,
     masterVolume: 1,
     previewVolume: 0.8,
-    hitsoundStyle: 'pop', // Stream Pop default (v1.6.2); see hitsound.js
-    hitsoundStyleMigrated: true, // one-time classic->neon default move
-    hitsoundStyleMigratedV2: true, // one-time neon/classic->pro default move
-    hitsoundStyleMigratedV3: true, // one-time pro->pop default move (v1.6.2)
+    hitsoundStyle: 'pop', // Stream Pop: the only built-in (2026-12-29)
+    customHitsound: null, // {name, dataUrl} imported file, or null = Stream Pop
     muteOnBlur: false,
     skin: 'seoul-neon', // accent/preset id (pre-v1.4 field, kept)
     activeSkin: null, // full skin object; mergeSettings fills from preset
@@ -571,34 +569,14 @@
     out.masterVolume = num(src.masterVolume, 1, 0, 1);
     // v1.1 preview used music volume; inherit it on upgrade.
     out.previewVolume = num(src.previewVolume, out.musicVolume, 0, 1);
-    // v1.4.9: Neon Snap replaces Classic ping as the default. A
-    // pre-v1.4.9 save cannot distinguish "explicitly chose classic"
-    // from "never touched it", so classic/missing migrates once;
-    // soft/click/off were deliberate choices and are kept. The
-    // flag is saved from now on, so re-selecting classic sticks.
-    out.hitsoundStyle = HITSOUND_STYLES.includes(src.hitsoundStyle)
-      ? src.hitsoundStyle : hitsound.DEFAULT_HITSOUND_STYLE;
-    if (src.hitsoundStyleMigrated !== true && out.hitsoundStyle === 'classic') {
-      out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
-    }
-    out.hitsoundStyleMigrated = true;
-    // v1.4.10: Pro Click becomes default; neon/classic (previous
-    // defaults) move once, deliberate soft/click/off kept, and
-    // re-selecting neon afterwards sticks via the V2 flag.
-    if (src.hitsoundStyleMigratedV2 !== true &&
-        (out.hitsoundStyle === 'neon' || out.hitsoundStyle === 'classic')) {
-      out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
-    }
-    out.hitsoundStyleMigratedV2 = true;
-    // v1.6.2: Stream Pop becomes default (Clifton's pick from the
-    // v1.6.1 picker). Pro Click was the previous default, so a
-    // pre-v1.6.2 save on 'pro' moves once; every other style was
-    // a deliberate picker choice and is kept. Re-selecting Pro
-    // afterwards sticks via the V3 flag.
-    if (src.hitsoundStyleMigratedV3 !== true && out.hitsoundStyle === 'pro') {
-      out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
-    }
-    out.hitsoundStyleMigratedV3 = true;
+    // Stream Pop is the only built-in hitsound (2026-12-29): any
+    // saved style from the old picker migrates to it. A custom
+    // imported hitsound file, if valid, overrides it everywhere.
+    out.hitsoundStyle = hitsound.DEFAULT_HITSOUND_STYLE;
+    out.customHitsound = hitsound.sanitizeCustomHitsound(src.customHitsound);
+    delete out.hitsoundStyleMigrated;
+    delete out.hitsoundStyleMigratedV2;
+    delete out.hitsoundStyleMigratedV3;
     out.muteOnBlur = bool(src.muteOnBlur, false);
     out.skin = SKIN_IDS.includes(src.skin) ? src.skin : 'seoul-neon';
     // v1.4 skin editor: pre-v1.4 saves have no activeSkin, so build

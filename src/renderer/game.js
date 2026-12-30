@@ -166,6 +166,7 @@
     window.BF.audio.ensureCtx();
     window.BF.audio.setVolumes(settings.musicVolume, settings.sfxVolume, settings.masterVolume);
     window.BF.audio.setHitsoundStyle(settings.hitsoundStyle);
+    window.BF.audio.setCustomHitsound(settings.customHitsound);
     let audioBuffer, bgImage;
     try {
       // Audio + background decode in parallel; the stage only starts
@@ -480,6 +481,8 @@
           if (ticks > n.holdTicks) {
             G.score += 30 * (ticks - n.holdTicks);
             n.holdTicks = ticks;
+            // Same Stream Pop (or custom file) as taps, quieter.
+            window.BF.audio.hitSound({ kind: 'hold-tick', combo: G.combo });
           }
         }
       }
