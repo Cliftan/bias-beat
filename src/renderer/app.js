@@ -2003,6 +2003,8 @@
     $('btn-install-update').hidden = status.state !== 'downloaded';
     $('btn-check-updates').disabled =
       status.state === 'checking' || status.state === 'downloading';
+    $('btn-check-updates').textContent =
+      status.state === 'error' ? 'Retry update check' : 'Check for updates';
     if (status.state === 'downloaded' && lastUpdateState !== 'downloaded') {
       toast('Update ' + (status.newVersion || '') + ' downloaded — restart from Settings to install.');
     }

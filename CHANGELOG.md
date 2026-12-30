@@ -2,6 +2,10 @@
 
 ## Unreleased (pending test)
 
+- **Friendly update errors.** A failed update check (e.g. checking
+  while a release is still publishing) now shows one short line
+  with a Retry button instead of a raw error dump in Settings.
+
 ## v1.8.3 — 2026-12-30
 
 - **Hold hitsounds: press + release only.** Sliders/holds no longer

@@ -1378,6 +1378,22 @@
       allowDowngrade: String(currentVersion || '').includes('-'),
       channel: 'latest' };
   }
+  /* Player-facing update error: never dump raw HttpError/stack
+   * text into Settings (a latest.yml 404 mid-release showed a
+   * wall of JSON). Classify into one short friendly line. */
+  function friendlyUpdateError(err) {
+    const raw = String((err && err.message) || err || '');
+    if (/404|latest\.yml|beta\.yml|Cannot find|not found/i.test(raw)) {
+      return 'Update check failed — a new version may still be publishing. Try again in a few minutes.';
+    }
+    if (/ENOTFOUND|ECONN|ETIMEDOUT|network|offline|getaddrinfo|socket/i.test(raw)) {
+      return 'Update check failed — check your internet connection and try again.';
+    }
+    if (/403|429|rate limit/i.test(raw)) {
+      return 'Update check failed — GitHub is rate-limiting checks right now. Try again later.';
+    }
+    return 'Update check failed — try again in a few minutes.';
+  }
   function adminBuildVersion(baseVersion, runNumber) {
     const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(baseVersion || ''));
     const run = Math.max(1, Math.floor(Number(runNumber) || 1));
@@ -1399,7 +1415,7 @@
     previewPointMs, leadInMs, countInSchedule, countInDisplay,
     volumeHotkey, stepVolume,
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
-    updateChannelConfig, adminBuildVersion,
+    updateChannelConfig, adminBuildVersion, friendlyUpdateError,
     SHORTS_WIDTH, SHORTS_HEIGHT, isPortraitViewport, portraitLayout,
     shortsFeatureEnabled,
     laneFromPoint,
