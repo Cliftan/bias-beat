@@ -1991,3 +1991,92 @@ body.portrait-layout .res-next-daily {
   body.portrait-layout .skin-swatch { width: 44px; height: 44px; }
   body.portrait-layout .settings-preview h3 { font-size: 22px; }
 }
+
+/* ---- Leaderboards + library account ---- */
+.lb-panel {
+  background: rgba(28,20,52,0.72); border: 1px solid var(--line);
+  border-radius: 24px; padding: 16px 20px; margin: 0 0 14px;
+  text-align: left; min-width: 0;
+}
+.lb-panel[hidden] { display: none; }
+.lb-head { display: flex; justify-content: space-between; align-items: baseline;
+  gap: 12px; margin-bottom: 8px; }
+.lb-head h3 { margin: 0; font-size: 17px; color: #fff; }
+.lb-summary { font-weight: 900; color: var(--gold); white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
+.lb-rows { list-style: none; margin: 0; padding: 0; }
+.lb-row {
+  display: grid; align-items: center; gap: 10px; padding: 6px 8px;
+  grid-template-columns: 44px minmax(0,1fr) 34px auto 76px 52px;
+  border-radius: 12px; font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.lb-row:nth-child(odd) { background: rgba(255,255,255,0.04); }
+.lb-row.lb-me { background: linear-gradient(90deg, rgba(255,79,163,.38), rgba(124,92,255,.30));
+  outline: 1px solid var(--accent); font-weight: 800; }
+.lb-rank { font-weight: 900; color: var(--gold); }
+.lb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-you { font-size: 10px; letter-spacing: .8px; background: var(--gold);
+  color: #4a2c00; border-radius: 999px; padding: 2px 7px; vertical-align: 1px; }
+.lb-grade { width: 30px; height: 30px; border-radius: 9px; display: grid;
+  place-items: center; font-weight: 900; font-size: 14px; background: #5b6b8c; color: #fff; }
+.lb-grade.grade-dim { background: rgba(255,255,255,0.12); color: var(--muted); }
+.lb-score { font-weight: 800; text-align: right; }
+.lb-acc, .lb-combo { color: var(--muted); text-align: right; }
+.lb-sep { text-align: center; color: var(--muted); line-height: 1; padding: 2px 0; }
+.lb-empty, .lb-note { color: var(--muted); font-size: 13px; margin: 6px 0; }
+.lb-link { background: none; border: none; padding: 0; cursor: pointer;
+  color: #ffb9d9; font: inherit; font-weight: 800; text-decoration: underline; }
+.lb-retry { margin: 4px 0 6px; }
+/* Song-select compact board: top 5, no combo column, capped height
+ * with its own scroll so it can never crush the binder. */
+.lb-compact { padding: 12px 16px; max-height: 340px; overflow-y: auto;
+  scrollbar-width: none; }
+.lb-compact::-webkit-scrollbar { display: none; }
+.lb-compact .lb-head h3 { font-size: 15px; }
+.lb-compact .lb-row { grid-template-columns: 40px minmax(0,1fr) 30px auto 72px;
+  padding: 4px 6px; font-size: 13.5px; }
+.lb-compact .lb-combo { display: none; }
+.lb-compact .lb-grade { width: 26px; height: 26px; font-size: 12.5px; }
+/* Results board sits between the judgement/best row and the stats. */
+#res-leaderboard { margin-top: 18px; text-align: left; }
+/* Account card (Settings > General) */
+.account-card .account-fields { display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+.account-card .account-fields label { min-width: 0; }
+.account-card .account-fields input { width: 100%; min-width: 0; box-sizing: border-box; }
+.account-card .badge { font-size: 13px; padding: 7px 13px; }
+#account-queue-status { color: var(--gold); font-weight: 700; }
+
+/* Portrait / Shorts: leaderboard + account scale with --u and stay
+ * inside the frame (detail column is fixed-height there, so the
+ * compact board caps + scrolls internally). */
+body.portrait-layout .lb-panel { border-radius: calc(24 * var(--u));
+  padding: calc(20 * var(--u)) calc(24 * var(--u));
+  margin-bottom: calc(14 * var(--u)); }
+body.portrait-layout .lb-head h3 { font-size: calc(27 * var(--u)); }
+body.portrait-layout .lb-summary { font-size: calc(25 * var(--u)); }
+body.portrait-layout .lb-row {
+  grid-template-columns: calc(64 * var(--u)) minmax(0,1fr) calc(48 * var(--u)) auto calc(110 * var(--u));
+  gap: calc(12 * var(--u)); padding: calc(8 * var(--u));
+  font-size: calc(24 * var(--u)); border-radius: calc(14 * var(--u)); }
+body.portrait-layout .lb-combo { display: none; }
+body.portrait-layout .lb-grade { width: calc(44 * var(--u));
+  height: calc(44 * var(--u)); font-size: calc(22 * var(--u));
+  border-radius: calc(12 * var(--u)); }
+body.portrait-layout .lb-empty, body.portrait-layout .lb-note {
+  font-size: calc(21 * var(--u)); }
+body.portrait-layout .lb-compact { max-height: calc(430 * var(--u));
+  overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
+body.portrait-layout .lb-compact .lb-row {
+  grid-template-columns: calc(58 * var(--u)) minmax(0,1fr) calc(42 * var(--u)) auto calc(104 * var(--u));
+  font-size: calc(22 * var(--u)); }
+body.portrait-layout #res-leaderboard { order: 8; width: 100%;
+  margin-top: calc(18 * var(--u)); }
+body.portrait-layout .res-bottom { order: 9; }
+body.portrait-layout .res-stats { order: 10; }
+body.portrait-layout #res-graph { order: 11; }
+body.portrait-layout .results-card .hint { order: 12; }
+body.portrait-layout .account-card .account-fields {
+  grid-template-columns: minmax(0, 1fr); }
+body.portrait-layout .account-card .account-fields input {
+  width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }

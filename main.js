@@ -8,7 +8,7 @@
  * app launches/focuses it and auto-imports (single-instance + argv +
  * macOS open-file, queued until the renderer is ready), and installed
  * builds auto-update from GitHub Releases via electron-updater. */
-const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen, safeStorage } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -1472,6 +1472,155 @@ function runSmoke(window) {
           !document.querySelector('#res-pb').hidden &&
           document.querySelectorAll('#res-judgements .res-judge-row').length === 6 &&
           !!document.querySelector('#res-best-card .res-best-cover');
+        // --- Leaderboards: mock library, never the real network ---
+        const lbEntries = [
+          { rank: 1, username: 'RivalOne', score: 990000, accuracy: 98.1, max_combo: 760, grade: 'S' },
+          { rank: 2, username: 'SmokeUser', score: 900000, accuracy: 96.5, max_combo: 700, grade: 'S' },
+          { rank: 3, username: 'RivalTwo', score: 850000, accuracy: 94.2, max_combo: 650, grade: 'A' }];
+        const lbCalls = [];
+        let lbMode = 'ok';
+        window.BF.leaderboardClient._test.setFetch(async (url, init) => {
+          const path = String(url).replace(window.BF.config.LIBRARY_URL, '');
+          lbCalls.push({ path, method: (init && init.method) || 'GET',
+            auth: init && init.headers && init.headers.Authorization,
+            body: init && init.body ? JSON.parse(init.body) : null });
+          const json = (status, obj) => ({ ok: status >= 200 && status < 300,
+            status, json: async () => obj });
+          if (path.startsWith('/api/auth/login')) {
+            return json(200, { token: 'smoke-token-secret',
+              username: 'SmokeUser', is_admin: false });
+          }
+          if (path.startsWith('/api/me')) return json(200, { username: 'SmokeUser', is_admin: false });
+          if (path.startsWith('/api/auth/logout')) return json(200, { ok: true });
+          if (path.startsWith('/api/scores')) {
+            if (lbMode === 'offline') throw new Error('network down');
+            if (lbMode === 'unmatched') return json(404, { error: 'unmatched map' });
+            return json(200, { matched: true, accepted: true, improved: true,
+              rank: 2, total: 3, entries: lbEntries });
+          }
+          if (path.startsWith('/api/leaderboard')) {
+            if (lbMode === 'unmatched') {
+              return json(200, { matched: false, entries: [], total: 0, me: null });
+            }
+            return json(200, { matched: true, total: 3,
+              me: lbEntries[1], entries: lbEntries });
+          }
+          return json(404, { error: 'unknown path' });
+        });
+        out.lbAccountUi = !!document.querySelector(
+            '[data-panel="general"] #account-card') &&
+          !!document.querySelector('#btn-account-signin') &&
+          !!document.querySelector('#btn-account-register') &&
+          /Not signed in/.test(document.querySelector('#account-status').textContent);
+        const lbMap = window.BF.state.maps.find(m => m.source === 'custom');
+        document.querySelector('#search').value = '';
+        document.querySelector('#filter-source').value = 'all';
+        document.querySelector('#filter-keys').value = 'all';
+        window.BF.state.selectedId = lbMap.id;
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(800); // detail debounce + mock fetch
+        const detailLb = document.querySelector('#detail-leaderboard');
+        out.lbGuestDetail = !detailLb.hidden &&
+          detailLb.querySelectorAll('.lb-row').length === 3 &&
+          /Viewing as guest/.test(detailLb.textContent) &&
+          lbCalls.some(c => c.path.startsWith('/api/leaderboard') && !c.auth);
+        // Sign in through the Settings > General account card.
+        window.BF.ensureSettingsInit();
+        window.BF.showScreen('settings');
+        document.querySelector('[data-tab="general"]').click();
+        document.querySelector('#account-username').value = 'SmokeUser';
+        document.querySelector('#account-password').value = 'smoke-password';
+        document.querySelector('#btn-account-signin').click();
+        await sleep(500);
+        out.lbSignIn = window.BF.state.account &&
+          window.BF.state.account.username === 'SmokeUser' &&
+          !document.querySelector('#account-signed-in').hidden &&
+          document.querySelector('#account-password').value === '' &&
+          document.querySelector('#profile-name').textContent === 'SmokeUser' &&
+          lbCalls.some(c => c.path === '/api/auth/login' &&
+            c.body.username === 'SmokeUser');
+        await window.BF.flushSave();
+        await sleep(600); // let any in-flight debounced write land
+        const lbSaved = await window.BF.storage.loadData();
+        out.lbTokenNotInData = !JSON.stringify(lbSaved).includes('smoke-token-secret') &&
+          lbSaved.account && lbSaved.account.username === 'SmokeUser' &&
+          Array.isArray(lbSaved.scoreQueue);
+        // safeStorage IPC roundtrip (or graceful unavailable).
+        const authStoreRes = await window.biasBeatAPI.authStore('smoke-ipc-token');
+        if (authStoreRes && authStoreRes.ok) {
+          const loaded = await window.biasBeatAPI.authLoad();
+          await window.biasBeatAPI.authClear();
+          const cleared = await window.biasBeatAPI.authLoad();
+          await window.biasBeatAPI.authStore('smoke-token-secret');
+          out.lbAuthIpc = loaded === 'smoke-ipc-token' && cleared === null;
+        } else {
+          out.lbAuthIpc = !!(authStoreRes && authStoreRes.reason === 'unavailable');
+        }
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(800);
+        out.lbDetailMe = !!detailLb.querySelector('.lb-row.lb-me') &&
+          /#2 of 3/.test(detailLb.textContent);
+        const lbResult = (score, extra) => Object.assign({
+          mapId: lbMap.id, title: lbMap.title, artist: lbMap.artist,
+          creator: lbMap.creator, difficultyName: lbMap.difficultyName,
+          keys: lbMap.keys, noteCount: lbMap.notes.length, rate: 1,
+          mods: { mirror: false, random: false, noFail: false },
+          grade: 'S', score, accuracy: 96.5, maxCombo: 700,
+          counts: { Marvelous: 700, Perfect: 90, Great: 20, Good: 2, Bad: 0, Miss: 0 },
+          errors: [0, 5], isPersonalBest: false }, extra || {});
+        window.BF.showResults(lbResult(900000), false);
+        await sleep(600);
+        const resLb = document.querySelector('#res-leaderboard');
+        const scoreCall = lbCalls.find(c => c.path === '/api/scores');
+        out.lbResultsSubmit = !resLb.hidden &&
+          resLb.querySelectorAll('.lb-row').length === 3 &&
+          !!resLb.querySelector('.lb-row.lb-me') &&
+          /#2 of 3/.test(resLb.textContent) &&
+          /Score submitted/.test(resLb.textContent) &&
+          window.BF.leaderboardClient._test.state().queueLength === 0 &&
+          !!scoreCall && scoreCall.auth === 'Bearer smoke-token-secret' &&
+          scoreCall.body.mapper === lbMap.creator &&
+          scoreCall.body.note_count === lbMap.notes.length &&
+          scoreCall.body.max_combo === 700;
+        // Offline: score queues persistently, then flushes on retry.
+        lbMode = 'offline';
+        window.BF.showResults(lbResult(950000), false);
+        await sleep(600);
+        await window.BF.flushSave();
+        await sleep(600);
+        const lbQueued = await window.BF.storage.loadData();
+        out.lbQueueOffline = lbQueued.scoreQueue.length === 1 &&
+          lbQueued.scoreQueue[0].payload.score === 950000 &&
+          lbQueued.scoreQueue[0].username === 'SmokeUser' &&
+          /queued/.test(resLb.textContent);
+        lbMode = 'ok';
+        await window.BF.leaderboardClient.flushQueue({ force: true });
+        out.lbQueueFlush =
+          window.BF.leaderboardClient._test.state().queueLength === 0;
+        // Unmatched map: 404 drops the queue entry, panel explains.
+        lbMode = 'unmatched';
+        window.BF.showResults(lbResult(800000, { title: 'No Such Song XYZ' }), false);
+        await sleep(600);
+        out.lbUnmatched = /Not in the library yet/.test(resLb.textContent) &&
+          window.BF.leaderboardClient._test.state().queueLength === 0;
+        lbMode = 'ok';
+        // Rate plays never submit.
+        const scoreCallsBefore = lbCalls.filter(c => c.path === '/api/scores').length;
+        window.BF.showResults(lbResult(999999, { rate: 1.1 }), false);
+        await sleep(600);
+        out.lbIneligible = /1\.00x only/.test(resLb.textContent) &&
+          lbCalls.filter(c => c.path === '/api/scores').length === scoreCallsBefore;
+        // Sign out through the account card.
+        window.BF.showScreen('settings');
+        document.querySelector('[data-tab="general"]').click();
+        document.querySelector('#btn-account-signout').click();
+        await sleep(500);
+        out.lbSignOut = window.BF.state.account === null &&
+          !document.querySelector('#account-signed-out').hidden &&
+          lbCalls.some(c => c.path === '/api/auth/logout');
+        window.BF.leaderboardClient._test.setFetch(null);
+        window.BF.showScreen('stage'); window.BF.renderSongList();
+        await sleep(150);
         // --- Shorts admin-only gate: public build hides it ---
         out.shortsHiddenPublic = window.BF.config.ADMIN_BUILD === false &&
           document.querySelector('#nav-shorts').hidden &&
@@ -1774,7 +1923,12 @@ function runSmoke(window) {
         checks.favouriteToggle && checks.favouriteFilter && checks.favouriteKeyToggle &&
         checks.biasPick && checks.biasFilter && checks.biasPicker && checks.biasCustom &&
         checks.favBiasPersisted &&
-        checks.encoreResults;
+        checks.encoreResults &&
+        checks.lbAccountUi && checks.lbGuestDetail && checks.lbSignIn &&
+        checks.lbTokenNotInData && checks.lbAuthIpc && checks.lbDetailMe &&
+        checks.lbResultsSubmit && checks.lbQueueOffline &&
+        checks.lbQueueFlush && checks.lbUnmatched && checks.lbIneligible &&
+        checks.lbSignOut;
       console.log('SMOKE ' + (ok ? 'PASS' : 'FAIL') + ' consoleErrors=' + JSON.stringify(errors));
       app.exit(ok ? 0 : 1);
     } catch (err) {
@@ -1788,7 +1942,48 @@ function runSmoke(window) {
 ipcMain.handle('data:load', () => getDataStore().load());
 ipcMain.handle('data:save', (_e, data) => {
   if (data && data.settings) writeFpsCapSidecar(String(data.settings.fpsCap));
+  // Defense in depth: an auth token must never persist in data.json
+  // (it belongs in the safeStorage file below), even if a renderer
+  // bug ever put one in the payload.
+  if (data && typeof data === 'object') {
+    delete data.token; delete data.authToken;
+    if (data.account && typeof data.account === 'object') {
+      delete data.account.token; delete data.account.authToken;
+    }
+  }
   return getDataStore().save(data);
+});
+/* Library auth token, encrypted with Electron safeStorage (DPAPI on
+ * Windows, Keychain on macOS, libsecret/kwallet on Linux) into a
+ * dedicated userData file. If OS encryption is unavailable we refuse
+ * to persist rather than write a plaintext token; the renderer then
+ * keeps the session in memory only. */
+function authTokenFile() { return path.join(dataDir(), 'auth-token.bin'); }
+ipcMain.handle('auth:store', async (_e, token) => {
+  const value = String(token || '');
+  if (!value || value.length > 4096) return { ok: false, reason: 'invalid' };
+  if (!safeStorage.isEncryptionAvailable()) {
+    return { ok: false, reason: 'unavailable' };
+  }
+  await fs.promises.mkdir(dataDir(), { recursive: true });
+  const tmp = authTokenFile() + '.tmp-' + process.pid;
+  await fs.promises.writeFile(tmp, safeStorage.encryptString(value),
+    { mode: 0o600 });
+  await fs.promises.rename(tmp, authTokenFile());
+  return { ok: true, encrypted: true };
+});
+ipcMain.handle('auth:load', async () => {
+  try {
+    const buf = await fs.promises.readFile(authTokenFile());
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    return safeStorage.decryptString(buf) || null;
+  } catch {
+    return null; // missing or undecryptable: treated as signed out
+  }
+});
+ipcMain.handle('auth:clear', async () => {
+  try { await fs.promises.unlink(authTokenFile()); } catch { /* already gone */ }
+  return true;
 });
 /* Renderer finished flushing its pending save during close:
  * wait for the write queue to drain, then let the window close. */
@@ -1927,9 +2122,11 @@ ipcMain.handle('app:open-user-data', async () => {
   const err = await shell.openPath(dataDir());
   return err || true;
 });
-ipcMain.handle('app:open-library', async () => {
-  // Allowlisted external link only (config LIBRARY_URL).
-  await shell.openExternal(config.LIBRARY_URL);
+ipcMain.handle('app:open-library', async (_e, libraryPath) => {
+  // Allowlisted external links only: library root + register page.
+  const allowed = ['/', '/register'];
+  const suffix = allowed.includes(libraryPath) ? libraryPath : '/';
+  await shell.openExternal(config.LIBRARY_URL + (suffix === '/' ? '' : suffix));
   return true;
 });
 ipcMain.handle('update:set-auto-check', (_e, on) => {
@@ -1985,7 +2182,8 @@ ipcMain.handle('skin:import', async () => {
 });
 ipcMain.handle('app:info', () => ({
   name: config.APP_NAME, userData: dataDir(), version: app.getVersion(),
-  packaged: app.isPackaged, updateState, appliedFpsCap, adminTestChannel
+  packaged: app.isPackaged, updateState, appliedFpsCap, adminTestChannel,
+  smoke: !!process.env.BIASBEAT_SMOKE
 }));
 /* Relaunch so a changed FPS cap's Chromium switches take effect.
  * Renderer flushes its save first; drain the write queue here too. */

@@ -139,6 +139,11 @@
       G.startAtMs = 0;
     }
     const mods = { mirror: settings.mirror, random: settings.random, randomSeed: Date.now() % 100000 };
+    // Captured at stage start for the result/leaderboard payload:
+    // settings could change mid-play, the play's mods cannot.
+    G.mods = { mirror: !!settings.mirror, random: !!settings.random,
+      noFail: !!G.settings.noFail };
+    G.rate = settings.rate;
     G.notes = logic.applyMods(map.notes, map.keys, mods).map(n => Object.assign({}, n, {
       judged: n.time < G.startAtMs,
       holdState: n.time < G.startAtMs && n.endTime != null ? 'skipped' : null,
@@ -500,11 +505,14 @@
     const acc = logic.accuracy(G.counts);
     const result = {
       mapId: G.map.id, title: G.map.title, artist: G.map.artist,
-      difficultyName: G.map.difficultyName, keys: G.map.keys,
+      creator: G.map.creator, difficultyName: G.map.difficultyName,
+      keys: G.map.keys, noteCount: G.map.notes.length,
       score: G.score, accuracy: Math.round(acc * 100) / 100,
       grade: logic.grade(acc, G.counts.Miss), maxCombo: G.maxCombo,
       counts: Object.assign({}, G.counts), errors: G.errors.slice(),
-      rate: G.settings.rate, date: new Date().toISOString()
+      rate: G.rate != null ? G.rate : G.settings.rate,
+      mods: G.mods || { mirror: false, random: false, noFail: false },
+      date: new Date().toISOString()
     };
     if (!G.testPlay) window.BF.recordScore(result);
     window.BF.showResults(result, G.returnTo === 'editor');

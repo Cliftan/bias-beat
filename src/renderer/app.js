@@ -9,6 +9,9 @@
   const state = {
     settings: logic.mergeSettings(null, config.APP_VERSION, config.ADMIN_BUILD),
     scores: {},       // mapId -> best result
+    account: null,    // library account {username,isAdmin}; token NEVER here
+    scoreQueue: [],   // pending leaderboard submissions (per account)
+    submittedScores: {}, // queueKey -> best score server accepted
     favourites: [],   // beatmap set keys (see setKeyFor)
     customMaps: [],
     tutorialDone: {}, // tutorialId -> true
@@ -38,6 +41,8 @@
     // and a newer change during the async save re-marks dirty.
     const payload = JSON.parse(JSON.stringify({
       settings: state.settings, scores: state.scores,
+      account: state.account, scoreQueue: state.scoreQueue,
+      submittedScores: state.submittedScores,
       favourites: state.favourites,
       customMaps: state.customMaps, tutorialDone: state.tutorialDone,
       seenTutorialPrompt: state.seenTutorialPrompt }));
@@ -307,6 +312,7 @@
     state.settings.biasArtist = logic.sanitizeBiasArtist(name);
     saveDataSoon();
     renderBiasPicker();
+    if (window.BF.leaderboardClient) window.BF.leaderboardClient.renderAccount();
     updateProfileCard();
     renderSongList();
     toast(state.settings.biasArtist
@@ -380,6 +386,12 @@
   function updateProfileCard() {
     const sub = $('profile-sub');
     if (!sub) return;
+    const accountName = state.account && state.account.username;
+    const nameEl = $('profile-name');
+    if (nameEl) nameEl.textContent = accountName || 'Cliftan';
+    const avatarEl = document.querySelector('.profile-avatar');
+    if (avatarEl) avatarEl.textContent =
+      (accountName || 'Cliftan').trim().charAt(0).toUpperCase() || 'C';
     const bests = Object.values(state.scores || {});
     const sRanks = bests.filter(b => b.grade === 'S').length;
     const level = 1 + Math.floor(Math.sqrt(bests.length * 4));
@@ -409,6 +421,7 @@
       pickSub.textContent = parts.length ? parts.join(' · ') : 'Your stage, your pick';
     }
   }
+  window.BF.updateProfileCard = updateProfileCard;
 
   /* ---------- maps ---------- */
   /* v1.7.3 launch fix: cleanMap() copies+sorts every note and
@@ -857,7 +870,11 @@
     const map = selectedMap();
     const set = selectedSet();
     const el = $('detail-card');
-    if (!map || !set) { el.innerHTML = '<p class="hint">No stage selected.</p>'; return; }
+    if (!map || !set) {
+      el.innerHTML = '<p class="hint">No stage selected.</p>';
+      if (window.BF.leaderboardClient) window.BF.leaderboardClient.renderDetail(null);
+      return;
+    }
     const preview = logic.previewPointMs(map, PREVIEW_CLIP_MS);
     const setIdx = state.visibleSets.findIndex(x => x.key === set.key);
     const cardNo = String(setIdx + 1).padStart(2, '0') + '/' +
@@ -998,6 +1015,7 @@
       renderSongList();
     };
     updatePreviewUi();
+    if (window.BF.leaderboardClient) window.BF.leaderboardClient.renderDetail(map);
   }
 
   function updateKeysHint() {
@@ -1539,6 +1557,14 @@
     };
     $('res-stage').onclick = () => { showScreen('stage'); renderSongList(); };
     $('res-editor').onclick = () => { showScreen('editor'); window.BF.editor.onReturnFromTestPlay(); };
+    // Leaderboard: enqueue + submit in background, panel fills in
+    // async. Tutorials and editor test-play never submit.
+    if (window.BF.leaderboardClient) {
+      window.BF.leaderboardClient.handleResults(result, {
+        fromEditor: !!fromEditor,
+        tutorial: !!(finishedMap && isTutorial(finishedMap))
+      });
+    }
   }
   window.BF.showResults = showResults;
 
@@ -2121,6 +2147,7 @@
     renderSettingsLabels();
     applySettingsGlobal();
   }
+  window.BF.renderSettings = renderSettings;
   /* FPS cap: crossing display<->uncapped needs a relaunch (Chromium
    * switches are read at startup); uncapped-to-uncapped is live. */
   function updateFpsCapUi() {
@@ -3188,6 +3215,10 @@
       if (saved) {
         state.settings = logic.mergeSettings(saved.settings, config.APP_VERSION, config.ADMIN_BUILD);
         state.scores = saved.scores || {};
+        state.account = window.BF.leaderboard.sanitizeAccount(saved.account);
+        state.scoreQueue = window.BF.leaderboard.sanitizeQueue(saved.scoreQueue);
+        state.submittedScores =
+          window.BF.leaderboard.sanitizeSubmitted(saved.submittedScores);
         state.favourites = logic.sanitizeFavourites(saved.favourites);
         state.customMaps = Array.isArray(saved.customMaps) ? saved.customMaps : [];
         state.tutorialDone = saved.tutorialDone && typeof saved.tutorialDone === 'object' ? saved.tutorialDone : {};
@@ -3199,6 +3230,11 @@
       try {
         const info = await window.biasBeatAPI.appInfo();
         if (info && info.appliedFpsCap) state.appliedFpsCap = info.appliedFpsCap;
+        // Smoke runs must never hit the real library; the smoke
+        // installs a mock fetch before exercising leaderboards.
+        if (info && info.smoke && window.BF.leaderboardClient) {
+          window.BF.leaderboardClient.setNetworkEnabled(false);
+        }
       } catch (e) { /* display default */ }
     }
     // v1.7.3 launch: paint the binder first. Editor bindings,
@@ -3213,6 +3249,9 @@
     } else if (state.settings.fullscreen && window.biasBeatAPI && window.biasBeatAPI.setFullscreen) {
       window.biasBeatAPI.setFullscreen(true);
     }
+    // Account restore + queue flush run in the background; the
+    // binder paints first and panels fill in when the library answers.
+    if (window.BF.leaderboardClient) window.BF.leaderboardClient.init();
     renderSongList();
     const idle = window.requestIdleCallback
       ? cb => requestIdleCallback(cb, { timeout: 2500 })
