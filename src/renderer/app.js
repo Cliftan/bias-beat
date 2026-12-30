@@ -325,7 +325,7 @@
     const chosen = chosenBias();
     const options = logic.artistOptions(
       allMaps().filter(m => !isTutorial(m)));
-    sel.innerHTML = '<option value="">Auto — highest-scoring stage</option>' +
+    sel.innerHTML = '<option value="">Auto — best stage</option>' +
       options.map(o => '<option value="' + escapeHtml(o.name) + '">♥ ' +
         escapeHtml(o.name) + ' (' + o.count + ')</option>').join('');
     const match = options.find(o => logic.isBiasArtist(o.name, chosen));
@@ -334,7 +334,7 @@
     if (custom && document.activeElement !== custom) {
       custom.value = chosen && !match ? chosen : '';
       custom.placeholder = chosen && match
-        ? 'Or type a different group…' : 'Or type a group…';
+        ? 'Different group…' : 'Type a group…';
     }
   }
   window.BF.renderBiasPicker = renderBiasPicker;
@@ -2015,6 +2015,60 @@
   }
   window.BF.setShortsMode = setShortsMode;
   window.BF.refreshPortraitClass = refreshPortraitClass;
+
+  /* Portrait scrolling: the lobby detail column is fixed and only
+   * the binder scrolls, so a wheel over the detail (most of the
+   * frame) did nothing. Forward it to the binder. Mouse drag also
+   * scrolls portrait containers (touch uses native pan-y);
+   * gameplay canvas is never involved. */
+  const PORTRAIT_SCrollers = '#song-list, #screen-settings, ' +
+    '#screen-editor, #screen-results, .markers';
+  window.addEventListener('wheel', e => {
+    if (!document.body.classList.contains('portrait-layout')) return;
+    if (e.altKey || !e.deltaY) return;
+    const stage = $('screen-stage');
+    if (!stage || !stage.classList.contains('active')) return;
+    if (e.target.closest && e.target.closest(
+      '#song-list, select, input, textarea')) return;
+    const list = $('song-list');
+    if (!list) return;
+    list.scrollTop += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
+  let dragScroll = null;
+  let suppressClickUntil = 0;
+  document.addEventListener('pointerdown', e => {
+    if (!document.body.classList.contains('portrait-layout')) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest && e.target.closest(
+      'button, select, input, textarea, a, canvas, .diff-row, ' +
+      '.difficulty-row, .mod-pill, .settings-tab')) return;
+    const box = e.target.closest
+      ? e.target.closest(PORTRAIT_SCrollers) : null;
+    if (!box || box.scrollHeight <= box.clientHeight) return;
+    dragScroll = { box, y: e.clientY, top: box.scrollTop, moved: false };
+  }, true);
+  document.addEventListener('pointermove', e => {
+    if (!dragScroll) return;
+    const dy = e.clientY - dragScroll.y;
+    if (Math.abs(dy) > 6) dragScroll.moved = true;
+    if (dragScroll.moved) {
+      dragScroll.box.scrollTop = dragScroll.top - dy;
+      e.preventDefault();
+    }
+  }, true);
+  document.addEventListener('pointerup', () => {
+    if (dragScroll && dragScroll.moved) {
+      suppressClickUntil = Date.now() + 250;
+    }
+    dragScroll = null;
+  }, true);
+  document.addEventListener('click', e => {
+    if (Date.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
 
   function applySettingsGlobal() {
     const s = state.settings;

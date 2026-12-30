@@ -1480,6 +1480,59 @@ function runSmoke(window) {
           document.body.classList.contains('portrait-layout') &&
           document.querySelector('#nav-shorts').getAttribute('aria-pressed') === 'true' &&
           window.BF.state.settings.shortsMode === true;
+        // Portrait settings: no tab/card/control may overflow its
+        // box horizontally (bias dropdown/input clipped, 2026-12-29).
+        document.querySelector('#nav-settings').click();
+        await sleep(200);
+        out.portraitSettingsNoOverflow = (() => {
+          const bad = [];
+          for (const tab of document.querySelectorAll('.settings-tab')) {
+            tab.click();
+            const els = document.querySelectorAll(
+              '#screen-settings .settings-rail, #screen-settings .bias-pick-card,' +
+              '#bias-artist-select, #bias-artist-custom,' +
+              '#screen-settings .settings-panel.active,' +
+              '#screen-settings .settings-panel.active label.row,' +
+              '#screen-settings .settings-panel.active .btn-row');
+            for (const el of els) {
+              if (el.scrollWidth > el.clientWidth + 1) {
+                bad.push(tab.dataset.tab + ':' + (el.id || el.className) +
+                  ' ' + el.scrollWidth + '>' + el.clientWidth);
+              }
+            }
+          }
+          if (bad.length) console.warn('settings overflow', bad.join(', '));
+          return bad.length === 0;
+        })();
+        // Portrait scroll: binder/settings/editor/results must
+        // actually move (wheel/touch/drag all ride on this).
+        out.portraitScroll = (() => {
+          const targets = [['stage', '#song-list'],
+            ['settings', '#screen-settings'], ['editor', '#screen-editor'],
+            ['results', '#screen-results']];
+          const results = {};
+          for (const [screen, sel] of targets) {
+            window.BF.showScreen(screen);
+            const el = document.querySelector(sel);
+            const spacer = document.createElement('div');
+            spacer.style.cssText = 'height:2400px;flex:none';
+            el.appendChild(spacer);
+            el.scrollTop = 0;
+            el.scrollTop = 320;
+            const cs = getComputedStyle(el);
+            results[screen] = el.scrollTop > 200 &&
+              cs.overflowY === 'auto' && cs.touchAction === 'pan-y';
+            results[screen + 'Debug'] = [el.scrollTop, el.scrollHeight,
+              el.clientHeight, cs.overflowY, cs.touchAction].join('/');
+            el.scrollTop = 0;
+            spacer.remove();
+          }
+          window.BF.showScreen('stage');
+          out.portraitScrollDebug = results;
+          const pass = targets.every(([screen]) => results[screen]);
+          if (!pass) console.warn('portrait scroll', JSON.stringify(results));
+          return pass;
+        })();
         const t1b = window.BF.state.maps.find(m => m.id === 'tutorial-1');
         await window.BF.startGame(t1b, {});
         await sleep(600);
@@ -1531,7 +1584,13 @@ function runSmoke(window) {
         /* BIASBEAT_SMOKE_SHORTS=1: same captures at native
          * 1080x1920 content size with Shorts mode on. */
         const shortsShots = !!process.env.BIASBEAT_SMOKE_SHORTS;
-        if (shortsShots) window.setContentSize(1080, 1920);
+        // Optional WxH override (narrow-portrait captures, dev only).
+        const sizeOverride = /^(\d+)x(\d+)$/.exec(
+          process.env.BIASBEAT_SMOKE_SIZE || '');
+        if (sizeOverride) {
+          window.setMinimumSize(320, 480);
+          window.setContentSize(Number(sizeOverride[1]), Number(sizeOverride[2]));
+        } else if (shortsShots) window.setContentSize(1080, 1920);
         else window.setSize(1600, 1000);
         const shot = async name => {
           // Software rendering can starve the screen-in animation;
@@ -1607,6 +1666,11 @@ function runSmoke(window) {
         await window.webContents.executeJavaScript(
           "document.querySelector('#nav-settings').click(); document.querySelector('[data-tab=audio]').click();");
         await shot('settings.png');
+        await window.webContents.executeJavaScript(
+          "document.querySelector('#screen-settings').scrollTop = 900;");
+        await shot('settings-scrolled.png');
+        await window.webContents.executeJavaScript(
+          "document.querySelector('#screen-settings').scrollTop = 0;");
         await window.webContents.executeJavaScript(`window.BF.showResults({
           mapId: 'shot-bp-come', title: 'Bloody Paradise', artist: 'ENHYPEN',
           difficultyName: 'Comeback', keys: 4, rate: 1, grade: 'S', score: 1248530,
@@ -1675,7 +1739,9 @@ function runSmoke(window) {
         checks.lobbyCoversAfterPlay &&
         checks.hitsoundDefault && checks.hitsoundVoicesFire && checks.hitsoundTestButton &&
         checks.shortsHiddenPublic && checks.shortsBlockedPublic &&
-        checks.shortsToggle && checks.shortsLayout && checks.touchLaneDown &&
+        checks.shortsToggle && checks.shortsLayout &&
+        checks.portraitSettingsNoOverflow && checks.portraitScroll &&
+        checks.touchLaneDown &&
         checks.touchLaneUp && checks.shortsGameplayCentered &&
         checks.shortsPersisted && checks.shortsExit &&
         checks.timingPointAdded && checks.timingSnapShifts &&
