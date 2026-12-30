@@ -1,13 +1,17 @@
 name: Admin test build (prerelease)
 
 # Admin test channel build for Clifton (see RELEASES.md). Manual
-# trigger only. Publishes a GitHub *prerelease* (never "latest"):
-# stable installs ignore prereleases, installs with Settings ->
-# General -> "Admin test channel" on auto-update to it.
-# Version is <next-patch>-beta.<run-number> (e.g. 1.7.4-beta.42):
-# above the current stable, below that patch's stable release.
-# The beta component is electron-updater's channel mechanism;
-# user-facing naming is "Admin test channel".
+# trigger only. Admin builds are PRIVATE: they publish to the
+# private Cliftan/bias-beat-admin repo, never to this public
+# repo (public prereleases were publicly downloadable; all old
+# ones were deleted 2026-12-30).
+# Publishing needs the ADMIN_RELEASE_TOKEN Actions secret: a
+# fine-grained PAT scoped to bias-beat-admin only, Contents:
+# read/write. Without it the workflow still builds and uploads
+# the installer as a workflow artifact, and Muse publishes it
+# to bias-beat-admin manually with gh.
+# Version is <next-patch>-beta.<run-number>; the beta component
+# is electron-updater's channel mechanism.
 
 on:
   workflow_dispatch:
@@ -20,11 +24,13 @@ on:
 run-name: Admin test build ${{ github.sha }} ${{ inputs.note }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   admin-build-windows:
     runs-on: windows-latest
+    env:
+      ADMIN_RELEASE_TOKEN: ${{ secrets.ADMIN_RELEASE_TOKEN }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -44,40 +50,50 @@ jobs:
       - name: Stamp admin version (CI only, not committed)
         run: node tools/stamp-admin-version.js
 
-      # Pre-create tag+prerelease: electron-builder's parallel
-      # publish tasks otherwise race creating the release (one
-      # wins, the other fails 422 "valid tag") and can leave a
-      # half-uploaded prerelease on the admin feed.
-      - name: Pre-create admin prerelease
+      # Pre-create tag+prerelease in the PRIVATE repo:
+      # electron-builder's parallel publish tasks otherwise race
+      # creating the release and can leave a half-uploaded
+      # prerelease on the admin feed.
+      - name: Pre-create admin prerelease (private repo)
+        if: ${{ env.ADMIN_RELEASE_TOKEN != '' }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.ADMIN_RELEASE_TOKEN }}
           NOTE: ${{ inputs.note }}
         run: |
-          $notes = "Admin test build from commit $env:GITHUB_SHA. " +
-            "Installs with Settings -> General -> Admin test channel on " +
-            "auto-update to this; stable installs ignore it. $env:NOTE"
-          gh release create "$env:ADMIN_TAG" --prerelease `
-            --target "$env:GITHUB_SHA" `
+          $notes = "Admin test build from commit $env:GITHUB_SHA " +
+            "(Cliftan/bias-beat). Installs with Settings -> General " +
+            "-> Admin test channel on auto-update to this. $env:NOTE"
+          gh release create "$env:ADMIN_TAG" --repo Cliftan/bias-beat-admin `
+            --prerelease `
             --title "Admin test build $env:ADMIN_VERSION" --notes $notes
 
-      - name: Build NSIS installer and publish prerelease
+      - name: Build NSIS installer and publish to private repo
+        if: ${{ env.ADMIN_RELEASE_TOKEN != '' }}
         run: npx electron-builder --win nsis --x64 --publish always
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.ADMIN_RELEASE_TOKEN }}
           EP_PRE_RELEASE: 'true'
 
-      - name: Add latest.yml copy + label the prerelease
+      - name: Build NSIS installer (artifact only, no release token)
+        if: ${{ env.ADMIN_RELEASE_TOKEN == '' }}
+        run: |
+          echo "::warning::ADMIN_RELEASE_TOKEN secret not set - building artifact only. Publish dist/ to Cliftan/bias-beat-admin manually (gh release create)."
+          npx electron-builder --win nsis --x64 --publish never
+
+      - name: Add latest.yml copy to the private prerelease
+        if: ${{ env.ADMIN_RELEASE_TOKEN != '' }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NOTE: ${{ inputs.note }}
+          GH_TOKEN: ${{ secrets.ADMIN_RELEASE_TOKEN }}
         run: |
-          # beta.yml is the channel file admin installs fetch;
-          # latest.yml copy keeps generic tooling working.
+          # PrivateGitHubProvider fetches latest.yml (it ignores
+          # the beta channel name), so the copy is required, not
+          # just generic tooling. beta.yml stays for parity.
           Copy-Item dist/beta.yml dist/latest.yml -Force
-          gh release upload "$env:ADMIN_TAG" dist/latest.yml --clobber
-          gh release view "$env:ADMIN_TAG"
+          gh release upload "$env:ADMIN_TAG" dist/latest.yml `
+            --repo Cliftan/bias-beat-admin --clobber
+          gh release view "$env:ADMIN_TAG" --repo Cliftan/bias-beat-admin
 
       - name: Upload admin installer artifact
         uses: actions/upload-artifact@v4
@@ -85,6 +101,7 @@ jobs:
           name: BiasBeat-Admin-${{ env.ADMIN_VERSION }}-${{ github.sha }}
           path: |
             dist/BiasBeat-Setup-*.exe
+            dist/*.blockmap
             dist/beta.yml
             dist/latest.yml
           if-no-files-found: error

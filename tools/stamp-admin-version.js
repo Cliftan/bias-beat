@@ -24,6 +24,12 @@ if (process.argv.includes('--dry-run')) {
   process.exit(0);
 }
 pkg.version = version;
+// Admin builds publish to / update from the PRIVATE repo, so
+// installers are not publicly downloadable. The baked-in feed
+// is only a fallback: main.js switches feeds at runtime and
+// supplies the token from Clifton's PC (never baked in).
+pkg.build.publish[0].repo = 'bias-beat-admin';
+pkg.build.publish[0].private = true;
 pkg.build.publish[0].releaseType = 'prerelease';
 pkg.build.publish[0].channel = 'beta';
 fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');

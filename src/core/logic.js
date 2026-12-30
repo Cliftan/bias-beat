@@ -1418,6 +1418,27 @@
       allowDowngrade: String(currentVersion || '').includes('-'),
       channel: 'latest' };
   }
+  /* Which GitHub repo the updater reads. Admin test builds live
+   * in the PRIVATE Cliftan/bias-beat-admin repo (2026-12-30:
+   * prereleases on the public repo were publicly downloadable).
+   * Only an admin build with the channel on points there, and
+   * only with a token read locally on Clifton's PC (never baked
+   * into any build). Channel off in an admin build points back
+   * at the public repo so it can roll onto / return to stable.
+   * Public builds return null: main.js leaves their baked-in
+   * public feed completely untouched. */
+  function updateFeedConfig(adminTestChannel, adminBuild, token) {
+    if (adminBuild !== true) return null;
+    if (adminTestChannel) {
+      const feed = { provider: 'github', owner: 'Cliftan',
+        repo: 'bias-beat-admin', private: true, channel: 'beta' };
+      const t = String(token || '').trim();
+      if (t) feed.token = t;
+      return feed;
+    }
+    return { provider: 'github', owner: 'Cliftan',
+      repo: 'bias-beat', channel: 'latest' };
+  }
   /* Player-facing update error: never dump raw HttpError/stack
    * text into Settings (a latest.yml 404 mid-release showed a
    * wall of JSON). Classify into one short friendly line. */
@@ -1455,7 +1476,7 @@
     previewPointMs, leadInMs, countInSchedule, countInDisplay,
     volumeHotkey, stepVolume,
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
-    updateChannelConfig, adminBuildVersion, friendlyUpdateError,
+    updateChannelConfig, updateFeedConfig, adminBuildVersion, friendlyUpdateError,
     SHORTS_WIDTH, SHORTS_HEIGHT, isPortraitViewport, portraitLayout,
     shortsFeatureEnabled,
     laneFromPoint,

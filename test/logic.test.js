@@ -475,6 +475,20 @@ test('admin test channel: admin-build only, defaults, config, ordering', () => {
     { allowPrerelease: false, allowDowngrade: false, channel: 'latest' });
   assert.deepEqual(logic.updateChannelConfig(true, '1.7.4-beta.42', 'yes'),
     { allowPrerelease: false, allowDowngrade: true, channel: 'latest' });
+  // Feed config: admin builds read betas from the private repo
+  // (token only when one is supplied locally); channel off reads
+  // public stable; public builds get null (baked-in feed kept).
+  assert.deepEqual(logic.updateFeedConfig(true, true, ' tok '),
+    { provider: 'github', owner: 'Cliftan', repo: 'bias-beat-admin',
+      private: true, channel: 'beta', token: 'tok' });
+  assert.deepEqual(logic.updateFeedConfig(true, true, ''),
+    { provider: 'github', owner: 'Cliftan', repo: 'bias-beat-admin',
+      private: true, channel: 'beta' });
+  assert.deepEqual(logic.updateFeedConfig(false, true, 'tok'),
+    { provider: 'github', owner: 'Cliftan', repo: 'bias-beat',
+      channel: 'latest' });
+  assert.equal(logic.updateFeedConfig(true, false, 'tok'), null);
+  assert.equal(logic.updateFeedConfig(true, undefined, 'tok'), null);
   // Version scheme: next patch prerelease, run-ordered.
   // Friendly update errors: no raw HttpError dump reaches Settings.
   const e404 = logic.friendlyUpdateError(new Error('HttpError: 404 Not Found latest.yml {"stack":"x"}'));

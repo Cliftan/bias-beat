@@ -44,10 +44,16 @@ his install auto-updates to test builds, players stay on stable.
   `gh workflow run test-build.yml -f note="..."`). It runs tests,
   stamps an admin version in CI only (not committed), builds the
   NSIS installer on Windows, and publishes a GitHub
-  **prerelease** with installer + `beta.yml` + `latest.yml` copy
-  + blockmap, titled "Admin test build <version>" with the
-  commit SHA in the notes. The installer is also uploaded as a
-  workflow artifact (14 days) for direct delivery.
+  **prerelease to the PRIVATE `Cliftan/bias-beat-admin` repo**
+  (since 2026-12-30; never to this public repo) with installer +
+  `beta.yml` + `latest.yml` copy + blockmap, titled "Admin test
+  build <version>" with the commit SHA in the notes. Publishing
+  from CI needs the `ADMIN_RELEASE_TOKEN` Actions secret
+  (fine-grained PAT, `bias-beat-admin` only, Contents
+  read/write); without it the workflow builds artifact-only and
+  Muse publishes the artifact to `bias-beat-admin` with `gh`.
+  The installer is also uploaded as a workflow artifact
+  (14 days) for direct delivery.
 - **Version scheme:** `<next-version>-beta.<run-number>`.
   `tools/stamp-admin-version.js` derives it from `package.json`:
   if the package version is already prepared at the next
@@ -65,7 +71,8 @@ his install auto-updates to test builds, players stay on stable.
   beta (`1.7.4-beta.42`) — so don't pre-bump a patch version in
   `package.json` before admin builds, or it bumps again. Semver
   ordering either way: above current stable, increasing per run,
-  below the eventual stable — so admin installs roll
+  below the eventual stable — so once the channel is toggled
+  off (feed back on the public repo) an admin install rolls
   forward onto the public release when it publishes. The `beta`
   component is required:
   electron-updater's GitHub provider only treats alpha/beta as
@@ -73,11 +80,20 @@ his install auto-updates to test builds, players stay on stable.
   custom component (`-admin.1`) would strand admin installs
   off future stable releases. User-facing name stays
   "Admin test channel".
-- **First install:** Clifton runs one admin installer manually
-  and enables the toggle once (admin builds default it on);
-  every later admin build auto-updates like a public release.
+- **First install:** Clifton downloads one admin installer from
+  the private `bias-beat-admin` repo (signed into GitHub) and
+  runs it manually; admin builds default the toggle on. For
+  auto-update he also saves a fine-grained PAT (scoped to
+  `bias-beat-admin` only, Contents: **read-only**) as
+  `admin-update-token.txt` in the Bias Beat app-data folder
+  (`%APPDATA%\Bias Beat\`), or sets `BIASBEAT_ADMIN_TOKEN`.
+  The token is read locally by admin builds only and is never
+  baked into any build or committed. Every later admin build
+  then auto-updates like a public release. Turning the toggle
+  off points the feed back at this public repo, so the install
+  rolls onto / returns to stable.
 
-### Why admin builds don't reach players automatically — and the direct-download caveat
+### Why admin builds don't reach players
 
 Verified 2026-12-26 against `electron-updater` 6.8.x
 (`AppUpdater.js`, `providers/GitHubProvider.js`) and `main.js`:
@@ -89,26 +105,29 @@ Verified 2026-12-26 against `electron-updater` 6.8.x
   prereleases. Admin prereleases are invisible to players and
   to the library's `/download-game` (which reads the latest
   stable `latest.yml`).
-- Toggle on sets `allowPrerelease: true` + `channel: 'beta'`,
-  so the provider picks the newest release overall (admin
-  prerelease or stable, whichever is newer) and fetches
-  `beta.yml` (falling back to `latest.yml`).
+- Toggle on (admin builds only) sets `allowPrerelease: true` +
+  `channel: 'beta'` and switches the feed at runtime
+  (`logic.updateFeedConfig` + `setFeedURL`) to the private
+  `bias-beat-admin` repo, authenticated with Clifton's local
+  token. Note `PrivateGitHubProvider` always fetches
+  `latest.yml`, so every private prerelease must carry the
+  `latest.yml` copy alongside `beta.yml`. Toggle off switches
+  the feed back to this public repo (stable). Public builds
+  never switch feeds and never read the token.
 - `allowDowngrade` is set explicitly after `channel` (the
   channel setter forces it true): false on the admin channel,
   and off-channel only true when the running build is itself
   a prerelease (the return-to-stable path).
 
-**Direct-download exposure (accepted risk):** the above only
-covers the auto-update feed. GitHub prereleases on this public
-repo are still publicly listed/downloadable — anyone with the
-GitHub link can download an admin installer directly and install
-it manually, even though the Admin test channel toggle is hidden
-in public builds. That manual install is possible today; the
-toggle/channel gating stops *automatic* delivery to players, not
-a determined direct download. True privacy would require a
-private repo (or hosting admin builds elsewhere private).
-Accepted for now — do not describe admin builds as "private" or
-"un-downloadable" to players.
+**Private since 2026-12-30:** admin prereleases used to sit on
+this public repo, publicly listed/downloadable by anyone with
+the link. Clifton asked for them private: `bias-beat-admin`
+(private) was created, the current beta.23 assets were copied
+there and hash-verified, and **every admin/beta prerelease and
+tag was deleted from this public repo** (stable releases
+untouched). Admin installers are now only downloadable with
+GitHub access to the private repo. Never publish an admin
+build to the public repo again.
 
 Local alternative (Windows machine): `npm run dist:win` builds
 a plain installer into `dist/` with `--publish never` (stable

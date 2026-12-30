@@ -199,9 +199,31 @@ let autoCheckUpdates = true;
  * the updater is always on the stable config there. */
 let adminTestChannel = config.ADMIN_BUILD === true &&
   app.getVersion().includes('-');
+/* Admin betas live in the PRIVATE Cliftan/bias-beat-admin repo.
+ * electron-updater needs a GitHub token to read it; the token is
+ * read only on this PC (env var, or admin-update-token.txt in
+ * userData) and is never baked into any build. A fine-grained
+ * PAT scoped to bias-beat-admin with Contents: read-only is
+ * enough. Public builds never read it. */
+function readAdminUpdateToken() {
+  if (config.ADMIN_BUILD !== true) return '';
+  const env = process.env.BIASBEAT_ADMIN_TOKEN || process.env.GH_TOKEN || '';
+  if (env.trim()) return env.trim();
+  try {
+    return fs.readFileSync(path.join(dataDir(), 'admin-update-token.txt'), 'utf8').trim();
+  } catch (e) { return ''; }
+}
 function applyUpdateChannel(updater) {
   const cfg = logic.updateChannelConfig(adminTestChannel,
     app.getVersion(), config.ADMIN_BUILD);
+  // Admin builds switch feeds at runtime: private repo while the
+  // channel is on, public repo when off (roll onto stable).
+  // Public builds get null and keep their baked-in public feed.
+  const feed = logic.updateFeedConfig(adminTestChannel,
+    config.ADMIN_BUILD, readAdminUpdateToken());
+  if (feed && updater.setFeedURL) {
+    try { updater.setFeedURL(feed); } catch (e) { console.error('update feed', e); }
+  }
   // channel setter forces allowDowngrade=true; set it after.
   updater.channel = cfg.channel;
   updater.allowPrerelease = cfg.allowPrerelease;
@@ -270,6 +292,11 @@ function initUpdater() {
 async function checkForUpdates() {
   const updater = autoUpdater || initUpdater();
   if (!updater) return updateState;
+  if (config.ADMIN_BUILD === true && adminTestChannel && !readAdminUpdateToken()) {
+    setUpdateState({ state: 'error',
+      message: 'Admin channel needs a GitHub token: save a fine-grained PAT (bias-beat-admin, Contents read-only) as admin-update-token.txt in the Bias Beat app-data folder.' });
+    return updateState;
+  }
   try {
     await updater.checkForUpdates();
   } catch (e) {
