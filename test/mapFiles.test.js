@@ -154,3 +154,56 @@ test('renamed file in Explorer is still found by id, no duplicate', async () => 
   await store.sync(maps);
   assert.equal(list(dir).length, 1);
 });
+
+test('legacy map with invalid chart (duplicate notes) survives migration', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  const bad = makeMap({ notes: [{ time: 1000, lane: 0 }, { time: 1000, lane: 0 }] });
+  const { maps, errors } = await store.migrate([bad]);
+  assert.deepEqual(errors, []);
+  assert.equal(maps.length, 1);
+  const again = await store.scan();
+  assert.equal(again.maps.length, 1, 'still there after restart scan');
+});
+
+test('duplicate ids in legacy data migrate once, no duplicate error', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  const { maps, errors } = await store.migrate([makeMap(), makeMap({ title: 'Copy' })]);
+  assert.deepEqual(errors, []);
+  assert.equal(maps.length, 1);
+  assert.equal(list(dir).length, 1);
+});
+
+test('sync with a malformed map does not throw and preserves its file', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  await store.migrate([makeMap()]);
+  await store.sync([makeMap({ notes: 'oops' })]);
+  assert.deepEqual(list(dir), ['tripleS - Lit Pop [Comeback].biasbeat']);
+  const { maps } = await store.scan();
+  assert.equal(maps.length, 1);
+});
+
+test('file corrupted in Explorer heals from renderer copy on next save', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  await store.migrate([makeMap()]);
+  fs.writeFileSync(path.join(dir, list(dir)[0]), '{broken');
+  await store.sync([makeMap()]);
+  const { maps, errors } = await store.scan();
+  assert.deepEqual(errors, []);
+  assert.equal(maps.length, 1);
+  assert.equal(list(dir).length, 1, 'healed in place, no (2) copy');
+});
+
+test('Explorer rename sticks across stale saves until map is edited', async () => {
+  const dir = tmpDir();
+  const store = createMapFileStore(dir);
+  await store.migrate([makeMap()]);
+  fs.renameSync(path.join(dir, list(dir)[0]), path.join(dir, 'my favourite.biasbeat'));
+  await store.sync([makeMap()]); // stale save, map unchanged
+  assert.deepEqual(list(dir), ['my favourite.biasbeat']);
+  await store.sync([makeMap({ difficultyName: 'Encore' })]); // edited in game
+  assert.deepEqual(list(dir), ['tripleS - Lit Pop [Encore].biasbeat']);
+});

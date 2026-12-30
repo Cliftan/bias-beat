@@ -89,10 +89,13 @@
     try { data = JSON.parse(text); } catch (e) { throw new Error('Not a valid ' + config.APP_NAME + ' map file (bad JSON).'); }
     const m = data && data.map ? data.map : data;
     if (!m || !Array.isArray(m.notes)) throw new Error('Map file has no notes array — is this a ' + config.FILE_EXT + ' file?');
-    const map = cleanMap(m); // keeps id + source (unlike import)
-    const errors = logic.validateChart(map);
-    if (errors.length) throw new Error('Stored chart is invalid: ' + errors[0]);
-    return map;
+    // No validateChart rejection here: a stored file is the user's
+    // own map (possibly a draft, or a legacy chart with overlapping
+    // notes the editor would not create today). Rejecting it would
+    // make the map vanish from the binder while its file sits in
+    // the maps folder reported as corrupt. cleanMap sanitizes the
+    // shape; chart validity is an editor/import concern.
+    return cleanMap(m); // keeps id + source (unlike import)
   }
 
   function parseNative(text) {

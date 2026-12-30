@@ -2,6 +2,8 @@
 
 ## Unreleased (pending test)
 
+## v1.8.1 — 2026-12-29
+
 - **Maps folder.** Custom maps now live as one readable `.biasbeat`
   file per difficulty in `%APPDATA%\Bias Beat\maps` (e.g.
   `tripleS - Lit Pop [Comeback].biasbeat`) instead of inside

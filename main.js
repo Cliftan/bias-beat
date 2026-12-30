@@ -2141,7 +2141,15 @@ ipcMain.handle('data:save', async (_e, data) => {
   const maps = Array.isArray(payload.customMaps) ? payload.customMaps : [];
   delete payload.customMaps;
   delete payload.mapFileErrors;
-  await getMapFileStore().sync(maps);
+  try {
+    await getMapFileStore().sync(maps);
+  } catch (e) {
+    // A maps-folder failure (disk full, permissions) must not also
+    // lose settings/scores: persist data.json, then surface the
+    // error so the renderer marks the save dirty and retries.
+    await getDataStore().save(payload);
+    throw e;
+  }
   return getDataStore().save(payload);
 });
 /* Rescan the maps folder (Explorer deletes/adds/edits) and open it. */

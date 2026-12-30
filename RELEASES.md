@@ -51,18 +51,21 @@ his install auto-updates to test builds, players stay on stable.
 - **Version scheme:** `<next-version>-beta.<run-number>`.
   `tools/stamp-admin-version.js` derives it from `package.json`:
   if the package version is already prepared at the next
-  minor/major (`x.y.0` — currently **1.9.0** prepared while
-  public stable is 1.8.0), the admin build is that version's
+  minor/major (`x.y.0`), the admin build is that version's
   beta, e.g. `1.9.0-beta.42` (it must NOT bump the patch to
   `1.9.1-beta.*`). After a stable release ships, prepare the
   next minor in `package.json` before the next admin build —
   otherwise the x.y.0 heuristic stamps a beta *below* stable
-  (bit us with 1.8.0-beta.17 after v1.8.0 shipped). If `package.json` still sits at the current
+  (bit us with 1.8.0-beta.17 after v1.8.0 shipped). Note the
+  maps-folder batch shipped as **v1.8.1** (Clifton's call,
+  2026-12-29), superseding the briefly-prepared 1.9.0; with
+  `package.json` at 1.8.1 the stamp produces `1.8.2-beta.<run>`
+  (above stable ✓) until 1.9.0 is prepared for the next batch. If `package.json` still sits at the current
   stable patch (e.g. 1.7.3), the stamp bumps to the next patch
   beta (`1.7.4-beta.42`) — so don't pre-bump a patch version in
   `package.json` before admin builds, or it bumps again. Semver
   ordering either way: above current stable, increasing per run,
-  below the eventual stable (`1.9.0`) — so admin installs roll
+  below the eventual stable — so admin installs roll
   forward onto the public release when it publishes. The `beta`
   component is required:
   electron-updater's GitHub provider only treats alpha/beta as
@@ -138,8 +141,7 @@ to the public** (Clifton, 2026-12-26). Enforcement, in depth:
    asserts tag = package version = `APP_VERSION` and
    `ADMIN_BUILD: false`, and fails otherwise). Update the
    "What's new" hint in `src/index.html` and the README
-   current-release line. (For v1.9.0 these are already prepared
-   at 1.9.0 while public stable remains v1.8.0.)
+   current-release line.
 3. Verify `ADMIN_BUILD: false` in `src/core/config.js` (admin-only
    Shorts must not ship publicly — see above).
 4. In `CHANGELOG.md`, rename `## Unreleased (pending test)` to

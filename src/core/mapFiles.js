@@ -142,11 +142,15 @@ function createMapFileStore(dir) {
         [...before.files.values()].map(f => f.fileName.toLowerCase()));
       // Also respect names of corrupt/duplicate files on disk.
       for (const name of await listMapFiles()) taken.add(name.toLowerCase());
+      const migratedIds = new Set();
       for (const raw of Array.isArray(legacyMaps) ? legacyMaps : []) {
         if (!raw || typeof raw !== 'object') continue;
         let map;
         try { map = parsers.cleanMap(raw); } catch { continue; }
-        if (before.files.has(map.id)) continue;
+        // Duplicate ids in legacy data: first wins, don't write a
+        // second file that scan would report as a duplicate error.
+        if (before.files.has(map.id) || migratedIds.has(map.id)) continue;
+        migratedIds.add(map.id);
         const fileName = claimFileName(map, taken);
         await writeMapFile(fileName, parsers.serializeStoredNative(map));
       }
@@ -164,15 +168,24 @@ function createMapFileStore(dir) {
     return enqueue(async () => {
       const incoming = [];
       const seenIds = new Set();
+      const malformedIds = new Set();
       for (const raw of Array.isArray(incomingMaps) ? incomingMaps : []) {
         if (!raw || typeof raw !== 'object') continue;
-        const map = parsers.cleanMap(raw);
+        let map;
+        try { map = parsers.cleanMap(raw); } catch {
+          // One malformed map must not throw the whole save (that
+          // would also block settings/scores persisting). Preserve
+          // its existing file untouched below.
+          if (raw.id) malformedIds.add(String(raw.id));
+          continue;
+        }
         if (seenIds.has(map.id)) continue;
         seenIds.add(map.id);
         incoming.push(map);
       }
       const current = await scanRaw();
       const errors = current.errors.slice();
+      const corruptNames = new Set(errors.map(e => e.fileName));
       let externallyChanged = false;
 
       // Names claimed by files we must not touch: corrupt files and
@@ -186,6 +199,14 @@ function createMapFileStore(dir) {
 
       const nextKnown = new Map();
       const writes = [];
+      // Malformed incoming maps: keep their on-disk file as-is.
+      for (const id of malformedIds) {
+        const onDisk = current.files.get(id);
+        if (onDisk) {
+          taken.add(onDisk.fileName.toLowerCase());
+          nextKnown.set(id, onDisk);
+        }
+      }
       // Unknown external files stay out of `known` until a scan, so
       // a later sync still won't delete them before the renderer
       // has seen them.
@@ -193,9 +214,12 @@ function createMapFileStore(dir) {
         const text = parsers.serializeStoredNative(map);
         const onDisk = current.files.get(map.id);
         const wasKnown = known.get(map.id);
-        if (!onDisk && wasKnown && wasKnown.text === text) {
+        if (!onDisk && wasKnown && wasKnown.text === text &&
+            !corruptNames.has(wasKnown.fileName)) {
           // File deleted in Explorer and the renderer didn't change
-          // the map: respect the deletion, don't resurrect it.
+          // the map: respect the deletion, don't resurrect it. (If
+          // the file still exists but is corrupt, fall through and
+          // heal it from the renderer's good copy instead.)
           externallyChanged = true;
           continue;
         }
@@ -208,7 +232,17 @@ function createMapFileStore(dir) {
           nextKnown.set(map.id, onDisk);
           continue;
         }
-        const fileName = claimFileName(map, taken);
+        if (wasKnown && corruptNames.has(wasKnown.fileName)) {
+          taken.delete(wasKnown.fileName.toLowerCase());
+        }
+        // Unchanged map already on disk: keep its current file
+        // name, so renaming a file in Explorer sticks until the
+        // map itself is edited in game (then canonical naming
+        // applies again).
+        const fileName = onDisk && onDisk.text === text &&
+          !taken.has(onDisk.fileName.toLowerCase())
+          ? (taken.add(onDisk.fileName.toLowerCase()), onDisk.fileName)
+          : claimFileName(map, taken);
         if (!onDisk || onDisk.fileName !== fileName || onDisk.text !== text) {
           writes.push({ fileName, text });
         }
