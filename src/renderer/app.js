@@ -2965,7 +2965,7 @@
         ctx.strokeRect(x + 0.5, -10, laneW - 1, receptorY + 40);
       }
     }
-    const noteH = 16 * s.noteSize;
+    const noteH = 22 * s.noteSize; // live preview matches larger notes
     const glow = s.effects !== 'off' && !s.reduceMotion;
     const demo = keys === 7
       ? [[0, 0.14], [2, 0.26], [6, 0.5], [1, 0.62], [4, 0.74], [3, 0.9]]
@@ -2975,7 +2975,7 @@
     const holdTop = receptorY * 0.30, holdBottom = receptorY * 0.52;
     window.BF.skinRender.drawHoldBody(ctx, skin, {
       x: fieldX + holdLane * laneW + 4, w: laneW - 8,
-      topY: holdTop, bottomY: holdBottom,
+      topY: holdTop, bottomY: holdBottom, noteSize: s.noteSize,
       color: laneColor(holdLane), lane: holdLane, holding: false
     });
     window.BF.skinRender.drawNote(ctx, skin, {

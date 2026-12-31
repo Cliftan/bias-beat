@@ -2,6 +2,11 @@
 
 ## Unreleased (pending test)
 
+- Note size: slider cap raised 1.45x -> 2.60x (saved 1.45x kept,
+  default now 1.45x); admin base note thicker/larger (32px,
+  bar 0.58 height), slider beam width and receptors scale with
+  note size, live preview matches.
+
 - **Admin redesign test (admin builds only, remove from public
   notes):** Photocard Binder + Toploader Shelf is now the DEFAULT
   look in admin builds (no toggle): full-width shelf of portrait

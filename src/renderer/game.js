@@ -281,7 +281,7 @@
       fieldLayer(W0, H0, dpr0, lay0.fieldX, lay0.fieldW, lay0.laneW,
         lay0.receptorY, activeSkin(), lay0.fieldTop || 0);
       const skin0 = activeSkin();
-      const noteH0 = 24 * (settings.noteSize || 1);
+      const noteH0 = (logic.adminRedesignEnabled(config.ADMIN_BUILD) ? 32 : 24) * (settings.noteSize || 1);
       for (let lane = 0; lane < map.keys; lane++) {
         const col = skinCore.laneColor(skin0, map.keys, lane);
         const rc = skinCore.receptorColor(skin0, map.keys, lane);
@@ -886,7 +886,7 @@
     ctx.stroke();
 
     // Notes.
-    const noteH = (pl ? 30 : logic.adminRedesignEnabled(config.ADMIN_BUILD) ? 24 : 20) * (G.settings.noteSize || 1);
+    const noteH = (pl ? 30 : logic.adminRedesignEnabled(config.ADMIN_BUILD) ? 32 : 20) * (G.settings.noteSize || 1);
     while (G.noteDrawStart < G.notes.length &&
         ((G.notes[G.noteDrawStart].endTime != null
           ? G.notes[G.noteDrawStart].endTime : G.notes[G.noteDrawStart].time) - pos) < -260) {
@@ -911,7 +911,7 @@
         const top = Math.min(tailY, receptorY);
         skinRender.drawHoldBody(ctx, skin, {
           x, w, topY: top, bottomY: Math.max(top + 6, Math.min(headY, receptorY)),
-          color, lane: n.lane, holding: n.holdState === 'holding', broken
+          color, lane: n.lane, holding: n.holdState === 'holding', broken, noteSize: G.settings.noteSize || 1
         });
         skinRender.drawNote(ctx, skin, {
           x, y: tailY, w, h: noteH, color, lane: n.lane, slot: 'holdTail'

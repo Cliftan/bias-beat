@@ -94,7 +94,7 @@
   function shapePath(ctx, shape, x, y, w, h) {
     const cx = x + w / 2, cy = y + h / 2;
     if (shape === 'bar') {
-      const bh = Math.max(4, h * 0.42);
+      const bh = Math.max(4, h * 0.58); // thicker bar (Clifton: notes larger)
       roundRectPath(ctx, x, cy - bh / 2, w, bh, bh / 2);
     } else if (shape === 'circle') {
       const rx = Math.min(w / 2, h * 1.05);
@@ -152,18 +152,19 @@
     if (img) {
       ctx.save();
       ctx.globalAlpha = holding ? 1 : 0.8;
-      ctx.drawImage(img, x + w * 0.14, topY, w * 0.72, height);
+      const bw = Math.min(0.92, 0.5 + 0.2 * (opts.noteSize || 1)); ctx.drawImage(img, x + w * (1 - bw) / 2, topY, w * bw, height);
       ctx.restore();
       return;
     }
     // Plain rect, not a rounded path: bodies are the largest
     // fills on screen in slider-dense charts and their ends sit
     // under the head/tail sprites anyway.
+    const bw = Math.min(0.92, 0.5 + 0.2 * (opts.noteSize || 1));
     ctx.fillStyle = skinCore.hexToRgba(color, holding ? 0.85 : 0.52);
-    ctx.fillRect(x + w * 0.14, topY, w * 0.72, height);
+    ctx.fillRect(x + w * (1 - bw) / 2, topY, w * bw, height);
     if (holding) {
       ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fillRect(x + w * 0.14 + 4, topY, 5, height);
+      ctx.fillRect(x + w * (1 - bw) / 2 + 4, topY, 5, height);
     }
   }
 
@@ -226,9 +227,9 @@
       ctx.fill(); ctx.stroke();
     } else if (style === 'bar') {
       // Bar Receptor: same rounded-bar silhouette as a single
-      // note (noteShape 'bar' is h*0.42 tall), outline + soft
+      // note (noteShape 'bar' is h*0.58 tall), outline + soft
       // inner glow, fills on press. No oval, no outer box.
-      const bh = Math.max(6, h * 0.42);
+      const bh = Math.max(6, h * 0.58); // match thicker bar note
       ctx.fillStyle = down ? color : skinCore.hexToRgba(color, 0.16);
       roundRectPath(ctx, x, y - bh / 2, w, bh, bh / 2);
       ctx.fill();

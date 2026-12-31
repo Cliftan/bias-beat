@@ -464,7 +464,7 @@
     countInVolume: 0.8,
     laneCover: 0,
     effects: 'low', // off | low | high
-    noteSize: 1,
+    noteSize: 1.45, // admin binder default = Clifton's old max; slider now goes to 2.6
     laneWidthScale: 1,
     showFps: false,
     fpsCap: 'display', // display | 120 | 240 | 360 | unlimited (v1.4.5)
@@ -655,7 +655,7 @@
     out.countInVolume = num(src.countInVolume, DEFAULT_SETTINGS.countInVolume, 0, 1);
     out.laneCover = num(src.laneCover, 0, 0, 0.65);
     out.effects = EFFECT_LEVELS.includes(src.effects) ? src.effects : 'low';
-    out.noteSize = num(src.noteSize, 1, 0.7, 1.45);
+    out.noteSize = num(src.noteSize, DEFAULT_SETTINGS.noteSize, 0.7, 2.6); // cap raised 2026-12-30: saved 1.45 (old max) keeps its value, base note grew so it renders larger
     out.laneWidthScale = num(src.laneWidthScale, 1, 0.75, 1.3);
     out.showFps = bool(src.showFps, false);
     out.fpsCap = FPS_CAP_OPTIONS.includes(String(src.fpsCap)) ? String(src.fpsCap) : 'display';

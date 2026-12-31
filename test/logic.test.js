@@ -178,7 +178,9 @@ test('settings merge: v1.1 save upgrades, everything clamped/validated', () => {
   assert.equal(bad.musicVolume, 1);
   assert.equal(bad.masterVolume, 0);
   assert.equal(bad.bgBlur, 16);
-  assert.equal(bad.noteSize, 1.45);
+  assert.equal(bad.noteSize, 2.6);
+  assert.equal(logic.mergeSettings({ noteSize: 1.45 }).noteSize, 1.45, "saved old-max value preserved");
+  assert.equal(logic.mergeSettings({}).noteSize, 1.45, "default at old max");
   assert.equal(bad.laneWidthScale, 0.75);
   assert.equal(bad.uiScale, 1.25);
   assert.equal(bad.comboSize, 0.6);

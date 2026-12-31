@@ -277,6 +277,27 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(SHOT_DIR, dark ? 'ui-pause-dark.png' : 'ui-pause-light.png'),
       (await win.webContents.capturePage()).toPNG());
   }
+  // note-size cap raised: slider max, saved old-max preserved, screenshots
+  const ns = await win.webContents.executeJavaScript(`(() => {
+    const el = document.getElementById('set-note-size');
+    return { max: el && el.max, val: window.BF.state.settings.noteSize };
+  })()`);
+  if (!ns || ns.max !== '2.6') fails.push('note-size slider max not 2.6: ' + JSON.stringify(ns));
+  for (const [shape, size, file] of [['bar',1.45,'ui-notes-bar-145.png'],['bar',2.6,'ui-notes-bar-260.png'],['diamond',2.6,'ui-notes-diamond-260.png']]) {
+    await win.webContents.executeJavaScript(`(() => {
+      document.getElementById('pause-overlay').hidden = true;
+      const st = window.BF.state.settings;
+      st.noteSize = ${size}; st.binderNoteShape = '${shape}'; st.binderDarkMode = false; document.body.classList.remove('admin-dark');
+      if (st.activeSkin) { st.activeSkin.noteShape = '${shape}'; st.activeSkin.receptorStyle = '${shape}'; }
+      window.BF.game.restart();
+    })()`);
+    await new Promise(r => setTimeout(r, 900));
+    await win.webContents.executeJavaScript(`(() => { const ao=document.getElementById('album-open'); ao.hidden=true; ao.classList.remove('play'); window.BF.game.pause(); const po=document.getElementById('pause-overlay'); po.hidden=true; po.style.display='none'; window.BF.game.drawOnce(9000); })()`);
+    await new Promise(r => setTimeout(r, 60));
+    await win.webContents.capturePage();
+    await new Promise(r => setTimeout(r, 200));
+    fs.writeFileSync(path.join(SHOT_DIR, file), (await win.webContents.capturePage()).toPNG());
+  }
   await win.webContents.executeJavaScript(
     `document.getElementById('pause-overlay').hidden = true; window.BF.game.quit();`);
   if (fails.length) {
