@@ -3014,3 +3014,59 @@ body.admin-redesign.admin-dark .album-open-cover {
   box-shadow: 0 30px 60px rgba(0,0,0,.6),
     inset 0 0 0 1px rgba(255,255,255,.15);
 }
+
+/* v6 (beta.31): controls never overlap — hero row, then filters
+ * row full-width below it, at every window size. */
+body.admin-redesign .hero-actions {
+  left: 22px; right: 22px; top: 112px; flex-wrap: wrap;
+}
+body.admin-redesign .filters {
+  left: 22px; right: 22px; top: 160px; flex-wrap: nowrap;
+}
+body.admin-redesign .filters input[type="search"] {
+  width: auto; flex: 1 1 180px; min-width: 140px;
+}
+body.admin-redesign .filters select { flex: 0 1 auto; min-width: 0; }
+body.admin-redesign .song-list { top: 208px; }
+body.admin-redesign .bow-tl { top: 206px; }
+@media (max-width: 1100px) {
+  body.admin-redesign .hero-actions .btn { padding: 0 12px; font-size: 12.5px; }
+  body.admin-redesign .filters select { padding: 0 10px; font-size: 12.5px; }
+}
+/* Selected difficulty: unmistakable (Clifton couldn't tell Spotlight
+ * was selected) — solid pink, white text, ring, check mark. */
+body.admin-redesign .difficulty-row.active {
+  background: linear-gradient(90deg, #e5488c, #c22e76); color: #fff;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 3px #e5488c, 0 10px 24px rgba(229,72,140,.55);
+  transform: translateY(-2px);
+}
+body.admin-redesign .difficulty-row.active .diff-name::before { content: "✓ "; }
+body.admin-redesign .difficulty-row.active .diff-stars {
+  background: #fff; color: #c22e76;
+}
+body.admin-redesign .difficulty-row:not(.active) { opacity: .72; }
+body.admin-redesign.admin-dark .difficulty-row.active {
+  background: linear-gradient(90deg, #ff5c9e, #e5488c); color: #fff;
+  border-color: #ffd6e8; box-shadow: 0 0 0 3px #ff8fb8, 0 10px 24px rgba(229,72,140,.6);
+}
+/* Cover placeholder: fixed box, gradient until art decodes — no shift */
+body.admin-redesign .song-cover { aspect-ratio: 1; contain: paint; }
+
+@media (max-height: 760px) {
+  body.admin-redesign .song-card.selected .sleeve-title {
+    width: 180px !important; max-width: 180px !important; flex: 0 0 auto; align-self: center; margin-left: 8px; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+}
+@media (max-height: 760px) {
+  body.admin-redesign .fav-btn { top: 72px; }
+  body.admin-redesign .song-best { top: 72px; }
+}
+body.admin-redesign .song-card.selected .sleeve-title {
+  width: 190px !important; max-width: 190px !important;
+  flex: 0 0 auto; align-self: flex-start; margin-left: 10px; margin-right: auto;
+  text-align: left;
+}
+
+body.admin-redesign .fav-btn { top: 84px; }
+body.admin-redesign .song-best { top: 84px; }

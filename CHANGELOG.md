@@ -2,6 +2,13 @@
 
 ## Unreleased (pending test)
 
+- Admin 2.0 shelf fixes: search/controls no longer overlap at any
+  window size (hero row, then full-width filters row); one wheel
+  notch = exactly one song (was two); selected difficulty is solid
+  pink with a check; scrolling no longer loads preview audio /
+  detail / covers for every intermediate song (300ms preview +
+  120ms detail debounce, cover prefetch ±2 with stale-load cancel).
+
 - Note size: slider cap raised 1.45x -> 2.60x (saved 1.45x kept,
   default now 1.45x); admin base note thicker/larger (32px,
   bar 0.58 height), slider beam width and receptors scale with

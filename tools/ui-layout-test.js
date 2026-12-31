@@ -10,7 +10,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const SIZES = [[1920, 1080], [1440, 900], [1280, 800], [1024, 700]];
+const SIZES = [[1920, 1080], [1536, 864], [1440, 900], [1366, 768], [1280, 800], [1024, 700]];
 const SHOT_DIR = process.env.UI_SHOT_DIR || '/tmp/biasbeat-ui';
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
@@ -94,11 +94,9 @@ function check(m, label, fails) {
   };
   const row = (rects, name) => {
     if (rects.length < 2) return;
-    rects.forEach(r => {
-      near(r.h, rects[0].h, 1, `${name} heights differ`);
-      near(r.y, rects[0].y, 1, `${name} baselines differ`);
-    });
-    const gaps = rects.slice(1).map((r, i) => r.x - rects[i].right);
+    rects.forEach(r => near(r.h, rects[0].h, 1, `${name} heights differ`));
+    const sameRow = rects.filter(r => Math.abs(r.y - rects[0].y) <= 1);
+    const gaps = sameRow.slice(1).map((r, i) => r.x - sameRow[i].right);
     gaps.forEach(g => near(g, gaps[0], 1, `${name} gaps differ`));
   };
   if (!m.scene || !m.selected) { fails.push(`${label}: scene/selected missing`); return; }
@@ -111,8 +109,16 @@ function check(m, label, fails) {
   row(m.filters, 'search/filters');
   row(m.nav, 'nav buttons');
   if (m.hero.length && m.filters.length) {
-    if (m.vw >= 1280) near(m.hero[0].y, m.filters[0].y, 1, 'hero row vs filters row baseline');
     near(m.hero[0].h, m.filters[0].h, 1, 'hero vs filters height');
+    // NO control overlaps another (search vs Bar-notes toggle bug)
+    const all = [...m.hero, ...m.filters, ...(m.daily ? [m.daily] : [])];
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j];
+      if (a.x < b.right - 1 && b.x < a.right - 1 && a.y < b.bottom - 1 && b.y < a.bottom - 1)
+        fails.push(`${label}: controls overlap (${a.x.toFixed(0)},${a.y.toFixed(0)} ${a.w.toFixed(0)}x${a.h.toFixed(0)} vs ${b.x.toFixed(0)},${b.y.toFixed(0)} ${b.w.toFixed(0)}x${b.h.toFixed(0)})`);
+    }
+    all.forEach(r => { if (r.x < m.scene.x - 1 || r.right > m.scene.right + 1)
+      fails.push(`${label}: control outside scene x=${r.x.toFixed(0)} right=${r.right.toFixed(0)} sceneRight=${m.scene.right.toFixed(0)}`); });
   }
   if (m.daily) near(m.daily.h, 40, 1, 'daily pill height');
   // bottom bar: play/difficulty/mod pills one height, cards aligned
@@ -198,6 +204,34 @@ app.whenReady().then(async () => {
       new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
     await new Promise(r => setTimeout(r, 120));
     out.wheelHeaderChanged = window.BF.state.selectedSetKey !== before;
+    out.wheelSteps = Math.abs(window.BF.state.visibleSets.findIndex(
+      x => x.key === window.BF.state.selectedSetKey) -
+      window.BF.state.visibleSets.findIndex(x => x.key === before));
+    // second notch: exactly one more
+    const idx1 = window.BF.state.visibleSets.findIndex(
+      x => x.key === window.BF.state.selectedSetKey);
+    document.body.dispatchEvent(new WheelEvent('wheel',
+      { deltaY: 120, bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 120));
+    out.wheelSteps2 = Math.abs(window.BF.state.visibleSets.findIndex(
+      x => x.key === window.BF.state.selectedSetKey) - idx1);
+    // difficulty selected state is unmistakable
+    const act = document.querySelector('.difficulty-row.active');
+    const inact = document.querySelector('.difficulty-row:not(.active)');
+    out.diffActiveBg = act ? getComputedStyle(act).backgroundImage : '';
+    out.diffCheck = act ? getComputedStyle(
+      act.querySelector('.diff-name'), '::before').content : '';
+    out.diffOpacity = inact ? getComputedStyle(inact).opacity : '';
+    out.coverStats = window.BF.coverStats ? window.BF.coverStats() : null;
+    // rapid scroll: 10 notches fast — preview must debounce, not
+    // load audio for every intermediate song
+    const p0 = window.BF.previewStats().scheduled;
+    const t0 = performance.now();
+    for (let i = 0; i < 10; i++) document.body.dispatchEvent(
+      new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+    out.rapidScrollMs = performance.now() - t0;
+    out.rapidPreviewScheduled = window.BF.previewStats().scheduled - p0;
+    await new Promise(r => setTimeout(r, 450));
     const mid = window.BF.state.selectedSetKey;
     // Alt+wheel = volume, must not change song
     document.body.dispatchEvent(new WheelEvent('wheel',
@@ -224,6 +258,13 @@ app.whenReady().then(async () => {
   })()`);
   console.log('v5:', JSON.stringify(v5));
   if (!v5.wheelHeaderChanged) fails.push('v5: wheel over header did not change song');
+  if (v5.wheelSteps !== 1) fails.push('v5: one notch moved ' + v5.wheelSteps + ' songs (must be 1)');
+  if (v5.wheelSteps2 !== 1) fails.push('v5: second notch moved ' + v5.wheelSteps2 + ' songs (must be 1)');
+  if (!/229, 72, 140|255, 92, 158/.test(v5.diffActiveBg || ''))
+    fails.push('v5: selected difficulty not solid pink: ' + v5.diffActiveBg);
+  if (!/✓/.test(v5.diffCheck || '')) fails.push('v5: selected difficulty missing check: ' + v5.diffCheck);
+  console.log('rapid scroll 10 notches: ' + (v5.rapidScrollMs||0).toFixed(1) + 'ms, preview scheduled x' + v5.rapidPreviewScheduled);
+  if (v5.rapidScrollMs > 500) fails.push('v5: rapid scroll slow ' + v5.rapidScrollMs + 'ms');
   if (!v5.altWheelKept) fails.push('v5: Alt+wheel changed song (must stay volume)');
   if (!v5.searchWheelKept) fails.push('v5: wheel in search changed song');
   if (!v5.albumVisible) fails.push('v5: album-open not visible during flip');

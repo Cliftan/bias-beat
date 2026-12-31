@@ -565,6 +565,8 @@
   /* Selection-only UI update: toggle card classes/chips + detail,
    * instead of rebuilding the whole list (and every cover) on each
    * click/arrow press. Returns false if a full render is needed. */
+  let lastSelectAt = 0;
+  let detailDebounce = null;
   function tryUpdateSelectionUi() {
     const set = selectedSet();
     const cards = [...document.querySelectorAll('.song-card')];
@@ -593,11 +595,48 @@
       const main = newCard.querySelector('.song-main');
       if (main) { main.insertAdjacentHTML('beforeend', diffChipsHtml(set)); bindDiffChips(newCard, set); }
     }
-    renderDetail();
+    // Rapid scrolling: don't rebuild detail/leaderboard/tint for
+    // every intermediate song — settle first (120ms), then render.
+    const nowMs = performance.now();
+    if (nowMs - lastSelectAt < 150) {
+      clearTimeout(detailDebounce);
+      detailDebounce = setTimeout(() => { renderDetail(); }, 120);
+    } else {
+      renderDetail();
+    }
+    lastSelectAt = nowMs;
     updateKeysHint();
     updateShelfDecor(state.visibleSets.length, selIdx);
+    prefetchCoversAround(selIdx);
     return true;
   }
+  /* Prefetch/decode covers ±2 around the selection so scrolling
+   * never waits on a cover (placeholder gradient, no layout shift:
+   * cover box is fixed-size). Priority-queued nearest-first. */
+  function prefetchCoversAround(selIdx) {
+    if (!adminRedesign()) return;
+    // Cancel stale queued cover loads for songs scrolled past.
+    const keep = new Set();
+    for (let i = selIdx - 2; i <= selIdx + 2; i++) {
+      if (state.visibleSets[i]) keep.add(state.visibleSets[i].rep.id);
+    }
+    for (let i = coverQueue.length - 1; i >= 0; i--) {
+      if (!keep.has(coverQueue[i].map.id)) coverQueue.splice(i, 1);
+    }
+    const cards = document.querySelectorAll('.song-card');
+    for (let d = 2; d >= 0; d--) {
+      for (const i of (d === 0 ? [selIdx] : [selIdx - d, selIdx + d])) {
+        const set = state.visibleSets[i];
+        const card = cards[i];
+        if (!set || !card) continue;
+        const cover = card.querySelector('.song-cover');
+        if (cover && !cover.classList.contains('has-bg')) {
+          queueCover(cover, set.rep, true);
+        }
+      }
+    }
+  }
+  window.BF.prefetchCoversAround = prefetchCoversAround;
   function selectDifficulty(map, opts) {
     if (!map) return;
     opts = opts || {};
@@ -614,7 +653,7 @@
   }
   function scrollSelectedIntoView() {
     const el = document.querySelector('.song-card.selected');
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'auto' });
   }
 
   function updateShelfDecor(total, selIdx) {
@@ -636,7 +675,7 @@
     if (!sets.length) return;
     const i = sets.findIndex(x => x.key === state.selectedSetKey);
     const next = sets[Math.max(0, Math.min(sets.length - 1, (i < 0 ? 0 : i) + dir))];
-    if (next) selectSet(next, { previewDelay: 0 });
+    if (next) selectSet(next, { previewDelay: 300 });
   }
   function renderSongList() {
     // Drop cover jobs/observations for the cards being replaced;
@@ -868,7 +907,7 @@
   }
   function pumpCoverQueue() {
     coverPumpScheduled = false;
-    while (coverActive < 4 && coverQueue.length) {
+    while (coverActive < 6 && coverQueue.length) {
       const job = coverQueue.shift();
       if (!job.el.isConnected) continue;
       coverActive++;
@@ -877,8 +916,9 @@
         .finally(() => { coverActive--; pumpCoverQueue(); });
     }
   }
-  function queueCover(el, map) {
-    coverQueue.push({ el, map });
+  function queueCover(el, map, priority) {
+    if (priority) coverQueue.unshift({ el, map });
+    else coverQueue.push({ el, map });
     // Defer the pump a microtask: callers may still be building a
     // detached fragment that gets appended in the same turn.
     if (!coverPumpScheduled) {
@@ -930,7 +970,7 @@
           const job = entry.target.__coverJob;
           if (job) queueCover(entry.target, job);
         }
-      }, { root: $('song-list'), rootMargin: '320px' });
+      }, { root: $('song-list'), rootMargin: '1400px' });
     }
     el.__coverJob = map;
     coverObserver.observe(el);
@@ -1345,6 +1385,7 @@
     }, 350);
   }
   function schedulePreview(map, delayMs) {
+    state.previewStats.scheduled = (state.previewStats.scheduled || 0) + 1;
     clearTimeout(previewDebounce);
     clearTimeout(previewPreloadTimer);
     const requestedAt = performance.now();
@@ -2286,11 +2327,21 @@
         shelfWheelAt = now;
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX)
           ? e.deltaY : e.deltaX;
-        shelfWheelAcc += e.deltaMode === 1 ? delta * 33 : delta;
-        // One song per notch (~50px); trackpads accumulate.
-        while (Math.abs(shelfWheelAcc) >= 50) {
-          shelfStep(shelfWheelAcc > 0 ? 1 : -1);
-          shelfWheelAcc += shelfWheelAcc > 0 ? -50 : 50;
+        // One physical notch = exactly one song. A mouse notch is
+        // ~100-120px (or 3 lines); the old 50px threshold stepped
+        // twice per notch. Large deltas step once and reset;
+        // small trackpad deltas accumulate to 50px.
+        const px = e.deltaMode === 1 ? delta * 33
+          : e.deltaMode === 2 ? delta * 400 : delta;
+        if (Math.abs(px) >= 50) {
+          shelfStep(px > 0 ? 1 : -1);
+          shelfWheelAcc = 0;
+        } else {
+          shelfWheelAcc += px;
+          if (Math.abs(shelfWheelAcc) >= 50) {
+            shelfStep(shelfWheelAcc > 0 ? 1 : -1);
+            shelfWheelAcc = 0;
+          }
         }
         return;
       }
