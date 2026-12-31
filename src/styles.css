@@ -2083,70 +2083,430 @@ body.portrait-layout .account-card .account-fields input {
   width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 
 /* ===== Admin redesign: Photocard Binder + Toploader Shelf =====
-   Admin gate only (body.admin-redesign set in app.js when
-   ADMIN_BUILD && adminTestChannel; public builds never get it).
-   Perf: static gradients only (no backdrop-filter/blur in
-   gameplay), transform/opacity animations, shelf covers reuse
-   existing lazy thumbnail loader. */
+   DEFAULT look in admin builds only (body.admin-redesign;
+   public builds never get it). Layout matches the Toploader
+   Shelf mockup: full-width shelf, art-dominant portrait
+   toploaders on a wooden plank, bows/stickers, charm chain on
+   the selected card, detail as a bottom now-playing bar.
+   Light = soft lavender/cream (toned down, not white);
+   body.admin-dark = deep plum/navy variant.
+   Perf: static gradients only, no backdrop-filter, transform
+   transitions, lazy shelf thumbnails (existing loader). */
 body.admin-redesign {
-  --accent: #ff8fb8; --accent2: #b79ced;
-  background: linear-gradient(160deg, #fdf0f6, #f3eafd 55%, #e8f6fb);
-  color: #5b3550;
+  --accent: #e5488c; --accent2: #8b6fd8; --gold: #d97706;
+  --text: #472145; --muted: #7d5578; --line: rgba(150,90,140,.35);
+  background: linear-gradient(165deg, #e3d3ef 0%, #ecd9e9 48%, #dcd6ee 100%);
+  color: #472145;
 }
 body.admin-redesign #bg-glow, body.admin-redesign #stage-beams { display: none; }
-body.admin-redesign .stage-browser-head h1 { color: #7a3b69; }
-body.admin-redesign .hint, body.admin-redesign .song-meta { color: #9a6b8c; }
-/* Toploader Shelf: horizontal scroll, portrait cards on a shelf */
+body.admin-redesign #topbar {
+  background: linear-gradient(90deg, rgba(238,222,243,.96), rgba(243,224,238,.96));
+  border-bottom: 2px solid rgba(200,140,190,.45); backdrop-filter: none;
+}
+body.admin-redesign .brand-name {
+  background: linear-gradient(90deg, #6d2f5c, #e5488c 60%, #8b6fd8);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+body.admin-redesign .brand-tag { color: #8a5f86; font-weight: 700; }
+body.admin-redesign .nav-btn { color: #7d5578; font-weight: 800; }
+body.admin-redesign .nav-btn.active {
+  color: #fff; border-color: transparent;
+  background: linear-gradient(90deg, #ff7ab0, #b79ced);
+  box-shadow: 0 6px 18px rgba(229,72,140,.35);
+}
+body.admin-redesign .profile-card {
+  background: rgba(250,240,248,.85); border: 1px solid rgba(200,140,190,.5);
+  color: #472145;
+}
+body.admin-redesign .profile-text small { color: #a04a7d; }
+body.admin-redesign .hint, body.admin-redesign .song-meta { color: #7d5578; }
+body.admin-redesign .btn {
+  background: rgba(250,240,248,.9); color: #5b2b52;
+  border: 1px solid rgba(190,120,175,.55); font-weight: 800;
+}
+body.admin-redesign .btn:hover { background: #f6e3f1; }
+body.admin-redesign .btn.primary {
+  background: linear-gradient(90deg, #ff7ab0, #e5488c); color: #fff; border: none;
+}
+body.admin-redesign input, body.admin-redesign select {
+  background: rgba(250,242,249,.94); color: #472145;
+  border: 1.5px solid rgba(190,120,175,.6); font-weight: 600;
+}
+body.admin-redesign input::placeholder { color: #a87aa0; }
+
+/* ---- Full-width shelf layout (no split detail column) ---- */
+body.admin-redesign:not(.portrait-layout) #screen-stage.active {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 22px 14px; overflow: hidden;
+}
+body.admin-redesign .stage-browser {
+  order: 1; flex: 1 1 auto; min-height: 0; position: relative;
+}
+body.admin-redesign .stage-browser-head { align-items: center; }
+body.admin-redesign .stage-browser-head h1 {
+  color: #5b2b52; font-size: 30px; letter-spacing: -.4px; margin: 0;
+}
+body.admin-redesign #stage-count { font-weight: 700; }
+body.admin-redesign .hero-actions { margin-top: 6px; align-items: center; }
+body.admin-redesign .binder-keys { font-weight: 700; }
+body.admin-redesign .filters { margin: 8px 0 10px; }
+body.admin-redesign .filters input[type="search"] {
+  background: rgba(250,242,249,.96); color: #472145;
+  border-radius: 999px; padding-left: 18px; min-height: 44px;
+  box-shadow: inset 0 2px 6px rgba(150,90,140,.18);
+}
+/* bows + stickers on the shelf wall */
+body.admin-redesign .stage-browser::before {
+  content: "🎀"; position: absolute; left: 2px; top: 196px; z-index: 3;
+  font-size: 54px; transform: rotate(-12deg); pointer-events: none;
+  filter: drop-shadow(0 6px 8px rgba(150,80,130,.35));
+}
+body.admin-redesign .stage-browser::after {
+  content: "✦ ♡ ✧"; position: absolute; right: 26px; top: 204px; z-index: 3;
+  color: #d977c8; font-size: 22px; letter-spacing: 10px; pointer-events: none;
+  text-shadow: 0 2px 8px rgba(255,255,255,.8);
+}
 body.admin-redesign .song-list {
+  flex: 1 1 auto; min-height: 0;
   flex-direction: row; overflow-x: auto; overflow-y: hidden;
-  align-items: flex-end; gap: 18px; padding: 34px 14px 26px;
+  align-items: flex-end; gap: 24px;
+  padding: 40px 84px 58px;
+  border: 2px solid rgba(200,140,190,.5); border-radius: 24px;
+  scroll-snap-type: x proximity; scrollbar-width: thin;
   background:
-    linear-gradient(180deg, transparent calc(100% - 22px), rgba(214,164,196,.55) calc(100% - 22px), rgba(190,130,170,.75) calc(100% - 14px), transparent calc(100% - 14px)),
-    linear-gradient(160deg, rgba(255,255,255,.65), rgba(243,234,253,.45));
-  border: 1px solid rgba(232,167,200,.6); border-radius: 20px;
-  scroll-snap-type: x proximity;
+    /* wooden shelf plank + front edge */
+    linear-gradient(180deg, transparent calc(100% - 56px),
+      #eec39f calc(100% - 56px), #e2a97e calc(100% - 48px),
+      #c98a5f calc(100% - 46px), #b97a52 calc(100% - 18px),
+      rgba(150,90,60,.55) calc(100% - 16px), transparent calc(100% - 14px)),
+    /* wall: soft lavender with holo sheen + sparkle dots */
+    radial-gradient(700px 340px at 18% 0%, rgba(255,183,213,.5), transparent 60%),
+    radial-gradient(700px 340px at 85% 10%, rgba(183,156,237,.45), transparent 60%),
+    linear-gradient(165deg, #e9d8f2, #f0dcea 55%, #e2d9f0);
+  background-attachment: local, local, scroll, scroll, scroll;
+  box-shadow: inset 0 2px 18px rgba(150,90,140,.22);
 }
+body.admin-redesign .song-list::-webkit-scrollbar { height: 10px; }
+body.admin-redesign .song-list::-webkit-scrollbar-thumb {
+  background: #d79ac4; border-radius: 999px;
+}
+/* ---- Toploader card: clear sleeve, art dominant ---- */
 body.admin-redesign .song-card {
-  grid-template-columns: 1fr; grid-template-rows: auto auto auto;
-  width: 196px; min-width: 196px; padding: 10px 10px 12px;
-  background: linear-gradient(165deg, rgba(255,255,255,.92), rgba(255,240,247,.82) 60%, rgba(238,230,255,.85));
-  border: 2px solid rgba(255,255,255,.9); border-radius: 18px;
-  box-shadow: 0 10px 24px rgba(190,120,170,.28), inset 0 0 0 1px rgba(232,167,200,.55);
-  scroll-snap-align: center; position: relative;
-  transition: transform .16s ease, box-shadow .16s ease;
+  display: flex; flex-direction: column; flex: 0 0 auto;
+  width: 226px; height: min(472px, 100%); min-height: 340px;
+  padding: 14px 14px 12px; position: relative;
+  background: linear-gradient(165deg, rgba(252,244,250,.88),
+    rgba(246,230,244,.82) 55%, rgba(233,224,248,.86));
+  border: 3px solid rgba(255,255,255,.9); border-radius: 20px;
+  outline: 1.5px solid rgba(216,150,200,.75); outline-offset: -7px;
+  box-shadow: 0 16px 30px rgba(120,60,110,.30),
+    inset 0 0 0 1px rgba(255,255,255,.65),
+    inset 0 -18px 28px rgba(216,150,200,.18);
+  scroll-snap-align: center; backdrop-filter: none;
+  transition: transform .18s ease, box-shadow .18s ease;
+  animation: none;
 }
-body.admin-redesign .song-card:hover { transform: translateY(-6px); }
+body.admin-redesign .song-card::before {
+  /* sleeve top slot */
+  content: ""; position: absolute; top: 7px; left: 50%;
+  transform: translateX(-50%); width: 74px; height: 7px;
+  border-radius: 999px; background: rgba(190,130,175,.4);
+  box-shadow: inset 0 1px 3px rgba(120,60,110,.35);
+}
+body.admin-redesign .song-card:hover { transform: translateY(-8px); }
 body.admin-redesign .song-card.selected {
-  transform: translateY(-16px) scale(1.04);
-  border-color: #ff8fb8;
-  box-shadow: 0 22px 38px rgba(255,120,180,.4), 0 0 0 2px rgba(255,143,184,.65);
+  transform: translateY(-22px) scale(1.055); z-index: 2;
+  background: linear-gradient(165deg, rgba(253,246,251,.95),
+    rgba(248,232,246,.92) 55%, rgba(238,230,252,.94));
+  border-color: #fff; outline-color: #ff8fb8;
+  box-shadow: 0 30px 52px rgba(190,80,150,.42),
+    0 0 0 3px rgba(255,143,184,.75),
+    inset 0 0 0 1px rgba(255,255,255,.8);
 }
-/* charm on selected toploader */
+/* charm chain hanging off the selected toploader */
 body.admin-redesign .song-card.selected::after {
-  content: "♥"; position: absolute; top: -16px; right: 12px;
-  width: 30px; height: 30px; display: grid; place-items: center;
-  background: linear-gradient(145deg, #ffd6e8, #ffb7d5); color: #e5488c;
-  border: 2px solid #fff; border-radius: 50%;
-  box-shadow: 0 6px 14px rgba(229,72,140,.4); font-size: 15px;
+  content: "♡"; position: absolute; top: 34px; right: -20px; z-index: 4;
+  width: 46px; height: 46px; display: grid; place-items: center;
+  font-size: 24px; color: #e5488c;
+  background: radial-gradient(circle at 32% 28%, #fff, #ffd6e8 55%, #ffb7d5);
+  border: 2.5px solid #fff; border-radius: 50%;
+  box-shadow: 0 10px 20px rgba(229,72,140,.45),
+    0 -34px 0 -20px #d79ac4, 0 -58px 0 -21px #d79ac4, 0 -82px 0 -20px #d79ac4;
+}
+body.admin-redesign .sleeve-title {
+  text-align: center; font-size: 18px; font-weight: 900; color: #5b2b52;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin: 8px 2px 10px; width: 100%; min-width: 0;
 }
 body.admin-redesign .song-cover {
-  width: 100%; height: 210px; border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.7);
+  flex: 1 1 auto; min-height: 0; width: 100%; height: auto;
+  border-radius: 13px; clip-path: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.75),
+    0 6px 16px rgba(120,60,110,.25);
+  position: relative;
 }
-body.admin-redesign .song-title { color: #6d2f5c; white-space: normal; }
-body.admin-redesign .song-best { text-align: left; }
-body.admin-redesign .detail-card, body.admin-redesign .mods-card {
-  background: linear-gradient(165deg, rgba(255,255,255,.9), rgba(255,240,247,.82));
-  border-color: rgba(232,167,200,.65); color: #5b3550;
-  box-shadow: 0 14px 34px rgba(190,120,170,.25);
+body.admin-redesign .song-cover.has-bg > span:first-child { display: none; }
+body.admin-redesign .sleeve-bias {
+  position: absolute; left: 8px; bottom: 8px; padding: 3px 10px;
+  background: linear-gradient(90deg, #ff7ab0, #e5488c); color: #fff;
+  border-radius: 999px; font-size: 11px; font-weight: 900;
 }
-body.admin-redesign .badge { background: rgba(255,183,213,.3); color: #8a4a76; border-color: rgba(232,167,200,.6); }
-body.admin-redesign .diff-chip { background: rgba(255,255,255,.7); color: #8a4a76; }
-body.admin-redesign .diff-chip.active { background: linear-gradient(90deg, #ff8fb8, #b79ced); color: #fff; }
-body.admin-redesign input, body.admin-redesign select {
-  background: rgba(255,255,255,.85); color: #5b3550; border-color: rgba(232,167,200,.7);
+body.admin-redesign .song-main { padding-top: 9px; }
+body.admin-redesign .song-meta {
+  text-align: center; font-weight: 700; font-size: 13.5px; color: #7d5578;
 }
+body.admin-redesign .sleeve-strip {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  margin-top: 7px; padding: 6px 10px; border-radius: 999px;
+  background: linear-gradient(90deg, #f3d3e8, #e6dcf6);
+  color: #6d2f5c; font-weight: 900; font-size: 12.5px; white-space: nowrap;
+}
+body.admin-redesign .sleeve-diff { color: #c22e76; }
+body.admin-redesign .song-diff-chips { justify-content: center; margin-top: 8px; }
+body.admin-redesign .diff-chip {
+  background: rgba(250,240,248,.95); color: #7d4470;
+  border: 1.5px solid rgba(216,150,200,.8); font-weight: 800;
+}
+body.admin-redesign .diff-chip.active {
+  background: linear-gradient(90deg, #ff7ab0, #b79ced); color: #fff; border-color: transparent;
+}
+body.admin-redesign .fav-btn {
+  position: absolute; top: 40px; right: 20px; z-index: 3;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(252,244,250,.92); color: #c22e76;
+  border: 2px solid rgba(255,255,255,.9); font-size: 16px;
+  box-shadow: 0 6px 14px rgba(150,80,130,.35); cursor: pointer;
+}
+body.admin-redesign .fav-btn.active { background: #ffd6e8; }
+body.admin-redesign .song-best {
+  position: absolute; left: 20px; top: 40px; z-index: 3; min-width: 0;
+}
+body.admin-redesign .song-best .grade {
+  width: 34px; height: 34px; border-radius: 11px; font-size: 16px;
+  box-shadow: 0 6px 14px rgba(120,60,110,.3);
+}
+body.admin-redesign .badge {
+  background: rgba(255,183,213,.35); color: #7d4470;
+  border-color: rgba(216,150,200,.7);
+}
+
+/* ---- Bottom now-playing / detail bar ---- */
+body.admin-redesign:not(.portrait-layout) .stage-detail-column {
+  order: 2; flex: 0 0 auto; overflow: visible; padding: 0;
+  display: flex; gap: 12px; align-items: stretch;
+}
+body.admin-redesign .detail-card {
+  flex: 1 1 auto; min-width: 0; margin: 0; padding: 10px 16px;
+  display: flex; align-items: center; gap: 16px;
+  background: linear-gradient(120deg, rgba(250,238,247,.96), rgba(238,228,250,.94));
+  border: 2px solid rgba(216,150,200,.65); border-radius: 20px;
+  box-shadow: 0 14px 30px rgba(140,80,140,.28); color: #472145;
+}
+body.admin-redesign .photocard-wrap { display: none; }
+body.admin-redesign .now-stage {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center;
+  gap: 10px 14px; flex-wrap: wrap; overflow: visible;
+}
+body.admin-redesign .now-stage::-webkit-scrollbar { display: none; }
+body.admin-redesign .now-eyebrow { display: none; }
+body.admin-redesign .now-title {
+  font-size: 24px; color: #472145; white-space: nowrap;
+}
+body.admin-redesign .now-artist {
+  margin: 2px 0 0; font-size: 13.5px; font-weight: 700; color: #7d5578;
+  white-space: nowrap;
+}
+body.admin-redesign .detail-meta { display: flex; gap: 6px; flex-wrap: nowrap; }
+body.admin-redesign .detail-meta span {
+  background: #f3d3e8; color: #6d2f5c; font-weight: 800; white-space: nowrap;
+}
+body.admin-redesign .detail-meta .meta-keys { background: #e5488c; color: #fff; }
+body.admin-redesign .preview-bar { min-width: 150px; flex: 0 1 190px; }
+body.admin-redesign .preview-track { background: rgba(190,130,175,.35); }
+body.admin-redesign .preview-label { color: #7d5578; font-weight: 700; }
+body.admin-redesign .difficulty-list {
+  display: flex; flex-direction: row; gap: 8px; flex-wrap: nowrap;
+}
+body.admin-redesign .difficulty-row {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border-radius: 999px; background: rgba(250,240,248,.9);
+  border: 1.5px solid rgba(216,150,200,.7); color: #5b2b52;
+  white-space: nowrap;
+}
+body.admin-redesign .difficulty-row.active {
+  background: linear-gradient(90deg, #ff7ab0, #b79ced); color: #fff;
+  border-color: transparent; box-shadow: 0 8px 20px rgba(229,72,140,.35);
+}
+body.admin-redesign .difficulty-row .diff-sub,
+body.admin-redesign .difficulty-row .diff-best,
+body.admin-redesign .difficulty-row .diff-grade,
+body.admin-redesign .difficulty-row .diff-icon { display: none; }
+body.admin-redesign .diff-name { font-size: 15px; font-weight: 900; }
+body.admin-redesign .diff-stars {
+  background: rgba(255,255,255,.85); color: #c22e76; font-weight: 900;
+}
+body.admin-redesign .play-btn {
+  margin-left: auto; width: auto; height: 52px; padding: 0 34px; margin: 0; flex: 0 0 auto;
+  font-size: 20px; border-radius: 999px;
+  background: linear-gradient(90deg, #ff7ab0, #e5488c);
+  box-shadow: 0 10px 24px rgba(229,72,140,.45);
+}
+body.admin-redesign .detail-actions .btn, body.admin-redesign .detail-fav-row .btn { padding: 5px 11px; font-size: 12.5px; }
+body.admin-redesign .detail-fav-row,
+body.admin-redesign .detail-actions { margin: 0; flex-wrap: wrap; }
+body.admin-redesign .mods-card {
+  flex: 0 0 auto; margin: 0; padding: 10px 14px;
+  background: linear-gradient(120deg, rgba(250,238,247,.96), rgba(238,228,250,.94));
+  border: 2px solid rgba(216,150,200,.65); border-radius: 20px;
+  box-shadow: 0 14px 30px rgba(140,80,140,.28); color: #472145;
+}
+body.admin-redesign .mod-pill {
+  background: rgba(250,240,248,.9); color: #5b2b52;
+  border: 1.5px solid rgba(216,150,200,.7);
+}
+body.admin-redesign .mod-pill:has(input:checked) {
+  background: linear-gradient(90deg, #ffb7d5, #d9c8f5); border-color: #e5488c;
+}
+body.admin-redesign .keys-line { display: none; }
+body.admin-redesign #detail-leaderboard { display: none; }
+body.admin-redesign .lb-panel {
+  position: absolute; right: 22px; bottom: 128px; z-index: 6;
+  max-width: 380px; max-height: 300px; overflow: auto;
+  background: rgba(250,238,247,.97); color: #472145;
+  border: 2px solid rgba(216,150,200,.7); border-radius: 18px;
+  box-shadow: 0 18px 40px rgba(120,60,110,.35);
+}
+body.admin-redesign .daily-tile {
+  background: linear-gradient(90deg, #ffd166, #ffb52e); color: #5b3a00;
+}
+
+/* Settings/editor/results inherit the binder palette (readable) */
+body.admin-redesign .card, body.admin-redesign .settings-rail,
+body.admin-redesign .settings-panel, body.admin-redesign .settings-preview {
+  background: linear-gradient(165deg, rgba(250,238,247,.96), rgba(238,228,250,.94));
+  border-color: rgba(216,150,200,.6); color: #472145;
+}
+body.admin-redesign h1, body.admin-redesign h2, body.admin-redesign h3,
+body.admin-redesign h4 { color: #5b2b52; }
+body.admin-redesign .settings-tab { color: #7d5578; font-weight: 800; }
+body.admin-redesign .settings-tab.active {
+  background: linear-gradient(90deg, #ff7ab0, #b79ced); color: #fff;
+}
+
+/* ---- Dark binder variant ---- */
+body.admin-redesign.admin-dark {
+  --text: #f6e7f4; --muted: #c9a8c8; --line: rgba(255,183,213,.28);
+  background: linear-gradient(165deg, #1d1030 0%, #2a1538 52%, #141c38 100%);
+  color: #f6e7f4;
+}
+body.admin-redesign.admin-dark #topbar {
+  background: linear-gradient(90deg, rgba(38,20,56,.97), rgba(30,24,64,.97));
+  border-bottom-color: rgba(255,143,184,.4);
+}
+body.admin-redesign.admin-dark .brand-name {
+  background: linear-gradient(90deg, #ffd6e8, #ff8fb8 55%, #b79ced);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+body.admin-redesign.admin-dark .brand-tag,
+body.admin-redesign.admin-dark .nav-btn { color: #c9a8c8; }
+body.admin-redesign.admin-dark .profile-card {
+  background: rgba(52,30,72,.9); border-color: rgba(255,143,184,.45); color: #f6e7f4;
+}
+body.admin-redesign.admin-dark .profile-text small { color: #ffb7d5; }
+body.admin-redesign.admin-dark .hint,
+body.admin-redesign.admin-dark .song-meta { color: #c9a8c8; }
+body.admin-redesign.admin-dark .btn {
+  background: rgba(58,34,80,.92); color: #f6e7f4; border-color: rgba(255,143,184,.45);
+}
+body.admin-redesign.admin-dark .btn:hover { background: rgba(74,44,102,.95); }
+body.admin-redesign.admin-dark input, body.admin-redesign.admin-dark select {
+  background: rgba(40,24,60,.95); color: #f6e7f4; border-color: rgba(255,143,184,.5);
+}
+body.admin-redesign.admin-dark input::placeholder { color: #a87aa8; }
+body.admin-redesign.admin-dark .filters input[type="search"] { background: rgba(40,24,60,.96); color: #f6e7f4; }
+body.admin-redesign.admin-dark .stage-browser-head h1 { color: #ffd6e8; }
+body.admin-redesign.admin-dark .song-list {
+  border-color: rgba(255,143,184,.45);
+  background:
+    linear-gradient(180deg, transparent calc(100% - 56px),
+      #7a5238 calc(100% - 56px), #64402a calc(100% - 48px),
+      #4e301e calc(100% - 46px), #3c2415 calc(100% - 18px),
+      rgba(0,0,0,.5) calc(100% - 16px), transparent calc(100% - 14px)),
+    radial-gradient(700px 340px at 18% 0%, rgba(229,72,140,.32), transparent 60%),
+    radial-gradient(700px 340px at 85% 10%, rgba(124,92,255,.34), transparent 60%),
+    linear-gradient(165deg, #241331, #2e183e 55%, #1a1e40);
+  box-shadow: inset 0 2px 18px rgba(0,0,0,.5);
+}
+body.admin-redesign.admin-dark .song-card {
+  background: linear-gradient(165deg, rgba(64,38,88,.92),
+    rgba(52,30,76,.9) 55%, rgba(40,36,84,.92));
+  border-color: rgba(255,214,232,.75); outline-color: rgba(255,143,184,.55);
+  box-shadow: 0 16px 30px rgba(0,0,0,.55),
+    inset 0 0 0 1px rgba(255,255,255,.18);
+}
+body.admin-redesign.admin-dark .song-card.selected {
+  background: linear-gradient(165deg, rgba(82,48,110,.96),
+    rgba(66,40,96,.94) 55%, rgba(52,46,104,.96));
+  outline-color: #ff8fb8;
+  box-shadow: 0 30px 52px rgba(0,0,0,.6), 0 0 0 3px rgba(255,143,184,.8),
+    0 0 34px rgba(255,122,176,.35);
+}
+body.admin-redesign.admin-dark .sleeve-title { color: #ffd6e8; }
+body.admin-redesign.admin-dark .sleeve-strip {
+  background: linear-gradient(90deg, rgba(229,72,140,.35), rgba(139,111,216,.35));
+  color: #ffe3f0;
+}
+body.admin-redesign.admin-dark .sleeve-diff { color: #ffb7d5; }
+body.admin-redesign.admin-dark .diff-chip {
+  background: rgba(58,34,80,.95); color: #ffd6e8; border-color: rgba(255,143,184,.55);
+}
+body.admin-redesign.admin-dark .fav-btn {
+  background: rgba(58,34,80,.95); color: #ffb7d5;
+}
+body.admin-redesign.admin-dark .detail-card,
+body.admin-redesign.admin-dark .mods-card,
+body.admin-redesign.admin-dark .lb-panel {
+  background: linear-gradient(120deg, rgba(52,30,76,.97), rgba(38,32,80,.96));
+  border-color: rgba(255,143,184,.5); color: #f6e7f4;
+}
+body.admin-redesign.admin-dark .now-title { color: #ffe3f0; }
+body.admin-redesign.admin-dark .now-artist,
+body.admin-redesign.admin-dark .preview-label,
+body.admin-redesign.admin-dark .keys-line { color: #c9a8c8; }
+body.admin-redesign.admin-dark .detail-meta span {
+  background: rgba(229,72,140,.32); color: #ffe3f0;
+}
+body.admin-redesign.admin-dark .difficulty-row {
+  background: rgba(58,34,80,.92); color: #f6e7f4; border-color: rgba(255,143,184,.5);
+}
+body.admin-redesign.admin-dark .mod-pill {
+  background: rgba(58,34,80,.92); color: #f6e7f4; border-color: rgba(255,143,184,.5);
+}
+body.admin-redesign.admin-dark .card, body.admin-redesign.admin-dark .settings-rail,
+body.admin-redesign.admin-dark .settings-panel,
+body.admin-redesign.admin-dark .settings-preview {
+  background: linear-gradient(165deg, rgba(52,30,76,.96), rgba(38,32,80,.95));
+  border-color: rgba(255,143,184,.45); color: #f6e7f4;
+}
+body.admin-redesign.admin-dark h1, body.admin-redesign.admin-dark h2,
+body.admin-redesign.admin-dark h3, body.admin-redesign.admin-dark h4 { color: #ffd6e8; }
+body.admin-redesign.admin-dark .settings-tab { color: #c9a8c8; }
+body.admin-redesign.admin-dark .nav-btn.active { color: #4a1f42; }
+body.admin-redesign.admin-dark .play-btn {
+  background: linear-gradient(90deg, #ff7ab0, #e5488c); color: #fff;
+}
+body.admin-redesign.admin-dark .btn.primary {
+  background: linear-gradient(90deg, #ff7ab0, #e5488c); color: #fff; border: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   body.admin-redesign .song-card { transition: none; }
 }
 body.reduce-motion.admin-redesign .song-card { transition: none; }
+/* Binder is the only skin in admin builds: no skin studio,
+   no preset swatches/select to switch away from it. */
+body.admin-redesign .settings-tab[data-tab="skin"],
+body.admin-redesign .settings-panel[data-panel="skin"],
+body.admin-redesign #skin-swatches,
+body.admin-redesign #btn-customize-skin,
+body.admin-redesign label.row:has(> #set-skin) { display: none; }

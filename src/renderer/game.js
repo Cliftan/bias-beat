@@ -15,10 +15,21 @@
   for (const id of skinCore.PRESET_IDS) SKIN_COLORS[id] = skinCore.PRESETS[id].laneColors7;
 
   let binderSkin = null;
+  let binderDarkSkin = null;
   function activeSkin() {
     const s = G.settings || window.BF.state.settings;
-    // Admin redesign: Photocard Binder skin, admin gate only.
-    if (logic.shortsFeatureEnabled(config.ADMIN_BUILD, s && s.adminTestChannel)) {
+    // Admin redesign default: Photocard Binder is the only skin
+    // in admin builds (dark variant tints the field, see below).
+    if (logic.adminRedesignEnabled(config.ADMIN_BUILD)) {
+      if (s && s.binderDarkMode) {
+        if (!binderDarkSkin) {
+          binderDarkSkin = skinCore.presetSkin('photocard-binder');
+          binderDarkSkin.playfield = { color: '#241331', opacity: 0.55 };
+          binderDarkSkin.laneTint = { alternate: true, color: '#ffffff', opacity: 0.07 };
+          binderDarkSkin.comboColor = '#ffd6e8';
+        }
+        return binderDarkSkin;
+      }
       if (!binderSkin) binderSkin = skinCore.presetSkin('photocard-binder');
       return binderSkin;
     }

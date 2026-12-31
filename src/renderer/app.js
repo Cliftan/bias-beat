@@ -578,7 +578,7 @@
       const chips = card.querySelector('.song-diff-chips');
       if (chips && !isSel) chips.remove();
     }
-    if (set.maps.length > 1) {
+    if (set.maps.length > 1 && !adminRedesign()) {
       const old = newCard.querySelector('.song-diff-chips');
       if (old) old.remove();
       const main = newCard.querySelector('.song-main');
@@ -653,6 +653,9 @@
     }
     const sel = selectedSet();
     state.selectedSetKey = sel ? sel.key : null;
+    const headEl = document.querySelector('.stage-browser-head h1');
+    if (headEl) headEl.textContent = adminRedesign()
+      ? 'Toploader shelf' : 'Photocard binder';
     const countEl = $('stage-count');
     if (countEl) countEl.textContent = sets.length + ' set' + (sets.length === 1 ? '' : 's') +
       ' · ' + maps.length + ' difficulties';
@@ -680,7 +683,26 @@
       const stars = set.maps.length > 1
         ? '★' + set.minRating.toFixed(2) + '–' + set.maxRating.toFixed(2)
         : '★' + set.minRating.toFixed(2);
-      card.innerHTML =
+      if (adminRedesign()) {
+        // Toploader: title inside the sleeve, group art dominant,
+        // one quiet strip underneath. Detail lives in bottom bar.
+        card.innerHTML =
+          '<div class="sleeve-title">' + escapeHtml(map.title) + '</div>' +
+          '<div class="song-cover" style="' + coverStyle(map) + '"><span>' + coverLetter(map) + '</span>' +
+          (isBiasMap(map) ? '<span class="sleeve-bias">♥ bias</span>' : '') + '</div>' +
+          '<div class="song-main"><div class="song-meta">' + escapeHtml(map.artist) + '</div>' +
+          '<div class="sleeve-strip"><span class="sleeve-diff">' +
+          escapeHtml(map.difficultyName) + '</span><span>★' + difficultyOf(map).rating.toFixed(2) + '</span><span>' +
+          logic.bpmRangeLabel(map) + '</span></div>' +
+          '</div>' +
+          '<button class="fav-btn' + (fav ? ' active' : '') + '" aria-pressed="' + fav +
+            '" aria-label="Favourite ' + escapeHtml(map.title) + '" title="' +
+            (fav ? 'Remove from favourites (F)' : 'Add to favourites (F)') + '">' +
+            (fav ? '♥' : '♡') + '</button>' +
+          '<div class="song-best">' + (set.best
+            ? '<div class="grade grade-' + set.best.grade + '">' + set.best.grade + '</div>'
+            : '') + '</div>';
+      } else card.innerHTML =
         '<div class="song-cover" style="' + coverStyle(map) + '"><span>' + coverLetter(map) + '</span></div>' +
         '<div class="song-main"><div class="song-title">' + escapeHtml(map.title) + '</div>' +
         '<div class="song-meta">' + escapeHtml(map.artist) + ' · mapped by ' + escapeHtml(map.creator) + '</div>' +
@@ -2088,6 +2110,12 @@
       state.settings.adminTestChannel);
   }
   window.BF.shortsAllowed = shortsAllowed;
+  /* Admin redesign default look: on in every admin build, no
+   * toggle; public builds never get it. */
+  function adminRedesign() {
+    return logic.adminRedesignEnabled(config.ADMIN_BUILD);
+  }
+  window.BF.adminRedesign = adminRedesign;
   /* Admin test channel toggle: ADMIN BUILDS ONLY. Public builds
    * hide the toggle + hint entirely and force the setting off
    * (mergeSettings already resets a persisted true on load; this
@@ -2115,9 +2143,19 @@
     const portrait = on ||
       (allowed && logic.isPortraitViewport(window.innerWidth, window.innerHeight));
     document.body.classList.toggle('portrait-layout', portrait);
-    // Admin redesign (Photocard Binder + Toploader Shelf): same
-    // admin gate as Shorts; public builds never get the class.
-    document.body.classList.toggle('admin-redesign', allowed);
+    // Admin redesign default (Binder + Shelf): every admin build,
+    // channel toggle or not; public builds never get the class.
+    document.body.classList.toggle('admin-redesign', adminRedesign());
+    document.body.classList.toggle('admin-dark',
+      adminRedesign() && !!state.settings.binderDarkMode);
+    const darkBtn = $('binder-dark-toggle');
+    if (darkBtn) {
+      darkBtn.hidden = !adminRedesign();
+      darkBtn.textContent = state.settings.binderDarkMode
+        ? '☀ Light binder' : '🌙 Dark binder';
+      darkBtn.setAttribute('aria-pressed',
+        String(!!state.settings.binderDarkMode));
+    }
     document.body.classList.toggle('shorts-mode', on);
     const nav = $('nav-shorts');
     if (nav) {
@@ -2353,7 +2391,10 @@
     const box = $('skin-swatches');
     if (!box) return;
     box.innerHTML = '';
-    for (const t of config.ACCENT_THEMES) {
+    const themes = adminRedesign()
+      ? [{ id: 'photocard-binder', name: 'Photocard Binder', accent: '#ff8fb8', accent2: '#b79ced' }]
+      : config.ACCENT_THEMES;
+    for (const t of themes) {
       const b = document.createElement('button');
       b.className = 'skin-swatch' + (state.settings.skin === t.id ? ' active' : '');
       b.title = t.name;
@@ -2392,6 +2433,7 @@
   }
 
   function applyPresetSkin(presetId) {
+    if (adminRedesign()) presetId = 'photocard-binder'; // only skin
     state.settings.skin = presetId;
     state.settings.activeSkin = skinCore.presetSkin(presetId);
     state.settings.activeCustomSkinId = null;
@@ -2403,6 +2445,7 @@
   }
 
   function loadSavedSkin(id) {
+    if (adminRedesign()) return false; // saved skins removed
     const entry = state.settings.customSkins.find(e => e.id === id);
     if (!entry) return false;
     state.settings.activeSkin = skinCore.cloneSkin(entry.skin);
@@ -2417,6 +2460,7 @@
   }
 
   function saveSkin() {
+    if (adminRedesign()) { toast('Photocard Binder is the skin — saved skins are removed in this build.'); return false; }
     const s = state.settings;
     const nameInput = $('skin-name');
     const name = (nameInput && nameInput.value.trim()) || s.activeSkin.name;
@@ -2440,6 +2484,7 @@
   }
 
   function duplicateSkin() {
+    if (adminRedesign()) { toast('Photocard Binder is the skin — saved skins are removed in this build.'); return false; }
     const s = state.settings;
     if (s.customSkins.length >= skinCore.MAX_CUSTOM_SKINS) {
       toast('Saved-skin limit reached (' + skinCore.MAX_CUSTOM_SKINS + '). Delete one first.');
@@ -2467,6 +2512,7 @@
   function exportSkinText() { return skinCore.exportSkin(activeSkin()); }
 
   function importSkinText(text) {
+    if (adminRedesign()) throw new Error('Photocard Binder is the skin — skin import is removed in this build.');
     const skin = skinCore.importSkin(text); // throws friendly errors
     const s = state.settings;
     if (s.customSkins.length >= skinCore.MAX_CUSTOM_SKINS) {
@@ -2631,7 +2677,7 @@
     // Preset buttons.
     const presetRow = $('skin-preset-row');
     presetRow.innerHTML = '';
-    for (const id of skinCore.PRESET_IDS) {
+    for (const id of (adminRedesign() ? ['photocard-binder'] : skinCore.PRESET_IDS)) {
       const b = document.createElement('button');
       b.className = 'btn small' + (skin.basePreset === id && !s.activeCustomSkinId ? ' primary' : '');
       b.textContent = skinCore.PRESETS[id].name;
@@ -3129,7 +3175,9 @@
       changed();
     };
     // Graphics
-    $('set-skin').innerHTML = config.ACCENT_THEMES.map(t =>
+    $('set-skin').innerHTML = (adminRedesign()
+      ? [{ id: 'photocard-binder', name: 'Photocard Binder' }]
+      : config.ACCENT_THEMES).map(t =>
       '<option value="' + t.id + '">' + t.name + '</option>').join('');
     $('set-skin').onchange = e => applyPresetSkin(e.target.value);
     $('btn-customize-skin').onclick = () => {
@@ -3487,6 +3535,12 @@
       ensureSettingsInit(); showScreen('settings'); renderSettings();
     };
     $('btn-map-kpop').onclick = mapKpopFlow;
+    const darkToggle = $('binder-dark-toggle');
+    if (darkToggle) darkToggle.onclick = () => {
+      state.settings.binderDarkMode = !state.settings.binderDarkMode;
+      refreshPortraitClass();
+      saveDataSoon();
+    };
     $('btn-import-map').onclick = importMapFlow;
     for (const id of ['search', 'filter-keys', 'filter-source', 'sort-by']) {
       $(id).addEventListener('input', renderSongList);

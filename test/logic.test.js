@@ -674,3 +674,26 @@ test('delete all levels removes the whole song set only', () => {
   assert.deepEqual(logic.songSetMaps(null, key), []);
   assert.deepEqual(logic.deleteSongSet(null, null, '').kept, []);
 });
+
+test('admin build: Binder is the only skin, saved skins removed, dark defaults light', () => {
+  const skin = require('../src/core/skin.js');
+  const saved = {
+    skin: 'seoul-neon',
+    activeSkin: skin.presetSkin('mint-stage'),
+    customSkins: [{ id: 'x1', skin: skin.presetSkin('sky-pop') }],
+    activeCustomSkinId: 'x1'
+  };
+  const admin = logic.mergeSettings(saved, '1.8.4-beta.26', true);
+  assert.equal(admin.skin, 'photocard-binder');
+  assert.equal(admin.activeSkin.basePreset, 'photocard-binder');
+  assert.deepEqual(admin.customSkins, []);
+  assert.equal(admin.activeCustomSkinId, null);
+  assert.equal(admin.binderDarkMode, false);
+  assert.equal(logic.mergeSettings({ binderDarkMode: true }, '1.8.4-beta.26', true).binderDarkMode, true);
+  assert.equal(logic.adminRedesignEnabled(true), true);
+  assert.equal(logic.adminRedesignEnabled(false), false);
+  // Public build preserves skins exactly.
+  const pub = logic.mergeSettings(saved, '1.8.3', false);
+  assert.equal(pub.customSkins.length, 1);
+  assert.equal(pub.activeCustomSkinId, 'x1');
+});

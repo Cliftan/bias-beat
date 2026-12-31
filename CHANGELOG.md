@@ -3,12 +3,17 @@
 ## Unreleased (pending test)
 
 - **Admin redesign test (admin builds only, remove from public
-  notes):** Photocard Binder gameplay skin (pastel pink/lavender,
-  flat lanes, bar singles, plain beam sliders) + Toploader Shelf
-  song select (horizontal toploader cards, selected card lifted
-  with charm; search/filters/difficulty/detail/play preserved).
-  Gated by the same admin flag + admin test channel as Shorts;
-  public builds unchanged.
+  notes):** Photocard Binder + Toploader Shelf is now the DEFAULT
+  look in admin builds (no toggle): full-width shelf of portrait
+  toploader cards (art-dominant, clear sleeve, charm chain on the
+  selected card, wooden plank, bows/stickers), search on top,
+  detail/difficulty/play/mods in a bottom now-playing bar.
+  Soft lavender/cream light mode + dark plum binder variant
+  (🌙 Dark binder toggle, persisted, light default). Other skins
+  removed in admin builds, including saved custom skins (maps,
+  scores and other settings untouched); skin studio hidden.
+  Group background stays visible in gameplay. Public builds
+  unchanged.
 
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count

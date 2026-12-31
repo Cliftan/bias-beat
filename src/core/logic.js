@@ -477,6 +477,7 @@
     random: false,
     autoCheckUpdates: true,
     adminTestChannel: false, // opt-in prerelease (admin) updates
+    binderDarkMode: false, // admin redesign dark variant; light default
     biasArtist: '', // chosen bias group/artist; '' = auto from bests
     pauseKey: 'Escape',
     restartKey: 'Backquote',
@@ -683,6 +684,18 @@
     // else it resets to off so returning to stable can't revive it.
     out.shortsMode = shortsFeatureEnabled(adminBuild, out.adminTestChannel) &&
       bool(src.shortsMode, false);
+    out.binderDarkMode = bool(src.binderDarkMode, false);
+    // Admin build default look (Clifton 2026-12-30): Photocard
+    // Binder is THE skin, not an option. Other presets and any
+    // saved custom skins are removed in admin builds (persisted
+    // on next save); public builds preserve them exactly. Maps,
+    // scores and other settings are untouched.
+    if (adminBuild === true) {
+      out.skin = 'photocard-binder';
+      out.customSkins = [];
+      out.activeCustomSkinId = null;
+      out.activeSkin = skin.presetSkin('photocard-binder');
+    }
     out.biasArtist = sanitizeBiasArtist(src.biasArtist);
     out.pauseKey = keyCode(src.pauseKey, 'Escape');
     out.restartKey = keyCode(src.restartKey, 'Backquote');
@@ -1332,6 +1345,12 @@
   function shortsFeatureEnabled(adminBuild, adminTestChannel) {
     return adminBuild === true && adminTestChannel === true;
   }
+  /* Admin redesign is the DEFAULT look in admin builds (no
+   * toggle); public builds never get it. Shorts keeps its
+   * stricter channel gate above. */
+  function adminRedesignEnabled(adminBuild) {
+    return adminBuild === true;
+  }
   const SHORTS_WIDTH = 1080;
   const SHORTS_HEIGHT = 1920;
   function isPortraitViewport(w, h) {
@@ -1478,7 +1497,7 @@
     FPS_CAP_OPTIONS, fpsCapNeedsRestart, effectiveFpsCap, fpsCapLabel,
     updateChannelConfig, updateFeedConfig, adminBuildVersion, friendlyUpdateError,
     SHORTS_WIDTH, SHORTS_HEIGHT, isPortraitViewport, portraitLayout,
-    shortsFeatureEnabled,
+    shortsFeatureEnabled, adminRedesignEnabled,
     laneFromPoint,
     sanitizeBiasArtist, normalizeArtistKey, isBiasArtist,
     sanitizeFavourites, toggleFavourite, artistOptions,
