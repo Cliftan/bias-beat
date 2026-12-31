@@ -2849,3 +2849,59 @@ body.admin-redesign .detail-card:focus-within .detail-actions {
 }
 body.admin-redesign.admin-dark .detail-fav-row,
 body.admin-redesign.admin-dark .detail-actions { background: rgba(52,30,76,.97); }
+
+/* ===== Admin shelf v4: alignment fixes (Clifton, beta.27) =====
+   One control grid: every pill 40px, 8px gaps, shared baselines.
+   Dots truly centred; selected toploader never taller than the
+   shelf area, so its top cannot clip under the header controls. */
+body.admin-redesign .btn, body.admin-redesign .nav-btn,
+body.admin-redesign .daily-tile, body.admin-redesign .filters input,
+body.admin-redesign .filters select, body.admin-redesign .play-btn,
+body.admin-redesign .difficulty-row, body.admin-redesign .mod-pill {
+  box-sizing: border-box; height: 40px; min-height: 40px;
+}
+body.admin-redesign .topnav { align-items: center; }
+body.admin-redesign .hero-actions { top: 112px; left: 22px; gap: 8px; }
+body.admin-redesign .filters { top: 112px; right: 22px; gap: 8px; }
+body.admin-redesign .filters input[type="search"] {
+  width: clamp(170px, 20vw, 300px); padding: 0 16px;
+}
+body.admin-redesign .filters select { padding: 0 10px; }
+body.admin-redesign .hero-actions .btn { padding: 0 14px; }
+@media (max-width: 1199px) {
+  /* narrow: filters take the row under Daily, hero row below it;
+     each row still on the same 40px/8px grid, edges aligned */
+  body.admin-redesign .filters { top: 64px; }
+}
+body.admin-redesign .song-list {
+  top: 160px; bottom: 178px; padding: 0 46vw;
+}
+body.admin-redesign .song-card { height: min(408px, calc(100% - 54px)); }
+body.admin-redesign .song-card.selected {
+  height: min(498px, 100%); transform: none;
+}
+body.admin-redesign .song-card.selected:hover { transform: none; }
+body.admin-redesign .sleeve-title { padding: 0 46px; box-sizing: border-box; }
+body.admin-redesign .shelf-dots {
+  left: 50%; right: auto; bottom: 124px; transform: translateX(-50%);
+}
+body.admin-redesign .shelf-scroll-hint {
+  left: auto; right: 26px; bottom: 121px;
+}
+body.admin-redesign .shelf-arrow {
+  top: calc(50% + 24px); transform: translateY(-50%);
+}
+body.admin-redesign .bow-tl { top: 164px; }
+body.admin-redesign:not(.portrait-layout) .stage-detail-column {
+  height: 114px; align-items: stretch;
+}
+body.admin-redesign .detail-card, body.admin-redesign .mods-card { height: 114px; }
+body.admin-redesign .play-btn { height: 40px; padding: 0 26px; }
+body.admin-redesign .difficulty-row { height: 40px; min-height: 40px; }
+body.admin-redesign .mod-pill { height: 40px; min-height: 40px; }
+body.admin-redesign .mods-grid { align-items: center; }
+body.admin-redesign .song-card,
+body.admin-redesign .song-card.selected { min-height: 0; }
+body.admin-redesign .sleeve-title {
+  width: calc(100% - 92px); margin-left: auto; margin-right: auto; padding: 0;
+}

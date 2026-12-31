@@ -23,6 +23,10 @@
   receptors matching the singles. Note-shape toggle on the
   shelf (persisted): Bar (default) or Diamond (diamond singles,
   diamond hold heads/tails on beam bodies, diamond receptors).
+  Alignment pass: dots centred, all pills 40px on shared
+  baselines/gaps, selected toploader top no longer clipped;
+  verified by tools/ui-layout-test.js geometry assertions at
+  1920x1080/1440x900/1280x800/1024x700, light + dark.
 
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count
