@@ -13,7 +13,16 @@
   removed in admin builds, including saved custom skins (maps,
   scores and other settings untouched); skin studio hidden.
   Group background stays visible in gameplay. Public builds
-  unchanged.
+  unchanged. Shelf rebuilt as a scene matching the chosen mockup:
+  pink wall, big bows, wooden plank with overlapping toploaders
+  standing on it, selected card centre/larger with heart+bunny
+  charm chain, arrows, dots + scroll hint, my-faves sticker,
+  bottom-right now-playing bar with pink pill PLAY, pastel pill
+  controls on one aligned grid. Judgement line clipped inside
+  the playfield; oval receptors replaced by rounded bar
+  receptors matching the singles. Note-shape toggle on the
+  shelf (persisted): Bar (default) or Diamond (diamond singles,
+  diamond hold heads/tails on beam bodies, diamond receptors).
 
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count
