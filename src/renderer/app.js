@@ -2263,14 +2263,35 @@
    * gameplay canvas is never involved. */
   const PORTRAIT_SCrollers = '#song-list, #screen-settings, ' +
     '#screen-editor, #screen-results, .markers';
+  let shelfWheelAcc = 0;
+  let shelfWheelAt = 0;
   window.addEventListener('wheel', e => {
-    // Toploader Shelf: vertical wheel scrolls the shelf sideways.
+    // Toploader Shelf: wheel ANYWHERE on the song-select screen
+    // changes song (Clifton, beta.28 — not only over the shelf).
+    // Alt+scroll stays volume; search/select/input keep native
+    // behaviour; modal/overlay open = no song change.
     if (document.body.classList.contains('admin-redesign') &&
-        !document.body.classList.contains('portrait-layout') && !e.altKey) {
-      const list = e.target.closest && e.target.closest('#song-list');
-      if (list && e.deltaY && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        list.scrollLeft += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+        !document.body.classList.contains('portrait-layout') && !e.altKey &&
+        !e.ctrlKey && !e.metaKey) {
+      const stage = $('screen-stage');
+      const modalOpen = document.querySelector(
+        '#modal:not([hidden]), #drop-overlay:not([hidden])');
+      const inControl = e.target.closest && e.target.closest(
+        'input, select, textarea, #volume-overlay');
+      if (stage && stage.classList.contains('active') && !modalOpen &&
+          !inControl && (e.deltaY || e.deltaX)) {
         e.preventDefault();
+        const now = performance.now();
+        if (now - shelfWheelAt > 250) shelfWheelAcc = 0;
+        shelfWheelAt = now;
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX)
+          ? e.deltaY : e.deltaX;
+        shelfWheelAcc += e.deltaMode === 1 ? delta * 33 : delta;
+        // One song per notch (~50px); trackpads accumulate.
+        while (Math.abs(shelfWheelAcc) >= 50) {
+          shelfStep(shelfWheelAcc > 0 ? 1 : -1);
+          shelfWheelAcc += shelfWheelAcc > 0 ? -50 : 50;
+        }
         return;
       }
     }

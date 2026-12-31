@@ -181,6 +181,104 @@ app.whenReady().then(async () => {
       await win.webContents.executeJavaScript(`document.body.dataset.uiDark='';document.body.classList.remove('admin-dark')`);
     }
   }
+  // ---- v5: pause menu, album-open bg, wheel-anywhere, gameplay ----
+  win.setContentSize(1440, 900);
+  await new Promise(r => setTimeout(r, 300));
+  await win.webContents.executeJavaScript(SEED);
+  await win.webContents.executeJavaScript(
+    `document.body.dataset.uiDark='';document.body.classList.remove('admin-dark');document.body.style.zoom=1;window.BF.state.settings.binderDarkMode=false;`);
+  const v5 = await win.webContents.executeJavaScript(`(async () => {
+    if (window.BF.config) window.BF.config.ADMIN_BUILD = true;
+    const out = {};
+    const stage = document.getElementById('screen-stage');
+    out.stageActive = stage.classList.contains('active');
+    const before = window.BF.state.selectedSetKey;
+    // wheel over header (not shelf) changes song
+    document.querySelector('.stage-browser-head').dispatchEvent(
+      new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 120));
+    out.wheelHeaderChanged = window.BF.state.selectedSetKey !== before;
+    const mid = window.BF.state.selectedSetKey;
+    // Alt+wheel = volume, must not change song
+    document.body.dispatchEvent(new WheelEvent('wheel',
+      { deltaY: 120, altKey: true, bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 60));
+    out.altWheelKept = window.BF.state.selectedSetKey === mid;
+    // wheel inside search input = native, no song change
+    const search = document.getElementById('search');
+    search.dispatchEvent(new WheelEvent('wheel',
+      { deltaY: 120, bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 60));
+    out.searchWheelKept = window.BF.state.selectedSetKey === mid;
+    // album-open background is binder, not old dark
+    const map = window.BF.state.maps.find(m => m.tutorial) || window.BF.state.maps[0];
+    window.BF.startGame(map, {});
+    await new Promise(r => setTimeout(r, 250));
+    const ao = document.getElementById('album-open');
+    out.albumBg = getComputedStyle(ao).backgroundImage;
+    out.albumVisible = !ao.hidden;
+    await new Promise(r => setTimeout(r, 1400));
+    out.layout = window.BF.game.layout();
+    window.BF.game.drawOnce(3000);
+    return out;
+  })()`);
+  console.log('v5:', JSON.stringify(v5));
+  if (!v5.wheelHeaderChanged) fails.push('v5: wheel over header did not change song');
+  if (!v5.altWheelKept) fails.push('v5: Alt+wheel changed song (must stay volume)');
+  if (!v5.searchWheelKept) fails.push('v5: wheel in search changed song');
+  if (!v5.albumVisible) fails.push('v5: album-open not visible during flip');
+  if (/9, 6, 20|20, 12, 42/.test(v5.albumBg || ''))
+    fails.push('v5: album-open still old dark background: ' + v5.albumBg);
+  if (!v5.layout || v5.layout.laneW < 130)
+    fails.push('v5: admin playfield not larger, laneW=' + (v5.layout && v5.layout.laneW));
+  fs.writeFileSync(path.join(SHOT_DIR, 'ui-loading-flip.png'),
+    (await win.webContents.capturePage()).toPNG());
+  await win.webContents.executeJavaScript(`(() => {
+    const ao = document.getElementById('album-open');
+    ao.hidden = true; ao.classList.remove('play');
+    window.BF.game.drawOnce(3000);
+  })()`);
+  await new Promise(r => setTimeout(r, 400));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 300));
+  fs.writeFileSync(path.join(SHOT_DIR, 'ui-gameplay.png'),
+    (await win.webContents.capturePage()).toPNG());
+  // pause menu light + dark screenshots + geometry
+  for (const dark of [false, true]) {
+    await win.webContents.executeJavaScript(`(() => {
+      document.body.dataset.uiDark = '${dark ? 1 : ''}';
+      window.BF.state.settings.binderDarkMode = ${dark};
+      document.body.classList.toggle('admin-dark', ${dark});
+      document.body.style.zoom = 1; document.querySelector('#pause-overlay .overlay-card').style.animation = 'none'; document.getElementById('pause-overlay').hidden = false;
+    })()`);
+    await new Promise(r => setTimeout(r, 600));
+    const pm = await win.webContents.executeJavaScript(`(() => {
+      const card = document.querySelector('#pause-overlay .overlay-card');
+      const r = card.getBoundingClientRect();
+      const btns = [...card.querySelectorAll('.btn.big')].map(b => {
+        const br = b.getBoundingClientRect();
+        return { y: br.y, h: br.height, w: br.width, radius: getComputedStyle(b).borderRadius };
+      });
+      return { zoom: parseFloat(document.body.style.zoom) || 1, cx: r.x + r.width / 2, cy: r.y + r.height / 2,
+        bg: getComputedStyle(card).backgroundImage,
+        backdrop: getComputedStyle(document.getElementById('pause-overlay')).backdropFilter,
+        btns };
+    })()`);
+    const label = dark ? 'pause dark' : 'pause light';
+    if (Math.abs(pm.cx - 720 * pm.zoom) > 6) fails.push(label + ': card not centred x=' + pm.cx);
+    pm.btns.forEach(b => {
+      if (Math.abs(b.h / pm.zoom - 48) > 1) fails.push(label + ': button height ' + b.h + ' zoom ' + pm.zoom);
+      if (parseFloat(b.radius) < 20) fails.push(label + ': button not pill radius ' + b.radius);
+    });
+    if (pm.backdrop && pm.backdrop !== 'none')
+      fails.push(label + ': backdrop-filter still on (perf): ' + pm.backdrop);
+    await win.webContents.capturePage();
+    await new Promise(r => setTimeout(r, 300));
+    fs.writeFileSync(path.join(SHOT_DIR, dark ? 'ui-pause-dark.png' : 'ui-pause-light.png'),
+      (await win.webContents.capturePage()).toPNG());
+  }
+  await win.webContents.executeJavaScript(
+    `document.getElementById('pause-overlay').hidden = true; window.BF.game.quit();`);
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));
     app.exit(1);

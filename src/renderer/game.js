@@ -59,6 +59,7 @@
     audioBuffer: null, bgImage: null, bgCache: null, fieldCache: null, noteDrawStart: 0, startedAt: 0,
     loadGen: 0, bgFadeStart: 0,
     drawTimes: new Float64Array(600), drawCount: 0, drawHead: 0,
+    view: null, viewFrame: 0, hudCache: {}, markerIdx: null,
     updateStart: 0, judgedTotal: 0, accCache: 100, colorCache: null, hpGradCache: null, coverGradCache: null
   };
 
@@ -142,6 +143,27 @@
   }
 
   function placeholderFill(ctx, W, H, hue) {
+    // Admin redesign: loading/flip backdrop matches the binder
+    // (soft lavender light / deep plum dark), never the old dark
+    // stage gradient. Public builds keep the original look.
+    if (logic.adminRedesignEnabled(config.ADMIN_BUILD)) {
+      const dark = !!(G.settings && G.settings.binderDarkMode);
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      if (dark) {
+        grad.addColorStop(0, '#241331'); grad.addColorStop(0.55, '#2e183e');
+        grad.addColorStop(1, '#1a1e40');
+      } else {
+        grad.addColorStop(0, '#e3d3ef'); grad.addColorStop(0.5, '#ecd9e9');
+        grad.addColorStop(1, '#dcd6ee');
+      }
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 70; i++) {
+        const x = ((i * 173) % Math.max(1, W)), y = ((i * 97) % Math.max(1, H));
+        ctx.fillStyle = dark ? 'rgba(255,183,213,0.16)' : 'rgba(229,72,140,0.13)';
+        ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+      return;
+    }
     const grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, 'hsl(' + hue + ',65%,18%)');
     grad.addColorStop(0.6, 'hsl(' + ((hue + 16) % 360) + ',62%,22%)');
@@ -185,6 +207,7 @@
     G.laneFlash = new Array(map.keys).fill(0);
     G.finished = false; G.paused = false; G.noteDrawStart = 0; G.updateStart = 0;
     G.judgedTotal = 0; G.accCache = 100; G.colorCache = null; G.hpGradCache = null; G.coverGradCache = null;
+    G.hudCache = {}; G.markerIdx = null; G.view = null;
     G.drawCount = 0; G.drawHead = 0;
     G.bgImage = null; G.bgCache = null; G.fieldCache = null; G.bgFadeStart = 0;
     const gen = ++G.loadGen;
@@ -243,6 +266,31 @@
       countInFirstClickMs: G.countInClicks.length ? G.countInClicks[0].songMs : null });
     G.lastNoteEnd = G.notes.length ? Math.max(G.notes[G.notes.length - 1].time, G.notes[G.notes.length - 1].endTime || 0) : 0;
     skinRender.preloadSkinImages(activeSkin());
+    // Prewarm cached layers + note/receptor sprites BEFORE audio
+    // starts, so first gameplay frames never pay layer-build cost
+    // (blurred background alone was a ~380ms cold hitch).
+    try {
+      const cv0 = canvas();
+      const W0 = cv0.clientWidth || window.innerWidth;
+      const H0 = cv0.clientHeight || window.innerHeight;
+      const dpr0 = Math.min(window.devicePixelRatio || 1, 1.5);
+      const lay0 = (shortsEnabled() && logic.isPortraitViewport(W0, H0))
+        ? logic.portraitLayout(W0, H0, map.keys, settings.laneWidthScale)
+        : landscapeLayout(W0, H0, map.keys);
+      backgroundLayers(W0, H0, dpr0);
+      fieldLayer(W0, H0, dpr0, lay0.fieldX, lay0.fieldW, lay0.laneW,
+        lay0.receptorY, activeSkin(), lay0.fieldTop || 0);
+      const skin0 = activeSkin();
+      const noteH0 = 24 * (settings.noteSize || 1);
+      for (let lane = 0; lane < map.keys; lane++) {
+        const col = skinCore.laneColor(skin0, map.keys, lane);
+        const rc = skinCore.receptorColor(skin0, map.keys, lane);
+        const tmp = document.createElement('canvas').getContext('2d');
+        skinRender.drawNote(tmp, skin0, { x: 0, y: 20, w: lay0.laneW - 8, h: noteH0, color: col, lane, slot: 'tap' });
+        skinRender.drawReceptor(tmp, skin0, { x: 0, y: 20, w: lay0.laneW - 8, h: noteH0, color: rc, lane, down: false, pulse: 0 });
+        skinRender.drawReceptor(tmp, skin0, { x: 0, y: 20, w: lay0.laneW - 8, h: noteH0, color: rc, lane, down: true, pulse: 0 });
+      }
+    } catch (e) { /* prewarm is best-effort */ }
     const playOpts = {
       rate: settings.rate, bpm: map.bpm, offsetMs: map.offsetMs,
       startFromMs: G.startAtMs - G.leadInMs, durationMs,
@@ -442,6 +490,19 @@
     return logic.shortsFeatureEnabled(config.ADMIN_BUILD,
       s && s.adminTestChannel);
   }
+  /* Landscape geometry, shared by draw() and touch hit-testing.
+   * Admin redesign playfield is larger (Clifton, beta.28): wider
+   * lanes + receptors lower, still capped so HUD/side art survive
+   * on narrow windows. Public geometry unchanged. */
+  function landscapeLayout(W, H, keys) {
+    const admin = logic.adminRedesignEnabled(config.ADMIN_BUILD);
+    const base = admin ? (keys === 7 ? 102 : 140) : (keys === 7 ? 82 : 110);
+    const laneW = Math.min(base * (G.settings.laneWidthScale || 1),
+      (W * (admin ? 0.92 : 0.86)) / keys);
+    return { W, H, keys, laneW, fieldW: laneW * keys,
+      fieldX: (W - laneW * keys) / 2,
+      receptorY: H * (admin ? 0.88 : 0.86) };
+  }
   function currentLayout() {
     const cv = canvas();
     const W = cv.clientWidth || window.innerWidth;
@@ -449,10 +510,7 @@
     if (shortsEnabled() && logic.isPortraitViewport(W, H)) {
       return logic.portraitLayout(W, H, G.map.keys, G.settings.laneWidthScale);
     }
-    const laneW = Math.min((G.map.keys === 7 ? 82 : 110) *
-      (G.settings.laneWidthScale || 1), (W * 0.86) / G.map.keys);
-    return { W, H, keys: G.map.keys, laneW, fieldW: laneW * G.map.keys,
-      fieldX: (W - laneW * G.map.keys) / 2, receptorY: H * 0.86 };
+    return landscapeLayout(W, H, G.map.keys);
   }
   function onPointerDown(e) {
     if (!shortsEnabled()) return; // touch lanes: admin-only Shorts
@@ -555,53 +613,95 @@
     draw(pos);
   }
 
-  function backgroundLayer(W, H, dpr) {
-    const hue = G.map.hue != null ? G.map.hue : 320;
-    const key = [W, H, dpr, hue, G.settings.bgDim, G.settings.bgBlur,
-      G.bgImage ? G.bgImage.width + 'x' + G.bgImage.height : 'none'].join('|');
-    if (G.bgCache && G.bgCache.key === key && G.bgCache.img === G.bgImage) {
-      return G.bgCache.canvas;
-    }
+  /* Background: two cached layers (binder placeholder + photo),
+   * built once during loading (prewarm in start()), blitted per
+   * frame. Photo layer is resolution-capped and blurred by
+   * downscale/upscale — ctx.filter blur on a full-screen layer
+   * cost ~380ms cold in the bench and rebuilt every frame during
+   * the fade. Fade is now just globalAlpha between cached layers. */
+  function layerScale(W, H, dpr) {
+    return Math.min(dpr, 1.25, 1920 / Math.max(1, W), 1200 / Math.max(1, H));
+  }
+  function makeLayer(W, H, scale) {
     const layer = document.createElement('canvas');
-    layer.width = Math.max(1, Math.round(W * dpr));
-    layer.height = Math.max(1, Math.round(H * dpr));
+    layer.width = Math.max(1, Math.round(W * scale));
+    layer.height = Math.max(1, Math.round(H * scale));
     const c = layer.getContext('2d');
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Fade the photo in over the placeholder for ~280ms after load
-    // (skipped with reduce-motion). During the fade the layer is
-    // rebuilt per frame; afterwards it caches as before.
-    const fadeMs = (G.settings && G.settings.reduceMotion) ? 0 : 280;
-    const fade = G.bgImage && G.bgFadeStart
-      ? Math.min(1, (performance.now() - G.bgFadeStart) / Math.max(1, fadeMs)) : 1;
-    if (!G.bgImage || fade < 1) placeholderFill(c, W, H, hue);
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    return { layer, c };
+  }
+  function backgroundLayers(W, H, dpr) {
+    const hue = G.map.hue != null ? G.map.hue : 320;
+    const dark = !!(G.settings && G.settings.binderDarkMode);
+    const b = G.bgCache;
+    if (b && b.W === W && b.H === H && b.dpr === dpr && b.hue === hue &&
+        b.dim === G.settings.bgDim && b.blur === G.settings.bgBlur &&
+        b.dark === dark && b.img === G.bgImage) return b;
+    const scale = layerScale(W, H, dpr);
+    const base = makeLayer(W, H, scale);
+    placeholderFill(base.c, W, H, hue);
+    let photo = null;
     if (G.bgImage) {
-      const scale = Math.max(W / G.bgImage.width, H / G.bgImage.height);
-      const w = G.bgImage.width * scale, h = G.bgImage.height * scale;
-      if (G.settings.bgBlur > 0) c.filter = 'blur(' + G.settings.bgBlur + 'px)';
-      c.globalAlpha = fade;
-      /* Focal point upper-center (50% 35%): group-photo faces survive
-       * the cover crop on non-16:9 windows. */
-      c.drawImage(G.bgImage, (W - w) / 2, (H - h) * 0.35, w, h);
-      c.globalAlpha = 1;
-      c.filter = 'none';
+      const made = makeLayer(W, H, scale);
+      const c = made.c;
+      const cover = Math.max(W / G.bgImage.width, H / G.bgImage.height);
+      const w = G.bgImage.width * cover, h = G.bgImage.height * cover;
+      const dx = (W - w) / 2, dy = (H - h) * 0.35; // faces survive crop
+      if (G.settings.bgBlur > 0) {
+        // Blur by downscaling to ~1/(blur*2) then upscaling smooth.
+        const f = Math.max(4, Math.min(24, G.settings.bgBlur * 2));
+        const tiny = document.createElement('canvas');
+        tiny.width = Math.max(2, Math.round(W / f));
+        tiny.height = Math.max(2, Math.round(H / f));
+        const tc = tiny.getContext('2d');
+        tc.drawImage(G.bgImage, dx / f, dy / f, w / f, h / f);
+        c.imageSmoothingEnabled = true;
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(tiny, 0, 0, W, H);
+      } else {
+        c.drawImage(G.bgImage, dx, dy, w, h);
+      }
+      c.fillStyle = 'rgba(5,3,14,' + G.settings.bgDim + ')';
+      c.fillRect(0, 0, W, H);
+      photo = made.layer;
     }
-    c.fillStyle = 'rgba(5,3,14,' + G.settings.bgDim + ')';
-    c.fillRect(0, 0, W, H);
-    if (fade >= 1) G.bgCache = { key, img: G.bgImage, canvas: layer };
-    return layer;
+    G.bgCache = { W, H, dpr, hue, dim: G.settings.bgDim,
+      blur: G.settings.bgBlur, dark, img: G.bgImage,
+      base: base.layer, photo };
+    return G.bgCache;
+  }
+  function drawBackground(ctx, W, H, dpr) {
+    const layers = backgroundLayers(W, H, dpr);
+    if (!layers.photo) { ctx.drawImage(layers.base, 0, 0, W, H); return; }
+    const fadeMs = (G.settings && G.settings.reduceMotion) ? 0 : 280;
+    const fade = G.bgFadeStart
+      ? Math.min(1, (performance.now() - G.bgFadeStart) / Math.max(1, fadeMs)) : 1;
+    if (fade < 1) {
+      ctx.drawImage(layers.base, 0, 0, W, H);
+      ctx.globalAlpha = fade;
+      ctx.drawImage(layers.photo, 0, 0, W, H);
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.drawImage(layers.photo, 0, 0, W, H);
+    }
   }
 
   function fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin, fieldTop) {
     const top = fieldTop || 0; // portrait field starts below the header safe zone
-    const key = [W, H, dpr, fieldX, fieldW, laneW, receptorY, top, G.map.keys].join('|');
-    if (G.fieldCache && G.fieldCache.key === key && G.fieldCache.skin === skin) {
-      return G.fieldCache.canvas;
-    }
+    const f = G.fieldCache;
+    if (f && f.W === W && f.H === H && f.dpr === dpr && f.fieldX === fieldX &&
+        f.fieldW === fieldW && f.laneW === laneW && f.receptorY === receptorY &&
+        f.top === top && f.keys === G.map.keys && f.skin === skin) return f;
+    // Layer is only the playfield rect (not full-screen): the
+    // per-frame blit drops from W*H to fieldW*H pixels.
+    const fieldBottom0 = receptorY + 52;
+    const layerX = fieldX - 6, layerY = top ? top : -18;
+    const layerW = fieldW + 12, layerH = fieldBottom0 - layerY;
     const layer = document.createElement('canvas');
-    layer.width = Math.max(1, Math.round(W * dpr));
-    layer.height = Math.max(1, Math.round(H * dpr));
+    layer.width = Math.max(1, Math.round(layerW * dpr));
+    layer.height = Math.max(1, Math.round(layerH * dpr));
     const c = layer.getContext('2d');
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.setTransform(dpr, 0, 0, dpr, -layerX * dpr, -layerY * dpr);
     // v1.7 A2 field: one dark rounded lane field (cached layer, so
     // the rounding/clip costs nothing per frame). Custom skins with
     // a transparent playfield keep the old see-through lanes.
@@ -651,15 +751,24 @@
       c.lineTo(fieldX + fieldW, receptorY); c.stroke();
       c.restore();
     }
-    G.fieldCache = { key, skin, canvas: layer };
-    return layer;
+    G.fieldCache = { W, H, dpr, fieldX, fieldW, laneW, receptorY, top,
+      keys: G.map.keys, skin, canvas: layer, x: layerX, y: layerY,
+      w: layerW, h: layerH };
+    return G.fieldCache;
   }
 
   function draw(pos) {
     const cv = canvas();
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    const W = cv.clientWidth, H = cv.clientHeight;
-    if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+    // Cached viewport (clientWidth forces layout); re-read on
+    // resize and every 60 frames as a safety net.
+    if (!G.view || (++G.viewFrame % 60 === 0)) {
+      G.view = { W: cv.clientWidth, H: cv.clientHeight,
+        dpr: Math.min(window.devicePixelRatio || 1, 1.5) };
+    }
+    const { W, H, dpr } = G.view;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
     const ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (effectsLevel() === 'high' && performance.now() < G.shakeUntil) {
@@ -677,7 +786,7 @@
     // setting. Rendered once into an offscreen layer (photo scale +
     // blur + dim, or gradient + lightstick dots) and blitted per
     // frame — at 240-360 FPS the full redraw was the bottleneck.
-    ctx.drawImage(backgroundLayer(W, H, dpr), 0, 0, W, H);
+    drawBackground(ctx, W, H, dpr);
 
     const keys = G.map.keys;
     /* Portrait/Shorts: designed geometry (thumb lanes, receptors
@@ -686,11 +795,11 @@
     const portrait = shortsEnabled() && logic.isPortraitViewport(W, H);
     const pl = portrait
       ? logic.portraitLayout(W, H, keys, G.settings.laneWidthScale) : null;
-    const laneW = pl ? pl.laneW
-      : Math.min((keys === 7 ? 82 : 110) * (G.settings.laneWidthScale || 1), (W * 0.86) / keys);
+    const land = pl ? null : landscapeLayout(W, H, keys);
+    const laneW = pl ? pl.laneW : land.laneW;
     const fieldW = laneW * keys;
-    const fieldX = pl ? pl.fieldX : (W - fieldW) / 2;
-    const receptorY = pl ? pl.receptorY : H * 0.86;
+    const fieldX = pl ? pl.fieldX : land.fieldX;
+    const receptorY = pl ? pl.receptorY : land.receptorY;
     const fieldTop = pl ? pl.fieldTop : 0;
     const fallPx = receptorY - fieldTop; // notes spawn at the field top
     const hudTop = pl ? pl.hudTop : 0;
@@ -698,6 +807,8 @@
     const ui = pl ? Math.max(1.35, W / 720) : 1; // portrait type scale
     const approachMs = 1900 / G.settings.scrollSpeed;
     const skin = activeSkin();
+    const lightBinder = logic.adminRedesignEnabled(config.ADMIN_BUILD) &&
+      !(G.settings && G.settings.binderDarkMode);
     if (!G.colorCache || G.colorCache.skin !== skin || G.colorCache.keys !== keys) {
       G.colorCache = { skin, keys,
         lane: Array.from({ length: keys }, (_, l) => skinCore.laneColor(skin, keys, l)),
@@ -709,42 +820,51 @@
     const fxLevel = effectsLevel();
     const countIn = logic.countInDisplay(G.countInClicks, pos);
 
-    // Section / lyric markers.
+    // Section / lyric / prompt markers: pointer walks (pos is
+    // monotonic within a play), not full-array scans per frame.
+    if (!G.markerIdx) G.markerIdx = { sec: 0, lyr: 0, prm: 0 };
+    const mi = G.markerIdx;
     ctx.textAlign = 'center';
-    for (const s of (G.map.sections || [])) {
-      if (Math.abs(pos - s.time) < 1600) {
-        ctx.globalAlpha = 1 - Math.abs(pos - s.time) / 1600;
-        ctx.fillStyle = '#ffd166'; ctx.font = '700 ' + Math.round(15 * ui) + 'px "Segoe UI", sans-serif';
-        ctx.fillText('✦ ' + s.label.toUpperCase() + ' ✦', W / 2, pl ? hudTop + 96 : H * 0.10);
-        ctx.globalAlpha = 1;
-      }
+    const sections = G.map.sections || [];
+    while (mi.sec < sections.length && pos - sections[mi.sec].time >= 1600) mi.sec++;
+    for (let i = mi.sec; i < sections.length && sections[i].time - pos < 1600; i++) {
+      const sec = sections[i];
+      ctx.globalAlpha = 1 - Math.abs(pos - sec.time) / 1600;
+      ctx.fillStyle = '#ffd166'; ctx.font = '700 ' + Math.round(15 * ui) + 'px "Segoe UI", sans-serif';
+      ctx.fillText('✦ ' + sec.label.toUpperCase() + ' ✦', W / 2, pl ? hudTop + 96 : H * 0.10);
+      ctx.globalAlpha = 1;
     }
-    for (const l of (G.map.lyrics || [])) {
-      if (pos >= l.time && pos < l.time + 2600) {
-        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = '600 ' + Math.round(20 * ui) + 'px "Segoe UI", sans-serif';
-        ctx.fillText(l.text, W / 2, pl ? hudTop + 150 : H * 0.16);
-      }
+    const lyrics = G.map.lyrics || [];
+    while (mi.lyr < lyrics.length && pos >= lyrics[mi.lyr].time + 2600) mi.lyr++;
+    for (let i = mi.lyr; i < lyrics.length && lyrics[i].time <= pos; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = '600 ' + Math.round(20 * ui) + 'px "Segoe UI", sans-serif';
+      ctx.fillText(lyrics[i].text, W / 2, pl ? hudTop + 150 : H * 0.16);
     }
-    // Tutorial instruction prompts (timed, keybind-aware).
-    for (const pr of (G.map.prompts || [])) {
-      if (pos >= pr.time && pos < pr.time + 4200) {
+    const prompts = G.map.prompts || [];
+    while (mi.prm < prompts.length && pos >= prompts[mi.prm].time + 4200) mi.prm++;
+    for (let i = mi.prm; i < prompts.length && prompts[i].time <= pos; i++) {
+      const pr = prompts[i];
+      if (!G.hudCache.promptText || G.hudCache.promptIdx !== i) {
         const binds4 = G.settings.keybinds4.map(keyLabel).join(' ');
         const binds7 = G.settings.keybinds7.map(keyLabel).join(' ');
-        const text = pr.text.replace('{keys4}', binds4).replace('{keys7}', binds7);
-        ctx.font = '700 21px "Segoe UI", sans-serif';
-        const w = Math.min(W - 80, ctx.measureText(text).width + 44);
-        ctx.fillStyle = 'rgba(10,6,30,0.78)';
-        roundRect(ctx, (W - w) / 2, H * 0.13, w, 46, 14); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,209,102,0.65)'; ctx.lineWidth = 1.5;
-        roundRect(ctx, (W - w) / 2, H * 0.13, w, 46, 14); ctx.stroke();
-        ctx.fillStyle = '#ffe9a8'; ctx.textAlign = 'center';
-        ctx.fillText(text, W / 2, H * 0.13 + 30);
+        G.hudCache.promptText = pr.text.replace('{keys4}', binds4).replace('{keys7}', binds7);
+        G.hudCache.promptIdx = i;
       }
+      const text = G.hudCache.promptText;
+      ctx.font = '700 21px "Segoe UI", sans-serif';
+      const w = Math.min(W - 80, ctx.measureText(text).width + 44);
+      ctx.fillStyle = 'rgba(10,6,30,0.78)';
+      roundRect(ctx, (W - w) / 2, H * 0.13, w, 46, 14); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,209,102,0.65)'; ctx.lineWidth = 1.5;
+      roundRect(ctx, (W - w) / 2, H * 0.13, w, 46, 14); ctx.stroke();
+      ctx.fillStyle = '#ffe9a8'; ctx.textAlign = 'center';
+      ctx.fillText(text, W / 2, H * 0.13 + 30);
     }
 
     // Playfield background + lanes (skin-customizable), cached as a
     // static layer; only the key-down flash is dynamic.
-    ctx.drawImage(fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin, fieldTop), 0, 0, W, H);
+    const fl = fieldLayer(W, H, dpr, fieldX, fieldW, laneW, receptorY, skin, fieldTop);
+    ctx.drawImage(fl.canvas, fl.x, fl.y, fl.w, fl.h);
     if (effectsLevel() !== 'off') {
       for (let lane = 0; lane < keys; lane++) {
         if (G.keysDown.has(lane)) {
@@ -766,7 +886,7 @@
     ctx.stroke();
 
     // Notes.
-    const noteH = (pl ? 30 : 20) * (G.settings.noteSize || 1);
+    const noteH = (pl ? 30 : logic.adminRedesignEnabled(config.ADMIN_BUILD) ? 24 : 20) * (G.settings.noteSize || 1);
     while (G.noteDrawStart < G.notes.length &&
         ((G.notes[G.noteDrawStart].endTime != null
           ? G.notes[G.noteDrawStart].endTime : G.notes[G.noteDrawStart].time) - pos) < -260) {
@@ -869,7 +989,7 @@
         down: G.keysDown.has(lane),
         pulse: countIn && effectsLevel() !== 'off' ? countIn.pulse : 0
       });
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillStyle = lightBinder ? 'rgba(91,43,82,0.8)' : 'rgba(255,255,255,0.75)';
       ctx.font = '700 ' + Math.round(13 * ui) + 'px "Segoe UI", sans-serif';
       ctx.fillText(G.colorCache.labels[lane], x + w / 2, receptorY + (pl ? 56 : 38));
     }
@@ -878,17 +998,32 @@
     // HUD: score, accuracy, combo, judgement, health, progress.
     // (Regular pre-v1.5 look — modernization is lobby/settings only.)
     const acc = G.accCache;
+    const hudInk = lightBinder ? '#5b2b52' : '#fff';
+    const hudSoft = lightBinder ? 'rgba(91,43,82,0.85)' : 'rgba(255,255,255,0.85)';
+    const hudFaint = lightBinder ? 'rgba(91,43,82,0.6)' : 'rgba(255,255,255,0.55)';
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#fff'; ctx.font = '800 ' + Math.round(30 * ui) + 'px "Segoe UI", sans-serif';
-    ctx.fillText(String(G.score).padStart(7, '0'), pl ? fieldX + fieldW : W - 28, hudTop + Math.round(46 * ui));
-    ctx.font = '600 ' + Math.round(17 * ui) + 'px "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd166';
-    ctx.fillText(acc.toFixed(2) + '%', pl ? fieldX + fieldW : W - 28, hudTop + Math.round(74 * ui));
+    ctx.fillStyle = hudInk; ctx.font = '800 ' + Math.round(30 * ui) + 'px "Segoe UI", sans-serif';
+    if (G.hudCache.score !== G.score) {
+      G.hudCache.score = G.score;
+      G.hudCache.scoreText = String(G.score).padStart(7, '0');
+    }
+    ctx.fillText(G.hudCache.scoreText, pl ? fieldX + fieldW : W - 28, hudTop + Math.round(46 * ui));
+    ctx.font = '600 ' + Math.round(17 * ui) + 'px "Segoe UI", sans-serif'; ctx.fillStyle = lightBinder ? '#e5488c' : '#ffd166';
+    if (G.hudCache.acc !== acc) {
+      G.hudCache.acc = acc;
+      G.hudCache.accText = acc.toFixed(2) + '%';
+    }
+    ctx.fillText(G.hudCache.accText, pl ? fieldX + fieldW : W - 28, hudTop + Math.round(74 * ui));
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 ' + Math.round(15 * ui) + 'px "Segoe UI", sans-serif';
+    ctx.fillStyle = hudSoft; ctx.font = '600 ' + Math.round(15 * ui) + 'px "Segoe UI", sans-serif';
     ctx.fillText(G.map.title + ' — ' + G.map.artist, pl ? fieldX : 28, hudTop + Math.round(40 * ui),
       pl ? W * 0.52 : undefined);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = Math.round(13 * ui) + 'px "Segoe UI", sans-serif';
-    ctx.fillText(G.map.difficultyName + ' · ' + keys + 'K · ' + G.settings.rate.toFixed(2) + 'x', pl ? fieldX : 28, hudTop + Math.round(62 * ui));
+    ctx.fillStyle = hudFaint; ctx.font = Math.round(13 * ui) + 'px "Segoe UI", sans-serif';
+    if (!G.hudCache.subText) {
+      G.hudCache.subText = G.map.difficultyName + ' · ' + keys + 'K · ' +
+        G.settings.rate.toFixed(2) + 'x';
+    }
+    ctx.fillText(G.hudCache.subText, pl ? fieldX : 28, hudTop + Math.round(62 * ui));
     if (pos < 0) {
       // Ready state: title, countdown, and the first notes already
       // falling into view so the start is never a surprise.
@@ -1011,6 +1146,7 @@
     return code.replace(/^Key/, '').replace(/^Digit/, '');
   }
 
+  window.addEventListener('resize', () => { G.view = null; });
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   const gameCanvasEl = canvas();
@@ -1042,6 +1178,7 @@
     bgState: () => ({ hasImage: !!G.bgImage, gen: G.loadGen }),
     keyLabel, SKIN_COLORS, pressLane, releaseLane,
     layout: () => (G.map ? currentLayout() : null),
+    drawOnce: pos => draw(pos), // perf bench / UI test hook
     keysDown: () => [...G.keysDown]
   };
   // Silence unused warning for config (kept for future branding hooks).

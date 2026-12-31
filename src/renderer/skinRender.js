@@ -169,24 +169,53 @@
 
   /* Receptor at lane x, center y. opts: {x, y, w, h, color, lane,
    * down, pulse (0..1 count-in/hit pulse)} */
+  const receptorCache = new Map();
   function drawReceptor(ctx, skin, opts) {
     const { x, y, w, color, lane, down } = opts;
     const h = opts.h * (skin.receptorSize || 1);
     const img = getImage(skinCore.imageFor(skin, 'receptor', lane));
-    ctx.save();
     if (opts.pulse > 0) {
+      ctx.save();
       ctx.strokeStyle = skinCore.hexToRgba(color, 0.55 * opts.pulse);
       ctx.lineWidth = 3;
       const grow = (1 - opts.pulse) * 10;
       roundRectPath(ctx, x - grow, y - h / 2 - grow, w + grow * 2, h + grow * 2, 12);
       ctx.stroke();
+      ctx.restore();
     }
+    if (!img) {
+      // Sprite-cached receptor (up/down per style/color/size):
+      // 4-7 multi-stroke paths per frame become blits.
+      const key = [skin.receptorStyle, skin.noteShape, color,
+        Math.round(w), Math.round(h), down ? 1 : 0].join('|');
+      let spr = receptorCache.get(key);
+      if (!spr) {
+        const pad = 6, scale = 2;
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil((w + pad * 2) * scale);
+        cv.height = Math.ceil((h + pad * 2) * scale);
+        const c = cv.getContext('2d');
+        c.setTransform(scale, 0, 0, scale, 0, 0);
+        drawReceptorShape(c, skin, { x: pad, y: pad + h / 2, w, h, color, down });
+        spr = { cv, pad, w: w + pad * 2, h: h + pad * 2 };
+        if (receptorCache.size > 128) receptorCache.clear();
+        receptorCache.set(key, spr);
+      }
+      ctx.drawImage(spr.cv, x - spr.pad, y - h / 2 - spr.pad, spr.w, spr.h);
+      return;
+    }
+    ctx.save();
     if (img) {
       if (down) { ctx.fillStyle = skinCore.hexToRgba(color, 0.35); roundRectPath(ctx, x - 3, y - h / 2 - 3, w + 6, h + 6, 12); ctx.fill(); }
       ctx.drawImage(img, x, y - h / 2, w, h);
       ctx.restore();
       return;
     }
+    ctx.restore();
+  }
+  function drawReceptorShape(ctx, skin, opts) {
+    const { x, y, w, h, color, down } = opts;
+    ctx.save();
     const style = skin.receptorStyle;
     if (style === 'ring') {
       ctx.strokeStyle = color;

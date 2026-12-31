@@ -27,6 +27,19 @@
   baselines/gaps, selected toploader top no longer clipped;
   verified by tools/ui-layout-test.js geometry assertions at
   1920x1080/1440x900/1280x800/1024x700, light + dark.
+  Beta.28 feedback pass: larger admin playfield (wider lanes,
+  receptors lower, bigger notes); pause/fail menu restyled to
+  the binder mockup (light + dark, pink pill buttons, bow);
+  album-open flip + loading backdrop match binder colours (no
+  old dark stage); wheel anywhere on song select changes song
+  (Alt+scroll stays volume, search/select native). Perf:
+  background/field layers prewarmed before audio starts and
+  resolution-capped, blur by downscale (no ctx.filter), field
+  layer is playfield-rect only, receptor sprites cached, HUD/
+  marker/grid per-frame allocations removed, no backdrop-filter
+  on admin overlays. Bench (tools/perf-bench.js, dense chart +
+  blurred bg, headless): cold first draw ~377ms -> ~1ms,
+  warm draw p95 ~0.3-0.4ms.
 
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count

@@ -308,12 +308,13 @@
           const isBeat = ((s % div) + div) % div === 0;
           const beatInSection = s / div;
           const isBar = isBeat && ((beatInSection % 4) + 4) % 4 === 0;
-          const line = {
-            time: Math.round(segStart + s * stepMs),
-            isBeat, isBar,
-            bar: barBase + Math.floor(beatInSection / 4) + 1,
-            section: i
-          };
+          // Callback path (gameplay, per frame): reuse one object,
+          // zero allocation. Collecting path keeps fresh objects.
+          const line = onLine ? (gridLinesInRange._reuse || (gridLinesInRange._reuse = {})) : {};
+          line.time = Math.round(segStart + s * stepMs);
+          line.isBeat = isBeat; line.isBar = isBar;
+          line.bar = barBase + Math.floor(beatInSection / 4) + 1;
+          line.section = i;
           if (onLine) onLine(line); else lines.push(line);
         }
       }

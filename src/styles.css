@@ -2905,3 +2905,112 @@ body.admin-redesign .song-card.selected { min-height: 0; }
 body.admin-redesign .sleeve-title {
   width: calc(100% - 92px); margin-left: auto; margin-right: auto; padding: 0;
 }
+
+/* ===== Admin v5: binder pause/fail + album-open (beta.28) =====
+   Pause menu + loading flip match the Photocard Binder mockup:
+   soft lavender/cream card, pink pill buttons, bow sticker;
+   dark = deep plum. No backdrop-filter (perf). */
+body.admin-redesign .overlay {
+  background: radial-gradient(700px 500px at 50% 45%,
+    rgba(236,217,233,.55), rgba(211,190,228,.72));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+body.admin-redesign .overlay-card {
+  position: relative;
+  background: linear-gradient(165deg, #f7eaf4, #efe3f6 60%, #e9ddf2);
+  border: 2px solid rgba(255,255,255,.9);
+  outline: 1.5px solid rgba(216,150,200,.65);
+  border-radius: 28px; color: #472145;
+  box-shadow: 0 30px 60px rgba(122,59,105,.35),
+    inset 0 0 0 1px rgba(255,255,255,.6);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+body.admin-redesign .overlay-card::before {
+  content: "🎀"; position: absolute; top: -22px; left: -14px;
+  font-size: 40px; transform: rotate(-12deg);
+  filter: drop-shadow(0 6px 8px rgba(170,90,140,.4));
+}
+body.admin-redesign .overlay-card::after {
+  content: "♡"; position: absolute; top: 10px; right: 18px;
+  font-size: 22px; color: #ff8fb8; font-weight: 900;
+}
+body.admin-redesign .overlay-card h2 {
+  color: #6d2f5c; letter-spacing: -.3px;
+}
+body.admin-redesign .pause-volumes {
+  background: rgba(255,255,255,.55);
+  border: 1.5px solid rgba(216,150,200,.55);
+  border-radius: 20px; padding: 14px 18px;
+}
+body.admin-redesign .pause-volumes label.row { color: #5b2b52; font-weight: 700; }
+body.admin-redesign .pause-volumes .hint { color: #8a5f86; }
+body.admin-redesign .pause-volumes input[type="range"] { accent-color: #e5488c; }
+body.admin-redesign .overlay-card .btn.big {
+  border-radius: 999px; height: 48px; min-height: 48px;
+  background: rgba(255,255,255,.85); color: #5b2b52;
+  border: 1.5px solid rgba(216,150,200,.7); font-weight: 900;
+  box-shadow: 0 6px 16px rgba(170,90,140,.22);
+}
+body.admin-redesign .overlay-card .btn.big:hover { background: #ffe3f0; }
+body.admin-redesign .overlay-card .btn.primary.big {
+  background: linear-gradient(90deg, #ff7ab0, #e5488c);
+  color: #fff; border: none;
+  box-shadow: 0 10px 24px rgba(229,72,140,.4);
+}
+/* Album-open / loading flip: binder wall, not old dark stage */
+body.admin-redesign #album-open {
+  background:
+    radial-gradient(700px 500px at 50% 45%, rgba(255,214,232,.5), transparent 65%),
+    linear-gradient(165deg, #e3d3ef 0%, #ecd9e9 48%, #dcd6ee 100%);
+}
+body.admin-redesign .album-open-cover {
+  border: 3px solid rgba(255,255,255,.92);
+  outline: 1.5px solid rgba(216,150,200,.7);
+  border-radius: 22px;
+  box-shadow: 0 30px 60px rgba(122,59,105,.4),
+    inset 0 0 0 1px rgba(255,255,255,.6);
+}
+body.admin-redesign .album-open-spine {
+  background: linear-gradient(90deg, rgba(122,59,105,.35),
+    rgba(255,255,255,.45), transparent);
+  border-radius: 22px 0 0 22px;
+}
+/* Dark binder variants */
+body.admin-redesign.admin-dark .overlay {
+  background: radial-gradient(700px 500px at 50% 45%,
+    rgba(64,38,88,.6), rgba(20,12,36,.78));
+}
+body.admin-redesign.admin-dark .overlay-card {
+  background: linear-gradient(165deg, #38204e, #2c1a44 60%, #241a4a);
+  border-color: rgba(255,214,232,.5);
+  outline-color: rgba(255,143,184,.55); color: #f6e7f4;
+  box-shadow: 0 30px 60px rgba(0,0,0,.55),
+    inset 0 0 0 1px rgba(255,255,255,.12);
+}
+body.admin-redesign.admin-dark .overlay-card h2 { color: #ffd6e8; }
+body.admin-redesign.admin-dark .pause-volumes {
+  background: rgba(255,255,255,.06);
+  border-color: rgba(255,143,184,.45);
+}
+body.admin-redesign.admin-dark .pause-volumes label.row { color: #f6e7f4; }
+body.admin-redesign.admin-dark .pause-volumes .hint { color: #c9a8c8; }
+body.admin-redesign.admin-dark .overlay-card .btn.big {
+  background: rgba(58,34,80,.95); color: #f6e7f4;
+  border-color: rgba(255,143,184,.5);
+  box-shadow: 0 6px 16px rgba(0,0,0,.4);
+}
+body.admin-redesign.admin-dark .overlay-card .btn.big:hover { background: #4a2c66; }
+body.admin-redesign.admin-dark .overlay-card .btn.primary.big {
+  background: linear-gradient(90deg, #ff7ab0, #e5488c); color: #fff;
+}
+body.admin-redesign.admin-dark #album-open {
+  background:
+    radial-gradient(700px 500px at 50% 45%, rgba(229,72,140,.28), transparent 65%),
+    linear-gradient(165deg, #1d1030 0%, #2a1538 52%, #141c38 100%);
+}
+body.admin-redesign.admin-dark .album-open-cover {
+  border-color: rgba(255,214,232,.6);
+  outline-color: rgba(255,143,184,.6);
+  box-shadow: 0 30px 60px rgba(0,0,0,.6),
+    inset 0 0 0 1px rgba(255,255,255,.15);
+}
