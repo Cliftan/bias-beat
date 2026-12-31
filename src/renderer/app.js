@@ -604,7 +604,7 @@
   }
   function scrollSelectedIntoView() {
     const el = document.querySelector('.song-card.selected');
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
   function renderSongList() {
@@ -2115,6 +2115,9 @@
     const portrait = on ||
       (allowed && logic.isPortraitViewport(window.innerWidth, window.innerHeight));
     document.body.classList.toggle('portrait-layout', portrait);
+    // Admin redesign (Photocard Binder + Toploader Shelf): same
+    // admin gate as Shorts; public builds never get the class.
+    document.body.classList.toggle('admin-redesign', allowed);
     document.body.classList.toggle('shorts-mode', on);
     const nav = $('nav-shorts');
     if (nav) {
@@ -2178,6 +2181,16 @@
   const PORTRAIT_SCrollers = '#song-list, #screen-settings, ' +
     '#screen-editor, #screen-results, .markers';
   window.addEventListener('wheel', e => {
+    // Toploader Shelf: vertical wheel scrolls the shelf sideways.
+    if (document.body.classList.contains('admin-redesign') &&
+        !document.body.classList.contains('portrait-layout') && !e.altKey) {
+      const list = e.target.closest && e.target.closest('#song-list');
+      if (list && e.deltaY && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        list.scrollLeft += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+        e.preventDefault();
+        return;
+      }
+    }
     if (!document.body.classList.contains('portrait-layout')) return;
     if (e.altKey || !e.deltaY) return;
     const stage = $('screen-stage');

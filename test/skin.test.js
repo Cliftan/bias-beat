@@ -7,15 +7,15 @@ const logic = require('../src/core/logic.js');
 // 1x1 transparent PNG.
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 
-test('presets: 10 skins, 4K colors are first four of 7K (pre-v1.4 look)', () => {
-  assert.equal(skin.PRESET_IDS.length, 10);
+test('presets: 11 skins, 4K colors are first four of 7K (pre-v1.4 look)', () => {
+  assert.equal(skin.PRESET_IDS.length, 11);
   for (const id of skin.PRESET_IDS) {
     const s = skin.presetSkin(id);
     assert.equal(s.laneColors7.length, 7);
     assert.deepEqual(s.laneColors4, s.laneColors7.slice(0, 4));
     assert.equal(s.receptorFollowLane, true);
     // Only the v1.7 Seoul Neon default shows its judgement glow line.
-    assert.equal(s.judgementLine.show, id === 'seoul-neon');
+    assert.equal(s.judgementLine.show, id === 'seoul-neon' || id === 'photocard-binder');
   }
   // v1.7: Seoul Neon is the A2 playfield default (wide rounded bar
   // notes, glowing outline receptors, dark lane field); the other
@@ -247,4 +247,13 @@ test('v1.7 migration: untouched Seoul default -> A2 look; custom skin kept', () 
   assert.equal(kept.activeSkin.playfield.opacity, 0);
   // Partial/garbage skin data sanitizes onto the new Seoul default.
   assert.ok(skin.sanitizeSkin({}).playfield.opacity >= 0.8);
+});
+
+test('photocard-binder preset: bar singles, ring receptors, light field', () => {
+  const s = skin.presetSkin('photocard-binder');
+  assert.equal(s.noteShape, 'bar');
+  assert.equal(s.receptorStyle, 'ring');
+  assert.equal(s.playfield.color, '#fff0f7');
+  assert.equal(s.comboColor, '#7a3b69');
+  assert.equal(skin.sanitizeSkin(s).basePreset, 'photocard-binder');
 });

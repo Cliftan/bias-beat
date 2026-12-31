@@ -2,6 +2,14 @@
 
 ## Unreleased (pending test)
 
+- **Admin redesign test (admin builds only, remove from public
+  notes):** Photocard Binder gameplay skin (pastel pink/lavender,
+  flat lanes, bar singles, plain beam sliders) + Toploader Shelf
+  song select (horizontal toploader cards, selected card lifted
+  with charm; search/filters/difficulty/detail/play preserved).
+  Gated by the same admin flag + admin test channel as Shorts;
+  public builds unchanged.
+
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count
   and difficulty names) removes every difficulty of the song and

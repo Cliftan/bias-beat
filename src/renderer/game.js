@@ -14,8 +14,14 @@
   const SKIN_COLORS = {};
   for (const id of skinCore.PRESET_IDS) SKIN_COLORS[id] = skinCore.PRESETS[id].laneColors7;
 
+  let binderSkin = null;
   function activeSkin() {
     const s = G.settings || window.BF.state.settings;
+    // Admin redesign: Photocard Binder skin, admin gate only.
+    if (logic.shortsFeatureEnabled(config.ADMIN_BUILD, s && s.adminTestChannel)) {
+      if (!binderSkin) binderSkin = skinCore.presetSkin('photocard-binder');
+      return binderSkin;
+    }
     return s.activeSkin || skinCore.presetSkin(s.skin);
   }
 

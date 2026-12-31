@@ -82,6 +82,20 @@
         playfield: { color: '#000000', opacity: 0.7 },
         laneSeparators: { show: true, color: '#ffffff', opacity: 0.16 },
         hitEffect: 'flash' } },
+    // Admin redesign (2026-12-30): Photocard Binder gameplay.
+    // Not in ACCENT_THEMES/settings; only forced by game.js when
+    // the admin feature gate is on, so public builds never see it.
+    'photocard-binder': { name: 'Photocard Binder',
+      laneColors7: ['#ff8fb8', '#b79ced', '#7fd1e8', '#ffb7d5', '#c3a6e8', '#8fe3c0', '#ffd166'],
+      overrides: { noteShape: 'bar', receptorStyle: 'ring',
+        playfield: { color: '#fff0f7', opacity: 0.62 },
+        laneTint: { alternate: true, color: '#ffffff', opacity: 0.16 },
+        laneSeparators: { show: true, color: '#e8a7c8', opacity: 0.35 },
+        judgementLine: { show: true, style: 'glow', color: '#ff8fb8', opacity: 0.7 },
+        comboColor: '#7a3b69',
+        judgementColors: { Marvelous: '#38b6d8', Perfect: '#ff5fa2',
+          Great: '#2fbf9b', Good: '#7c8ce8', Bad: '#f59e4c', Miss: '#e5484d' },
+        hitEffect: 'burst' } },
     'pastel-pop': { name: 'Pastel Pop',
       laneColors7: ['#ffb7d5', '#a5d8ff', '#fff3b0', '#b2f2bb', '#d0bfff', '#ffc9c9', '#99e9f2'],
       overrides: { noteShape: 'circle', receptorStyle: 'ring',
