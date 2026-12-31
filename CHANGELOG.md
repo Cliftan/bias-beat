@@ -2,10 +2,16 @@
 
 ## Unreleased (pending test)
 
+- Admin 2.0: selected difficulty highlight only (no check mark);
+  Bar/Diamond note shape + light/dark binder toggles moved from
+  shelf header to Settings > Graphics (same persisted keys);
+  card titles never clip at windowed sizes; theme flip no longer
+  animates every background/shadow transition (lag spike).
+
 - Admin 2.0 shelf fixes: search/controls no longer overlap at any
   window size (hero row, then full-width filters row); one wheel
   notch = exactly one song (was two); selected difficulty is solid
-  pink with a check; scrolling no longer loads preview audio /
+  pink highlight only (no check mark); scrolling no longer loads preview audio /
   detail / covers for every intermediate song (300ms preview +
   120ms detail debounce, cover prefetch ±2 with stale-load cancel).
 

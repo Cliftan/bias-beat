@@ -2227,21 +2227,16 @@
     document.body.classList.toggle('admin-redesign', adminRedesign());
     document.body.classList.toggle('admin-dark',
       adminRedesign() && !!state.settings.binderDarkMode);
-    const darkBtn = $('binder-dark-toggle');
-    if (darkBtn) {
-      darkBtn.hidden = !adminRedesign();
-      darkBtn.textContent = state.settings.binderDarkMode
-        ? '☀ Light binder' : '🌙 Dark binder';
-      darkBtn.setAttribute('aria-pressed',
-        String(!!state.settings.binderDarkMode));
-    }
-    const noteBtn = $('binder-note-toggle');
-    if (noteBtn) {
-      const diamond = state.settings.binderNoteShape === 'diamond';
-      noteBtn.hidden = !adminRedesign();
-      noteBtn.textContent = diamond ? '◆ Diamond notes' : '▬ Bar notes';
-      noteBtn.setAttribute('aria-pressed', String(diamond));
-    }
+    // Binder toggles live in Settings > Graphics (Clifton 2026-12-30),
+    // not the shelf header. Same persisted keys.
+    const darkRow = $('row-binder-dark'), shapeRow = $('row-binder-note-shape');
+    if (darkRow) darkRow.hidden = !adminRedesign();
+    if (shapeRow) shapeRow.hidden = !adminRedesign();
+    const darkCheck = $('set-binder-dark');
+    if (darkCheck) darkCheck.checked = !!state.settings.binderDarkMode;
+    const shapeSel = $('set-binder-note-shape');
+    if (shapeSel) shapeSel.value =
+      state.settings.binderNoteShape === 'diamond' ? 'diamond' : 'bar';
     document.body.classList.toggle('shorts-mode', on);
     const nav = $('nav-shorts');
     if (nav) {
@@ -3652,19 +3647,24 @@
       ensureSettingsInit(); showScreen('settings'); renderSettings();
     };
     $('btn-map-kpop').onclick = mapKpopFlow;
-    const darkToggle = $('binder-dark-toggle');
-    if (darkToggle) darkToggle.onclick = () => {
-      state.settings.binderDarkMode = !state.settings.binderDarkMode;
+    const darkToggle = $('set-binder-dark');
+    if (darkToggle) darkToggle.onchange = () => {
+      state.settings.binderDarkMode = !!darkToggle.checked;
+      // Suppress background/box-shadow transitions during the flip:
+      // animating every gradient/shadow in the DOM was the lag spike.
+      document.body.classList.add('theme-switching');
       refreshPortraitClass();
+      requestAnimationFrame(() => requestAnimationFrame(() =>
+        document.body.classList.remove('theme-switching')));
       saveDataSoon();
     };
     $('btn-import-map').onclick = importMapFlow;
     const shelfPrev = $('shelf-prev'), shelfNext = $('shelf-next');
     if (shelfPrev) shelfPrev.onclick = () => shelfStep(-1);
     if (shelfNext) shelfNext.onclick = () => shelfStep(1);
-    const noteToggle = $('binder-note-toggle');
-    if (noteToggle) noteToggle.onclick = () => {
-      const diamond = state.settings.binderNoteShape !== 'diamond';
+    const noteToggle = $('set-binder-note-shape');
+    if (noteToggle) noteToggle.onchange = () => {
+      const diamond = noteToggle.value === 'diamond';
       state.settings.binderNoteShape = diamond ? 'diamond' : 'bar';
       const skin = state.settings.activeSkin;
       if (skin) {

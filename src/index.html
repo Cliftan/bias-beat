@@ -72,8 +72,6 @@
     <div class="hero-actions">
       <button id="btn-map-kpop" class="btn primary small">🎤 Map a K-pop song</button>
       <button id="btn-import-map" class="btn small">Import map / song</button>
-      <button id="binder-dark-toggle" class="btn small" hidden aria-pressed="false" title="Toggle dark binder">🌙 Dark binder</button>
-      <button id="binder-note-toggle" class="btn small" hidden aria-pressed="false" title="Note shape: Bar or Diamond">▬ Bar notes</button>
       <span class="hint binder-keys">↑ ↓ song · ← → difficulty · Enter play · F favourite · Alt+scroll volume</span>
     </div>
     <div class="filters">
@@ -206,6 +204,12 @@
           <input type="range" id="set-bgblur" min="0" max="16" step="1"></label>
         <label class="row"><span>Note size <b id="set-note-size-val"></b></span>
           <input type="range" id="set-note-size" min="0.7" max="2.6" step="0.05"></label>
+        <label class="row" id="row-binder-note-shape" hidden><span>Note shape</span>
+          <select id="set-binder-note-shape">
+            <option value="bar">▬ Bar notes + bar receptors</option>
+            <option value="diamond">◆ Diamond notes + diamond receptors</option>
+          </select></label>
+        <label class="row check" id="row-binder-dark" hidden><input type="checkbox" id="set-binder-dark"> 🌙 Dark binder</label>
         <label class="row"><span>Lane width <b id="set-lane-width-val"></b></span>
           <input type="range" id="set-lane-width" min="0.75" max="1.3" step="0.05"></label>
         <label class="row"><span>UI scale <b id="set-ui-scale-val"></b></span>

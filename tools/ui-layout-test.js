@@ -10,7 +10,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const SIZES = [[1920, 1080], [1536, 864], [1440, 900], [1366, 768], [1280, 800], [1024, 700]];
+const SIZES = [[1920, 1080], [1536, 864], [1440, 900], [1366, 768], [1280, 800], [1280, 720], [1100, 620], [1024, 700]];
 const SHOT_DIR = process.env.UI_SHOT_DIR || '/tmp/biasbeat-ui';
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
@@ -24,7 +24,7 @@ const SEED = `(() => {
       document.body.classList.add('admin-dark');
   }); window.__uiPin.observe(document.body, { attributes: true, attributeFilter: ['class'] }); }
   document.body.classList.remove('portrait-layout');
-  for (const id of ['binder-dark-toggle','binder-note-toggle','shelf-prev','shelf-next']) {
+  for (const id of ['shelf-prev','shelf-next']) {
     const el = document.getElementById(id); if (el) el.hidden = false;
   }
   const head = document.querySelector('.stage-browser-head h1');
@@ -85,6 +85,13 @@ const MEASURE = `(() => {
     title: sel ? R(sel.querySelector('.sleeve-title, .song-title')) : null,
     fav: sel ? R(sel.querySelector('.fav-btn')) : null,
     cards: group('.song-card'),
+    titles: [...document.querySelectorAll('.song-card')].map((c, i) => {
+      const t = c.querySelector('.sleeve-title, .song-title');
+      return { i, sel: c.classList.contains('selected'),
+        dist: Math.min(...[1,2,3,4].map(d => c.classList.contains('dist-' + d) ? d : 9)),
+        card: R(c), title: R(t),
+        font: t ? parseFloat(getComputedStyle(t).fontSize) : 0 };
+    }),
   };
 })()`;
 
@@ -141,6 +148,17 @@ function check(m, label, fails) {
   // cards stand on the plank (plank top = scene bottom - 180)
   const plankTop = m.scene.bottom - 180;
   near(m.selected.bottom, plankTop + 2, 6, 'selected card not on plank');
+  // card titles fully visible (selected + neighbours), windowed too:
+  // inside own card, inside scene, below header controls, full height
+  const controlsB = Math.max(...[...m.hero, ...m.filters].map(r => r.bottom), m.scene.y);
+  (m.titles || []).filter(t => t.sel || t.dist <= 2).forEach(t => {
+    if (!t.title || !t.card) { fails.push(`${label}: card ${t.i} title missing`); return; }
+    if (t.title.y < t.card.y + 2) fails.push(`${label}: card ${t.i} title top clipped by card (${t.title.y.toFixed(1)} vs card ${t.card.y.toFixed(1)})`);
+    if (t.title.bottom > t.card.bottom - 2) fails.push(`${label}: card ${t.i} title bottom outside card`);
+    if (t.title.y < m.scene.y + 2) fails.push(`${label}: card ${t.i} title above scene`);
+    if (t.title.y < controlsB + 2) fails.push(`${label}: card ${t.i} title under header controls (${t.title.y.toFixed(1)} vs ${controlsB.toFixed(1)})`);
+    if (t.title.h < t.font * 1.15) fails.push(`${label}: card ${t.i} title height clipped (${t.title.h.toFixed(1)} < font ${t.font})`);
+  });
   // title vs favourite heart: no overlap
   if (m.title && m.fav) {
     const overlap = m.title.x < m.fav.right && m.fav.x < m.title.right &&
@@ -262,7 +280,7 @@ app.whenReady().then(async () => {
   if (v5.wheelSteps2 !== 1) fails.push('v5: second notch moved ' + v5.wheelSteps2 + ' songs (must be 1)');
   if (!/229, 72, 140|255, 92, 158/.test(v5.diffActiveBg || ''))
     fails.push('v5: selected difficulty not solid pink: ' + v5.diffActiveBg);
-  if (!/✓/.test(v5.diffCheck || '')) fails.push('v5: selected difficulty missing check: ' + v5.diffCheck);
+  if (/✓/.test(v5.diffCheck || '')) fails.push('v5: selected difficulty must have no check mark, highlight only: ' + v5.diffCheck);
   console.log('rapid scroll 10 notches: ' + (v5.rapidScrollMs||0).toFixed(1) + 'ms, preview scheduled x' + v5.rapidPreviewScheduled);
   if (v5.rapidScrollMs > 500) fails.push('v5: rapid scroll slow ' + v5.rapidScrollMs + 'ms');
   if (!v5.altWheelKept) fails.push('v5: Alt+wheel changed song (must stay volume)');
@@ -341,6 +359,38 @@ app.whenReady().then(async () => {
   }
   await win.webContents.executeJavaScript(
     `document.getElementById('pause-overlay').hidden = true; window.BF.game.quit();`);
+  // binder toggles in Settings, not shelf header
+  const tog = await win.webContents.executeJavaScript(`(async () => {
+    const out = { shelfNote: !!document.getElementById('binder-note-toggle'),
+      shelfDark: !!document.getElementById('binder-dark-toggle') };
+    document.body.classList.add('admin-redesign'); window.BF.game.quit(); document.getElementById('screen-game').style.display='none'; window.BF.showScreen('settings'); window.BF.renderSettings();
+    await new Promise(r => setTimeout(r, 300));
+    document.querySelector('[data-tab="graphics"]')?.click();
+    await new Promise(r => setTimeout(r, 300));
+    const shape = document.getElementById('set-binder-note-shape');
+    const dark = document.getElementById('set-binder-dark');
+    out.shapeRowHidden = document.getElementById('row-binder-note-shape')?.hidden;
+    out.darkRowHidden = document.getElementById('row-binder-dark')?.hidden;
+    if (shape) { shape.value = 'diamond'; shape.dispatchEvent(new Event('change', {bubbles:true})); }
+    await new Promise(r => setTimeout(r, 100));
+    out.shapeSaved = window.BF.state.settings.binderNoteShape;
+    if (dark) { dark.checked = true; dark.dispatchEvent(new Event('change', {bubbles:true})); }
+    await new Promise(r => setTimeout(r, 100));
+    out.darkSaved = window.BF.state.settings.binderDarkMode;
+    out.darkClass = document.body.classList.contains('admin-dark');
+    if (shape) shape.scrollIntoView({block:'center'});
+    return out;
+  })()`);
+  console.log('settings toggles:', JSON.stringify(tog));
+  if (tog.shelfNote || tog.shelfDark) fails.push('binder toggles still in shelf header');
+  if (tog.shapeRowHidden || tog.darkRowHidden) fails.push('binder settings rows hidden in admin');
+  if (tog.shapeSaved !== 'diamond') fails.push('note shape not persisted from Settings: ' + tog.shapeSaved);
+  if (!tog.darkSaved || !tog.darkClass) fails.push('dark binder not persisted/applied from Settings');
+  await new Promise(r => setTimeout(r, 400));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 300));
+  fs.writeFileSync(path.join(SHOT_DIR, 'ui-settings-binder.png'),
+    (await win.webContents.capturePage()).toPNG());
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));
     app.exit(1);
