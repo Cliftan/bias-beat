@@ -88,7 +88,7 @@
     'photocard-binder': { name: 'Photocard Binder',
       laneColors7: ['#ff8fb8', '#b79ced', '#7fd1e8', '#ffb7d5', '#c3a6e8', '#8fe3c0', '#ffd166'],
       overrides: { noteShape: 'bar', receptorStyle: 'ring',
-        playfield: { color: '#fff0f7', opacity: 0.62 },
+        playfield: { color: '#fff0f7', opacity: 0.38 },
         laneTint: { alternate: true, color: '#ffffff', opacity: 0.16 },
         laneSeparators: { show: true, color: '#e8a7c8', opacity: 0.35 },
         judgementLine: { show: true, style: 'glow', color: '#ff8fb8', opacity: 0.7 },
