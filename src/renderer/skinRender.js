@@ -196,14 +196,49 @@
       ctx.ellipse(x + w / 2, y, Math.min(w / 2, h * 1.05), h / 2, 0, 0, Math.PI * 2);
       ctx.fill(); ctx.stroke();
     } else if (style === 'bar') {
-      const bh = Math.max(4, h * 0.3);
-      ctx.fillStyle = down ? color : skinCore.hexToRgba(color, 0.55);
+      // Bar Receptor: same rounded-bar silhouette as a single
+      // note (noteShape 'bar' is h*0.42 tall), outline + soft
+      // inner glow, fills on press. No oval, no outer box.
+      const bh = Math.max(6, h * 0.42);
+      ctx.fillStyle = down ? color : skinCore.hexToRgba(color, 0.16);
       roundRectPath(ctx, x, y - bh / 2, w, bh, bh / 2);
       ctx.fill();
-      ctx.strokeStyle = skinCore.hexToRgba(color, 0.9);
-      ctx.lineWidth = 1.5;
-      roundRectPath(ctx, x, y - h / 2, w, h, 9);
+      ctx.strokeStyle = skinCore.hexToRgba(color, down ? 0.45 : 0.28);
+      ctx.lineWidth = down ? 7 : 5;
+      roundRectPath(ctx, x, y - bh / 2, w, bh, bh / 2);
       ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = down ? 3.5 : 2.5;
+      roundRectPath(ctx, x, y - bh / 2, w, bh, bh / 2);
+      ctx.stroke();
+      if (down) {
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        roundRectPath(ctx, x + 5, y - bh / 2 + 2.5, w - 10, 3, 1.5);
+        ctx.fill();
+      }
+    } else if (style === 'diamond') {
+      // Diamond Gate: holo diamond outline matching diamond
+      // singles / diamond hold heads; fills on press.
+      const dw = Math.min(w * 0.62, h * 1.7), dh = h * 1.05;
+      const cx = x + w / 2;
+      const path = () => {
+        ctx.beginPath();
+        ctx.moveTo(cx, y - dh / 2);
+        ctx.lineTo(cx + dw / 2, y);
+        ctx.lineTo(cx, y + dh / 2);
+        ctx.lineTo(cx - dw / 2, y);
+        ctx.closePath();
+      };
+      ctx.fillStyle = down ? color : skinCore.hexToRgba(color, 0.16);
+      path(); ctx.fill();
+      ctx.strokeStyle = skinCore.hexToRgba(color, down ? 0.45 : 0.28);
+      ctx.lineWidth = down ? 7 : 5;
+      path(); ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = down ? 3.5 : 2.5;
+      path(); ctx.stroke();
+      ctx.fillStyle = down ? 'rgba(255,255,255,0.9)' : skinCore.hexToRgba(color, 0.8);
+      ctx.beginPath(); ctx.arc(cx, y, 2.4, 0, Math.PI * 2); ctx.fill();
     } else if (style === 'filled') {
       ctx.fillStyle = down ? color : skinCore.hexToRgba(color, 0.45);
       shapePath(ctx, skin.noteShape, x, y - h / 2, w, h);

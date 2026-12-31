@@ -571,13 +571,22 @@
     if (!set || !cards.length || cards.length !== state.visibleSets.length) return false;
     const newCard = cards.find(c => c.dataset.setKey === set.key);
     if (!newCard) return false;
-    for (const card of cards) {
+    const selIdx = state.visibleSets.indexOf(set);
+    cards.forEach((card, idx) => {
       const isSel = card === newCard;
       card.classList.toggle('selected', isSel);
+      for (let d = 0; d <= 4; d++) card.classList.toggle('dist-' + d, Math.min(Math.abs(idx - selIdx), 4) === d);
+      card.style.zIndex = String(30 - Math.min(Math.abs(idx - selIdx), 10));
+      const charm = card.querySelector('.charm-chain');
+      if (isSel && !charm && adminRedesign()) {
+        card.insertAdjacentHTML('beforeend', '<span class="charm-chain" aria-hidden="true">' +
+          '<i class="charm-link"></i><i class="charm-heart">♡</i>' +
+          '<i class="charm-note">♪</i><i class="charm-bunny">🐰</i></span>');
+      } else if (!isSel && charm) charm.remove();
       card.setAttribute('aria-selected', isSel ? 'true' : 'false');
       const chips = card.querySelector('.song-diff-chips');
       if (chips && !isSel) chips.remove();
-    }
+    });
     if (set.maps.length > 1 && !adminRedesign()) {
       const old = newCard.querySelector('.song-diff-chips');
       if (old) old.remove();
@@ -586,6 +595,7 @@
     }
     renderDetail();
     updateKeysHint();
+    updateShelfDecor(state.visibleSets.length, selIdx);
     return true;
   }
   function selectDifficulty(map, opts) {
@@ -607,6 +617,27 @@
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
+  function updateShelfDecor(total, selIdx) {
+    const dots = $('shelf-dots');
+    if (!dots) return;
+    const n = Math.min(total, 7);
+    let html = '';
+    for (let i = 0; i < n; i++) {
+      const pos = total <= 7 ? i : Math.round(i * (total - 1) / 6);
+      html += '<i class="' + (pos === selIdx ? 'on' : '') + '"></i>';
+    }
+    dots.innerHTML = html;
+    for (const id of ['shelf-prev', 'shelf-next']) {
+      const b = $(id); if (b) b.hidden = !adminRedesign();
+    }
+  }
+  function shelfStep(dir) {
+    const sets = state.visibleSets || [];
+    if (!sets.length) return;
+    const i = sets.findIndex(x => x.key === state.selectedSetKey);
+    const next = sets[Math.max(0, Math.min(sets.length - 1, (i < 0 ? 0 : i) + dir))];
+    if (next) selectSet(next, { previewDelay: 0 });
+  }
   function renderSongList() {
     // Drop cover jobs/observations for the cards being replaced;
     // cached art re-applies synchronously to the new cards.
@@ -655,7 +686,7 @@
     state.selectedSetKey = sel ? sel.key : null;
     const headEl = document.querySelector('.stage-browser-head h1');
     if (headEl) headEl.textContent = adminRedesign()
-      ? 'Toploader shelf' : 'Photocard binder';
+      ? 'Song select' : 'Photocard binder';
     const countEl = $('stage-count');
     if (countEl) countEl.textContent = sets.length + ' set' + (sets.length === 1 ? '' : 's') +
       ' · ' + maps.length + ' difficulties';
@@ -670,13 +701,16 @@
           ? 'No songs by your bias artist yet — pick one in Settings, or import their songs.'
           : 'No stages match. Try a different search — or map the song yourself.';
     }
-    for (const set of sets) {
+    const selIdx = Math.max(0, sets.findIndex(x => sel && x.key === sel.key));
+    sets.forEach((set, setIdx) => {
       const map = set.maps.find(m => m.id === state.selectedId) || set.rep;
       const isSel = sel && set.key === sel.key;
       const card = document.createElement('div');
       const fav = isFavouriteSet(set);
+      const dist = Math.abs(setIdx - selIdx);
       card.className = 'song-card' + (isSel ? ' selected' : '') +
-        (fav ? ' is-favourite' : '');
+        (fav ? ' is-favourite' : '') + ' dist-' + Math.min(dist, 4);
+      card.style.zIndex = String(30 - Math.min(dist, 10));
       card.dataset.setKey = set.key;
       card.setAttribute('role', 'option');
       card.setAttribute('aria-selected', isSel ? 'true' : 'false');
@@ -701,7 +735,10 @@
             (fav ? '♥' : '♡') + '</button>' +
           '<div class="song-best">' + (set.best
             ? '<div class="grade grade-' + set.best.grade + '">' + set.best.grade + '</div>'
-            : '') + '</div>';
+            : '') + '</div>' +
+          (isSel ? '<span class="charm-chain" aria-hidden="true">' +
+            '<i class="charm-link"></i><i class="charm-heart">♡</i>' +
+            '<i class="charm-note">♪</i><i class="charm-bunny">🐰</i></span>' : '');
       } else card.innerHTML =
         '<div class="song-cover" style="' + coverStyle(map) + '"><span>' + coverLetter(map) + '</span></div>' +
         '<div class="song-main"><div class="song-title">' + escapeHtml(map.title) + '</div>' +
@@ -739,8 +776,9 @@
       bindDiffChips(card, set);
       frag.appendChild(card);
       applyCoverBackground(card.querySelector('.song-cover'), map);
-    }
+    });
     list.appendChild(frag);
+    updateShelfDecor(sets.length, selIdx);
     renderDetail();
     updateKeysHint();
     updateDailySpotlight();
@@ -2156,6 +2194,13 @@
       darkBtn.setAttribute('aria-pressed',
         String(!!state.settings.binderDarkMode));
     }
+    const noteBtn = $('binder-note-toggle');
+    if (noteBtn) {
+      const diamond = state.settings.binderNoteShape === 'diamond';
+      noteBtn.hidden = !adminRedesign();
+      noteBtn.textContent = diamond ? '◆ Diamond notes' : '▬ Bar notes';
+      noteBtn.setAttribute('aria-pressed', String(diamond));
+    }
     document.body.classList.toggle('shorts-mode', on);
     const nav = $('nav-shorts');
     if (nav) {
@@ -3542,6 +3587,23 @@
       saveDataSoon();
     };
     $('btn-import-map').onclick = importMapFlow;
+    const shelfPrev = $('shelf-prev'), shelfNext = $('shelf-next');
+    if (shelfPrev) shelfPrev.onclick = () => shelfStep(-1);
+    if (shelfNext) shelfNext.onclick = () => shelfStep(1);
+    const noteToggle = $('binder-note-toggle');
+    if (noteToggle) noteToggle.onclick = () => {
+      const diamond = state.settings.binderNoteShape !== 'diamond';
+      state.settings.binderNoteShape = diamond ? 'diamond' : 'bar';
+      const skin = state.settings.activeSkin;
+      if (skin) {
+        skin.noteShape = diamond ? 'diamond' : 'bar';
+        skin.receptorStyle = diamond ? 'diamond' : 'bar';
+      }
+      refreshPortraitClass();
+      if (window.BF.game && window.BF.game.invalidateFieldCache) window.BF.game.invalidateFieldCache();
+      saveDataSoon();
+      toast(diamond ? '◆ Diamond notes + diamond receptors' : '▬ Bar notes + bar receptors');
+    };
     for (const id of ['search', 'filter-keys', 'filter-source', 'sort-by']) {
       $(id).addEventListener('input', renderSongList);
       $(id).addEventListener('change', renderSongList);

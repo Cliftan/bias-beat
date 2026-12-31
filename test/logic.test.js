@@ -690,6 +690,15 @@ test('admin build: Binder is the only skin, saved skins removed, dark defaults l
   assert.equal(admin.activeCustomSkinId, null);
   assert.equal(admin.binderDarkMode, false);
   assert.equal(logic.mergeSettings({ binderDarkMode: true }, '1.8.4-beta.26', true).binderDarkMode, true);
+  // Note shape: Bar default; Diamond persists and drives skin.
+  assert.equal(admin.binderNoteShape, 'bar');
+  assert.equal(admin.activeSkin.noteShape, 'bar');
+  assert.equal(admin.activeSkin.receptorStyle, 'bar');
+  const dia = logic.mergeSettings({ binderNoteShape: 'diamond' }, '1.8.4-beta.27', true);
+  assert.equal(dia.binderNoteShape, 'diamond');
+  assert.equal(dia.activeSkin.noteShape, 'diamond');
+  assert.equal(dia.activeSkin.receptorStyle, 'diamond');
+  assert.equal(logic.mergeSettings({ binderNoteShape: 'nope' }, '1.8.4-beta.27', true).binderNoteShape, 'bar');
   assert.equal(logic.adminRedesignEnabled(true), true);
   assert.equal(logic.adminRedesignEnabled(false), false);
   // Public build preserves skins exactly.

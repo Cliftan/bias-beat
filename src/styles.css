@@ -2510,3 +2510,342 @@ body.admin-redesign .settings-panel[data-panel="skin"],
 body.admin-redesign #skin-swatches,
 body.admin-redesign #btn-customize-skin,
 body.admin-redesign label.row:has(> #set-skin) { display: none; }
+
+/* ===== Admin redesign v3: Toploader Shelf scene (mockup match) =====
+   Pink wall, bows, wooden shelf, overlapping toploaders standing
+   ON the shelf, selected centre much larger with charm chain,
+   arrows/dots/faves sticker, bottom-right now-playing bar.
+   Controls match the mockup: soft pink pill PLAY, pill search
+   top-right, pastel rounded controls on one aligned grid
+   (40px height, 999px radius, 8px gaps). Static gradients only. */
+.shelf-decor, .shelf-arrow { display: none; }
+body.admin-redesign:not(.portrait-layout) #screen-stage.active {
+  position: relative; padding: 10px 18px 12px; gap: 0;
+}
+body.admin-redesign .stage-browser {
+  position: relative; overflow: hidden; border-radius: 26px;
+  border: 2px solid rgba(216,150,200,.55);
+  background:
+    radial-gradient(560px 300px at 12% 0%, rgba(255,205,226,.75), transparent 62%),
+    radial-gradient(620px 320px at 88% 6%, rgba(216,196,248,.65), transparent 62%),
+    radial-gradient(900px 420px at 50% 115%, rgba(255,183,213,.5), transparent 65%),
+    linear-gradient(168deg, #f2d7e6 0%, #eed3e4 46%, #e7d2ec 100%);
+  box-shadow: inset 0 2px 22px rgba(170,100,155,.25);
+}
+/* wooden shelf plank across the scene */
+body.admin-redesign .stage-browser::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 118px; height: 34px; z-index: 1;
+  background:
+    repeating-linear-gradient(90deg, rgba(150,90,50,.16) 0 90px, transparent 90px 180px),
+    linear-gradient(180deg, #f6d3ac 0%, #eebd93 34%, #dfa878 58%, #c98a5f 82%, #b57a50 100%);
+  box-shadow: 0 14px 22px rgba(140,80,60,.35), inset 0 2px 0 rgba(255,255,255,.65);
+  pointer-events: none;
+}
+body.admin-redesign .stage-browser::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 104px; height: 14px; z-index: 1;
+  background: linear-gradient(180deg, rgba(150,90,60,.45), transparent);
+  pointer-events: none;
+}
+body.admin-redesign .shelf-decor { display: block; position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+body.admin-redesign .shelf-bow { position: absolute; width: 132px; filter: drop-shadow(0 8px 10px rgba(170,90,140,.35)); }
+body.admin-redesign .bow-tl { left: 6px; top: 118px; transform: rotate(-8deg); }
+body.admin-redesign .bow-bl { left: 4px; bottom: 26px; width: 118px; transform: rotate(6deg); }
+body.admin-redesign .shelf-sparkles {
+  position: absolute; right: 120px; top: 128px; color: #c98ae0;
+  font-size: 20px; letter-spacing: 14px; text-shadow: 0 2px 8px rgba(255,255,255,.9);
+}
+body.admin-redesign .shelf-bunny {
+  position: absolute; left: 34px; bottom: 150px; font-size: 44px;
+  filter: drop-shadow(0 8px 10px rgba(170,90,140,.4));
+}
+body.admin-redesign .shelf-faves {
+  position: absolute; left: 16px; bottom: 14px; padding: 5px 14px;
+  background: rgba(255,248,252,.92); color: #a04a7d; font-weight: 800; font-size: 13px;
+  border: 1.5px solid rgba(216,150,200,.7); border-radius: 8px; transform: rotate(-3deg);
+  box-shadow: 0 6px 14px rgba(170,90,140,.3);
+}
+body.admin-redesign .shelf-scroll-hint {
+  position: absolute; right: 26px; bottom: 66px; color: #a04a7d;
+  font-weight: 800; font-size: 13px;
+}
+body.admin-redesign .shelf-dots {
+  position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%);
+  display: flex; gap: 8px;
+}
+body.admin-redesign .shelf-dots i {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: rgba(255,255,255,.75); border: 1.5px solid rgba(216,150,200,.8);
+}
+body.admin-redesign .shelf-dots i.on { background: #ff7ab0; transform: scale(1.35); }
+body.admin-redesign .shelf-arrow {
+  display: grid; place-items: center; position: absolute; top: 52%; z-index: 8;
+  width: 46px; height: 46px; border-radius: 50%; cursor: pointer;
+  background: rgba(255,240,248,.94); color: #c22e76; font-size: 30px; line-height: 1;
+  border: 2px solid rgba(255,255,255,.95);
+  box-shadow: 0 10px 22px rgba(170,90,140,.4);
+}
+body.admin-redesign #shelf-prev { left: 14px; }
+body.admin-redesign #shelf-next { right: 14px; }
+body.admin-redesign .shelf-arrow:hover { background: #ffd6e8; }
+
+/* header row: title left, search + controls right (mockup grid) */
+body.admin-redesign .stage-browser-head {
+  position: relative; z-index: 7; padding: 16px 22px 0;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+}
+body.admin-redesign .stage-browser-head h1 {
+  font-size: 30px; text-transform: uppercase; letter-spacing: .4px; color: #5b2b52;
+}
+body.admin-redesign .stage-browser-head h1::after {
+  content: "Toploader Shelf"; display: block; font-size: 15px; font-weight: 700;
+  text-transform: none; letter-spacing: 0; color: #a04a7d; font-style: italic;
+}
+body.admin-redesign #stage-count { font-size: 13px; }
+body.admin-redesign .hero-actions {
+  position: absolute; z-index: 7; left: 22px; top: 104px; margin: 0;
+  display: flex; gap: 8px; align-items: center;
+}
+body.admin-redesign .filters {
+  position: absolute; z-index: 7; right: 22px; top: 64px; margin: 0;
+  display: flex; gap: 8px; align-items: center; flex-wrap: nowrap;
+}
+body.admin-redesign .filters input[type="search"] {
+  width: 300px; flex: none; height: 40px; min-height: 40px; border-radius: 999px;
+  padding: 0 18px; background: rgba(255,248,252,.95);
+  border: 1.5px solid rgba(216,150,200,.75);
+  box-shadow: 0 6px 16px rgba(170,90,140,.22), inset 0 2px 6px rgba(190,130,175,.16);
+}
+body.admin-redesign .filters select {
+  height: 40px; min-height: 40px; border-radius: 999px; padding: 0 14px;
+  background: rgba(255,248,252,.95); border: 1.5px solid rgba(216,150,200,.75);
+  box-shadow: 0 6px 16px rgba(170,90,140,.2);
+}
+/* mockup controls: pastel rounded pills, one aligned grid */
+body.admin-redesign .btn, body.admin-redesign .nav-btn,
+body.admin-redesign .daily-tile {
+  height: 40px; min-height: 40px; padding: 0 18px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  font-weight: 800; line-height: 1; white-space: nowrap;
+}
+body.admin-redesign .btn.small { height: 40px; min-height: 40px; padding: 0 16px; font-size: 13.5px; }
+body.admin-redesign .topnav {
+  display: flex; gap: 4px; padding: 4px; border-radius: 999px;
+  background: rgba(255,248,252,.75); border: 1.5px solid rgba(216,150,200,.6);
+}
+body.admin-redesign .nav-btn { height: 36px; min-height: 36px; border: none; background: transparent; }
+body.admin-redesign .daily-tile {
+  background: linear-gradient(90deg, #ffd6e8, #ffb7d5); color: #8a2a5e;
+  border: 1.5px solid rgba(255,255,255,.9);
+  box-shadow: 0 8px 20px rgba(229,72,140,.32);
+}
+
+/* shelf row: overlapping toploaders standing on the plank */
+body.admin-redesign .song-list {
+  position: absolute; left: 0; right: 0; top: 138px; bottom: 148px; z-index: 2;
+  display: flex; flex-direction: row; align-items: flex-end;
+  overflow-x: auto; overflow-y: visible; gap: 0;
+  padding: 30px 46vw 0;
+  border: none; border-radius: 0; background: none; box-shadow: none;
+  scroll-snap-type: x proximity; scrollbar-width: none;
+}
+body.admin-redesign .song-list::-webkit-scrollbar { display: none; }
+body.admin-redesign .song-card {
+  width: 218px; height: min(430px, 100%); min-height: 320px;
+  margin-left: -52px; padding: 16px 14px 12px;
+  transform-origin: 50% 100%;
+}
+body.admin-redesign .song-card:first-child { margin-left: 0; }
+body.admin-redesign .song-card.dist-1 { transform: scale(.94); opacity: .92; }
+body.admin-redesign .song-card.dist-2 { transform: scale(.88); opacity: .8; }
+body.admin-redesign .song-card.dist-3 { transform: scale(.83); opacity: .66; }
+body.admin-redesign .song-card.dist-4 { transform: scale(.79); opacity: .52; }
+body.admin-redesign .song-card:hover { transform: translateY(-8px) scale(1.01); opacity: 1; }
+body.admin-redesign .song-card.selected {
+  width: 292px; height: min(540px, 112%); min-height: 420px;
+  transform: translateY(-16px); opacity: 1; z-index: 30;
+}
+body.admin-redesign .song-card.selected .sleeve-title { font-size: 22px; }
+body.admin-redesign .song-card.selected::after { content: none; }
+body.admin-redesign .charm-chain {
+  position: absolute; top: 6px; right: -26px; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  pointer-events: none;
+}
+body.admin-redesign .charm-link {
+  width: 10px; height: 54px;
+  background: repeating-radial-gradient(circle at 50% 6px, #e8b7d4 0 3px, transparent 3.5px 12px);
+}
+body.admin-redesign .charm-heart, body.admin-redesign .charm-note {
+  display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #fff, #ffd6e8 58%, #ffb7d5);
+  border: 2.5px solid #fff; color: #e5488c; font-size: 24px; font-style: normal;
+  box-shadow: 0 10px 20px rgba(229,72,140,.45);
+}
+body.admin-redesign .charm-note { width: 38px; height: 38px; font-size: 20px; }
+body.admin-redesign .charm-bunny { font-size: 40px; filter: drop-shadow(0 8px 10px rgba(170,90,140,.45)); }
+
+/* bottom-right now-playing bar (mockup), mods bottom-centre-left */
+body.admin-redesign:not(.portrait-layout) .stage-detail-column {
+  position: absolute; right: 18px; bottom: 12px; z-index: 9;
+  display: flex; flex-direction: row-reverse; gap: 10px; align-items: stretch;
+  width: min(880px, calc(100% - 300px)); padding: 0;
+}
+body.admin-redesign .detail-card {
+  border-radius: 18px; padding: 8px 14px;
+  background: linear-gradient(120deg, rgba(255,248,252,.97), rgba(246,232,248,.95));
+  border: 1.5px solid rgba(216,150,200,.7);
+}
+body.admin-redesign .now-title { font-size: 19px; }
+body.admin-redesign .play-btn {
+  height: 44px; padding: 0 30px; font-size: 17px; border-radius: 999px;
+  background: linear-gradient(90deg, #ff9ec4, #ff7ab0); color: #fff;
+  box-shadow: 0 10px 24px rgba(229,72,140,.45);
+}
+body.admin-redesign .mods-card {
+  border-radius: 18px; padding: 8px 10px;
+  background: rgba(255,248,252,.94); border: 1.5px solid rgba(216,150,200,.7);
+}
+body.admin-redesign .mods-grid { display: flex; gap: 6px; align-items: center; height: 100%; }
+body.admin-redesign .mod-pill {
+  height: 36px; min-height: 36px; padding: 0 12px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px; font-weight: 800;
+}
+body.admin-redesign .detail-actions .btn,
+body.admin-redesign .detail-fav-row .btn {
+  height: 32px; min-height: 32px; padding: 0 12px; font-size: 12px;
+}
+body.admin-redesign .difficulty-row { height: 38px; padding: 0 12px; }
+
+/* dark variant of the scene */
+body.admin-redesign.admin-dark .stage-browser {
+  border-color: rgba(255,143,184,.45);
+  background:
+    radial-gradient(560px 300px at 12% 0%, rgba(229,72,140,.34), transparent 62%),
+    radial-gradient(620px 320px at 88% 6%, rgba(124,92,255,.36), transparent 62%),
+    radial-gradient(900px 420px at 50% 115%, rgba(229,72,140,.26), transparent 65%),
+    linear-gradient(168deg, #2a1538 0%, #241331 50%, #1a1e40 100%);
+}
+body.admin-redesign.admin-dark .stage-browser::before {
+  background:
+    repeating-linear-gradient(90deg, rgba(0,0,0,.22) 0 90px, transparent 90px 180px),
+    linear-gradient(180deg, #8a5f3d 0%, #75502f 40%, #5d3d22 75%, #472c17 100%);
+}
+body.admin-redesign.admin-dark .stage-browser-head h1 { color: #ffd6e8; }
+body.admin-redesign.admin-dark .stage-browser-head h1::after { color: #ffb7d5; }
+body.admin-redesign.admin-dark .filters input[type="search"],
+body.admin-redesign.admin-dark .filters select,
+body.admin-redesign.admin-dark .shelf-arrow {
+  background: rgba(52,30,76,.96); color: #ffe3f0; border-color: rgba(255,143,184,.55);
+}
+body.admin-redesign.admin-dark .daily-tile {
+  background: linear-gradient(90deg, #ff8fb8, #e5488c); color: #fff;
+}
+body.admin-redesign.admin-dark .detail-card,
+body.admin-redesign.admin-dark .mods-card {
+  background: linear-gradient(120deg, rgba(52,30,76,.97), rgba(38,32,80,.96));
+}
+body.admin-redesign.admin-dark .shelf-faves {
+  background: rgba(52,30,76,.95); color: #ffb7d5; border-color: rgba(255,143,184,.55);
+}
+body.admin-redesign.admin-dark .topnav {
+  background: rgba(52,30,76,.8); border-color: rgba(255,143,184,.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  body.admin-redesign .song-card { transition: none; }
+}
+
+/* v3 fixes from screenshot compare */
+body.admin-redesign .stage-browser::before,
+body.admin-redesign .stage-browser::after {
+  transform: none; font-size: 0; letter-spacing: 0; text-shadow: none; filter: none;
+}
+body.admin-redesign .binder-keys { display: none; }
+body.admin-redesign .hero-actions { top: 112px; }
+body.admin-redesign .song-list { top: 150px; bottom: 150px; padding-top: 18px; }
+body.admin-redesign .song-card { height: min(408px, 100%); }
+body.admin-redesign .song-card.selected { height: min(512px, 112%); }
+body.admin-redesign:not(.portrait-layout) .stage-detail-column {
+  width: min(980px, calc(100% - 260px)); height: 96px;
+}
+body.admin-redesign .detail-card { overflow: hidden; }
+body.admin-redesign .now-stage {
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  align-items: center;
+}
+body.admin-redesign .now-stage::-webkit-scrollbar { display: none; }
+body.admin-redesign .now-title { font-size: 18px; }
+body.admin-redesign .now-artist { display: none; }
+body.admin-redesign .preview-bar { min-width: 54px; flex: 0 0 54px; }
+body.admin-redesign .preview-track, body.admin-redesign .preview-label,
+body.admin-redesign .eq-bars { display: none; }
+body.admin-redesign .detail-actions, body.admin-redesign .detail-fav-row {
+  flex-wrap: nowrap;
+}
+body.admin-redesign .detail-card .hint { display: none; }
+body.admin-redesign .mods-card { display: flex; align-items: center; }
+body.admin-redesign .stage-browser::before { top: auto; bottom: 146px; }
+body.admin-redesign .stage-browser::after { top: auto; bottom: 132px; }
+body.admin-redesign .bow-tl { top: 152px; }
+body.admin-redesign .song-card { margin-left: -40px; }
+body.admin-redesign .detail-meta span:nth-child(2),
+body.admin-redesign .detail-meta span:nth-child(5) { display: none; }
+body.admin-redesign .shelf-bunny { bottom: 176px; }
+body.admin-redesign .song-list { top: 142px; bottom: 178px; }
+body.admin-redesign .song-card.selected { height: min(498px, 108%); }
+body.admin-redesign .shelf-bunny { bottom: 192px; }
+body.admin-redesign .now-title { order: 1; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+body.admin-redesign .detail-meta { order: 2; }
+body.admin-redesign .difficulty-list { order: 3; }
+body.admin-redesign .play-btn { order: 4; }
+body.admin-redesign .preview-bar { order: 5; }
+body.admin-redesign .detail-fav-row { order: 6; }
+body.admin-redesign .detail-actions { order: 7; }
+body.admin-redesign .now-stage { flex-wrap: wrap; overflow: hidden; align-content: center; row-gap: 6px; }
+body.admin-redesign .detail-card { height: 96px; }
+body.admin-redesign .song-card { margin-left: -56px; }
+body.admin-redesign .detail-card { align-items: stretch; }
+body.admin-redesign .now-stage { height: 100%; min-height: 0; }
+body.admin-redesign .shelf-dots { left: 34%; bottom: 116px; }
+body.admin-redesign .shelf-scroll-hint { right: auto; left: 46%; bottom: 112px; }
+body.admin-redesign .charm-bunny { font-size: 48px; }
+body.admin-redesign .now-stage { opacity: 1; animation: none; transform: none; }
+body.admin-redesign:not(.portrait-layout) .stage-detail-column { height: 114px; }
+body.admin-redesign .detail-card { height: 114px; padding: 6px 12px; }
+body.admin-redesign .now-stage { align-content: flex-start; }
+body.admin-redesign .difficulty-row { height: 32px; min-height: 32px; }
+body.admin-redesign .play-btn { height: 40px; }
+body.admin-redesign .now-title { font-size: 17px; }
+body.admin-redesign .now-stage { row-gap: 4px; }
+body.admin-redesign .difficulty-row { height: 28px; min-height: 28px; }
+body.admin-redesign .play-btn { height: 36px; }
+body.admin-redesign .detail-actions .btn, body.admin-redesign .detail-fav-row .btn {
+  height: 26px; min-height: 26px; font-size: 11px; padding: 0 10px;
+}
+body.admin-redesign .detail-meta span { padding: 3px 9px; }
+body.admin-redesign .difficulty-list { flex: 0 1 auto; }
+body.admin-redesign .difficulty-row { padding: 0 10px; gap: 6px; }
+body.admin-redesign .diff-sub, body.admin-redesign .diff-best,
+body.admin-redesign .diff-grade, body.admin-redesign .diff-icon { display: none; }
+body.admin-redesign .play-btn { padding: 0 24px; }
+body.admin-redesign .play-btn { order: 2; margin-left: auto; }
+body.admin-redesign .detail-meta { order: 3; }
+body.admin-redesign .difficulty-list { order: 4; }
+body.admin-redesign .detail-card { position: relative; overflow: visible; }
+body.admin-redesign .detail-fav-row, body.admin-redesign .detail-actions {
+  position: absolute; right: 10px; z-index: 12; flex-wrap: nowrap;
+  padding: 6px; border-radius: 999px;
+  background: rgba(255,248,252,.97); border: 1.5px solid rgba(216,150,200,.7);
+  box-shadow: 0 12px 26px rgba(170,90,140,.35);
+  opacity: 0; pointer-events: none; transform: translateY(6px);
+  transition: opacity .16s ease, transform .16s ease;
+}
+body.admin-redesign .detail-fav-row { bottom: calc(100% + 46px); }
+body.admin-redesign .detail-actions { bottom: calc(100% + 6px); }
+body.admin-redesign .detail-card:hover .detail-fav-row,
+body.admin-redesign .detail-card:hover .detail-actions,
+body.admin-redesign .detail-card:focus-within .detail-fav-row,
+body.admin-redesign .detail-card:focus-within .detail-actions {
+  opacity: 1; pointer-events: auto; transform: none;
+}
+body.admin-redesign.admin-dark .detail-fav-row,
+body.admin-redesign.admin-dark .detail-actions { background: rgba(52,30,76,.97); }

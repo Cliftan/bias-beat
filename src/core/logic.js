@@ -478,6 +478,7 @@
     autoCheckUpdates: true,
     adminTestChannel: false, // opt-in prerelease (admin) updates
     binderDarkMode: false, // admin redesign dark variant; light default
+    binderNoteShape: 'bar', // admin binder notes: bar (default) | diamond
     biasArtist: '', // chosen bias group/artist; '' = auto from bests
     pauseKey: 'Escape',
     restartKey: 'Backquote',
@@ -685,6 +686,7 @@
     out.shortsMode = shortsFeatureEnabled(adminBuild, out.adminTestChannel) &&
       bool(src.shortsMode, false);
     out.binderDarkMode = bool(src.binderDarkMode, false);
+    out.binderNoteShape = src.binderNoteShape === 'diamond' ? 'diamond' : 'bar';
     // Admin build default look (Clifton 2026-12-30): Photocard
     // Binder is THE skin, not an option. Other presets and any
     // saved custom skins are removed in admin builds (persisted
@@ -695,6 +697,10 @@
       out.customSkins = [];
       out.activeCustomSkinId = null;
       out.activeSkin = skin.presetSkin('photocard-binder');
+      if (out.binderNoteShape === 'diamond') {
+        out.activeSkin.noteShape = 'diamond';
+        out.activeSkin.receptorStyle = 'diamond';
+      }
     }
     out.biasArtist = sanitizeBiasArtist(src.biasArtist);
     out.pauseKey = keyCode(src.pauseKey, 'Escape');

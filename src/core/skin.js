@@ -27,7 +27,7 @@
   const MAX_CUSTOM_SKINS = 50;
 
   const NOTE_SHAPES = ['rounded', 'bar', 'circle', 'diamond', 'arrow'];
-  const RECEPTOR_STYLES = ['outline', 'filled', 'ring', 'bar'];
+  const RECEPTOR_STYLES = ['outline', 'filled', 'ring', 'bar', 'diamond'];
   const JUDGEMENT_LINE_STYLES = ['solid', 'glow', 'dashed'];
   const HIT_EFFECTS = ['burst', 'ring', 'flash', 'off'];
   const IMAGE_SLOTS = ['tap', 'holdHead', 'holdBody', 'holdTail', 'receptor'];
@@ -87,7 +87,7 @@
     // the admin feature gate is on, so public builds never see it.
     'photocard-binder': { name: 'Photocard Binder',
       laneColors7: ['#ff8fb8', '#b79ced', '#7fd1e8', '#ffb7d5', '#c3a6e8', '#8fe3c0', '#ffd166'],
-      overrides: { noteShape: 'bar', receptorStyle: 'ring',
+      overrides: { noteShape: 'bar', receptorStyle: 'bar',
         playfield: { color: '#fff0f7', opacity: 0.38 },
         laneTint: { alternate: true, color: '#ffffff', opacity: 0.16 },
         laneSeparators: { show: true, color: '#e8a7c8', opacity: 0.35 },

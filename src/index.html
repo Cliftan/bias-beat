@@ -73,6 +73,7 @@
       <button id="btn-map-kpop" class="btn primary small">🎤 Map a K-pop song</button>
       <button id="btn-import-map" class="btn small">Import map / song</button>
       <button id="binder-dark-toggle" class="btn small" hidden aria-pressed="false" title="Toggle dark binder">🌙 Dark binder</button>
+      <button id="binder-note-toggle" class="btn small" hidden aria-pressed="false" title="Note shape: Bar or Diamond">▬ Bar notes</button>
       <span class="hint binder-keys">↑ ↓ song · ← → difficulty · Enter play · F favourite · Alt+scroll volume</span>
     </div>
     <div class="filters">
@@ -91,6 +92,17 @@
         <option value="best">Sort: Best score</option>
       </select>
     </div>
+    <div class="shelf-decor" aria-hidden="true">
+      <svg class="shelf-bow bow-tl" viewBox="0 0 120 80"><path d="M60 40 L14 12 Q2 40 14 68 Z M60 40 L106 12 Q118 40 106 68 Z" fill="#f6a8c6" stroke="#e87aa9" stroke-width="3"/><circle cx="60" cy="40" r="11" fill="#f28bb4" stroke="#e87aa9" stroke-width="3"/><path d="M50 48 L38 76 L54 68 L62 78 L64 50Z" fill="#f6a8c6" stroke="#e87aa9" stroke-width="3"/></svg>
+      <svg class="shelf-bow bow-bl" viewBox="0 0 120 80"><path d="M60 40 L14 12 Q2 40 14 68 Z M60 40 L106 12 Q118 40 106 68 Z" fill="#f6a8c6" stroke="#e87aa9" stroke-width="3"/><circle cx="60" cy="40" r="11" fill="#f28bb4" stroke="#e87aa9" stroke-width="3"/><path d="M50 48 L38 76 L54 68 L62 78 L64 50Z" fill="#f6a8c6" stroke="#e87aa9" stroke-width="3"/></svg>
+      <span class="shelf-sparkles">✦ ♡ ✧ ✦</span>
+      <span class="shelf-bunny">🐰</span>
+      <span class="shelf-faves">my faves ♡</span>
+      <span class="shelf-scroll-hint">scroll ♡</span>
+      <span class="shelf-dots" id="shelf-dots"></span>
+    </div>
+    <button id="shelf-prev" class="shelf-arrow" hidden aria-label="Previous song">‹</button>
+    <button id="shelf-next" class="shelf-arrow" hidden aria-label="Next song">›</button>
     <div id="song-list" class="song-list" role="listbox" aria-label="Beatmap sets"></div>
     <p id="song-empty" class="empty-note" hidden>No stages match. Try a different search — or map the song yourself.</p>
   </section>

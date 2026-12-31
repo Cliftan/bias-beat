@@ -249,11 +249,17 @@ test('v1.7 migration: untouched Seoul default -> A2 look; custom skin kept', () 
   assert.ok(skin.sanitizeSkin({}).playfield.opacity >= 0.8);
 });
 
-test('photocard-binder preset: bar singles, ring receptors, light field', () => {
+test('photocard-binder preset: bar singles, bar receptors, light field', () => {
   const s = skin.presetSkin('photocard-binder');
   assert.equal(s.noteShape, 'bar');
-  assert.equal(s.receptorStyle, 'ring');
+  assert.equal(s.receptorStyle, 'bar');
   assert.equal(s.playfield.color, '#fff0f7');
   assert.equal(s.comboColor, '#7a3b69');
   assert.equal(skin.sanitizeSkin(s).basePreset, 'photocard-binder');
+});
+
+test('diamond receptor style sanitizes and persists in skin data', () => {
+  const s = skin.sanitizeSkin({ basePreset: 'photocard-binder', noteShape: 'diamond', receptorStyle: 'diamond' });
+  assert.equal(s.noteShape, 'diamond');
+  assert.equal(s.receptorStyle, 'diamond');
 });

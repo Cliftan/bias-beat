@@ -16,21 +16,33 @@
 
   let binderSkin = null;
   let binderDarkSkin = null;
+  let binderShape = null;
   function activeSkin() {
     const s = G.settings || window.BF.state.settings;
     // Admin redesign default: Photocard Binder is the only skin
     // in admin builds (dark variant tints the field, see below).
     if (logic.adminRedesignEnabled(config.ADMIN_BUILD)) {
+      const shape = s && s.binderNoteShape === 'diamond' ? 'diamond' : 'bar';
+      if (shape !== binderShape) {
+        binderShape = shape; binderSkin = null; binderDarkSkin = null;
+        if (typeof G !== 'undefined') G.fieldCache = null;
+      }
       if (s && s.binderDarkMode) {
         if (!binderDarkSkin) {
           binderDarkSkin = skinCore.presetSkin('photocard-binder');
           binderDarkSkin.playfield = { color: '#241331', opacity: 0.55 };
           binderDarkSkin.laneTint = { alternate: true, color: '#ffffff', opacity: 0.07 };
           binderDarkSkin.comboColor = '#ffd6e8';
+          binderDarkSkin.noteShape = shape;
+          binderDarkSkin.receptorStyle = shape;
         }
         return binderDarkSkin;
       }
-      if (!binderSkin) binderSkin = skinCore.presetSkin('photocard-binder');
+      if (!binderSkin) {
+        binderSkin = skinCore.presetSkin('photocard-binder');
+        binderSkin.noteShape = shape;
+        binderSkin.receptorStyle = shape;
+      }
       return binderSkin;
     }
     return s.activeSkin || skinCore.presetSkin(s.skin);
@@ -634,8 +646,9 @@
       if (skin.judgementLine.style === 'glow') {
         c.shadowColor = skin.judgementLine.color; c.shadowBlur = 12;
       }
-      c.beginPath(); c.moveTo(fieldX - 26, receptorY);
-      c.lineTo(Math.min(fieldX + fieldW + 26, top ? W * 0.84 : W), receptorY); c.stroke();
+      // Judgement line stays clipped inside the playfield.
+      c.beginPath(); c.moveTo(fieldX, receptorY);
+      c.lineTo(fieldX + fieldW, receptorY); c.stroke();
       c.restore();
     }
     G.fieldCache = { key, skin, canvas: layer };
