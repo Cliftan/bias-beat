@@ -636,6 +636,85 @@ test('favourites + bias pick helpers', () => {
   ]);
 });
 
+test('best stage performance value beats raw score', () => {
+  const mk = (over) => Object.assign({
+    mapId: 'm', title: 'Song', artist: 'Artist', difficultyName: 'Comeback',
+    score: 100000, accuracy: 95, grade: 'S', rate: 1,
+    mods: { mirror: false, random: false, noFail: false },
+    counts: { Miss: 1 }, date: '2027-01-01T00:00:00.000Z'
+  }, over || {});
+  const entry = (score, rating, map) => ({ score, rating, map: map || { source: 'custom' } });
+  // Long easy chart, huge raw score, mediocre accuracy loses to a
+  // shorter hard chart played well (the reported Auto-bias bug).
+  const longEasy = entry(mk({ mapId: 'easy', title: 'Long Easy', artist: 'AND2BLE',
+    score: 2400000, accuracy: 88, grade: 'B' }), 3.80);
+  const hardGood = entry(mk({ mapId: 'hard', title: 'Curious', artist: 'Other',
+    score: 900000, accuracy: 96.20, grade: 'S' }), 7.43);
+  assert.ok(Math.abs(logic.performanceValue(longEasy.score, 3.80) - 1.37) < 0.01);
+  assert.ok(Math.abs(logic.performanceValue(hardGood.score, 7.43) - 5.45) < 0.01);
+  assert.equal(logic.pickBestStage([longEasy, hardGood]).score.artist, 'Other');
+  assert.equal(logic.pickBestStage([hardGood, longEasy]).score.artist, 'Other');
+  // S on a hard chart beats S on an easy chart; accuracy can
+  // outweigh a rating gap (★5 at 98% > ★7 at 90%).
+  assert.equal(logic.pickBestStage([
+    entry(mk({ mapId: 's3', accuracy: 97 }), 3),
+    entry(mk({ mapId: 's7', accuracy: 96 }), 7)]).score.mapId, 's7');
+  assert.equal(logic.pickBestStage([
+    entry(mk({ mapId: 'a', accuracy: 90, grade: 'A' }), 7),
+    entry(mk({ mapId: 'b', accuracy: 98 }), 5)]).score.mapId, 'b');
+  // Full combo separates otherwise-equal clears.
+  assert.ok(logic.performanceValue(mk({ counts: { Miss: 0 } }), 5) >
+    logic.performanceValue(mk({ counts: { Miss: 2 } }), 5));
+  // Excluded: tutorial, F/fail, rate, Mirror, Random.
+  for (const bad of [
+    entry(mk({ mapId: 'tut' }), 9, { source: 'tutorial' }),
+    entry(mk({ mapId: 'f', grade: 'F' }), 9),
+    entry(mk({ mapId: 'fail', failed: true }), 9),
+    entry(mk({ mapId: 'rate', rate: 1.25 }), 9),
+    entry(mk({ mapId: 'mir', mods: { mirror: true } }), 9),
+    entry(mk({ mapId: 'rnd', mods: { random: true } }), 9),
+  ]) assert.equal(logic.pickBestStage([bad]), null, bad.score.mapId);
+  // No-fail still counts (leaderboard rule: accuracy is earned).
+  assert.ok(logic.performanceValue(
+    mk({ mods: { mirror: false, random: false, noFail: true } }), 5) > 0);
+  // Orphans (map deleted, no rating) are skipped, never crash,
+  // and never beat a rated performance.
+  assert.equal(logic.pickBestStage([
+    { score: mk({ mapId: 'gone', accuracy: 99.9 }), map: null, rating: null },
+    entry(mk({ mapId: 'here', accuracy: 90, grade: 'A' }), 4)]).score.mapId, 'here');
+  assert.equal(logic.pickBestStage([
+    { score: mk({ mapId: 'gone' }), map: null, rating: null }]), null);
+  assert.equal(logic.pickBestStage(null), null);
+  assert.equal(logic.pickBestStage([null, {}, { score: null }]), null);
+  // Deterministic tiebreak regardless of input order: newer date
+  // wins an exact value/accuracy/rating tie, then title.
+  const t1 = entry(mk({ mapId: 't1', title: 'Beta', date: '2027-01-01T00:00:00.000Z' }), 5);
+  const t2 = entry(mk({ mapId: 't2', title: 'Alpha', date: '2027-01-02T00:00:00.000Z' }), 5);
+  assert.equal(logic.pickBestStage([t1, t2]).score.mapId, 't2');
+  assert.equal(logic.pickBestStage([t2, t1]).score.mapId, 't2');
+  const t3 = entry(mk({ mapId: 't3', title: 'Alpha', date: '2027-01-02T00:00:00.000Z' }), 5);
+  assert.equal(logic.pickBestStage([t2, t3]).score.mapId, 't2');
+  assert.equal(logic.pickBestStage([t3, t2]).score.mapId, 't2');
+});
+
+test('modded/rate plays never overwrite a standard personal best', () => {
+  const std = { score: 500000, accuracy: 95, grade: 'S', rate: 1, mods: {} };
+  const modded = { score: 900000, accuracy: 99, grade: 'SS', rate: 1,
+    mods: { mirror: true } };
+  const rated = { score: 900000, accuracy: 99, grade: 'SS', rate: 0.8, mods: {} };
+  assert.equal(logic.shouldReplaceBest(std, modded), false);
+  assert.equal(logic.shouldReplaceBest(std, rated), false);
+  // A standard play always replaces a non-standard stored best,
+  // even at a lower raw score.
+  assert.equal(logic.shouldReplaceBest(modded, std), true);
+  // Same class: higher raw score on the same chart wins.
+  assert.equal(logic.shouldReplaceBest(std, { ...std, score: 500001 }), true);
+  assert.equal(logic.shouldReplaceBest(std, { ...std, score: 499999 }), false);
+  assert.equal(logic.shouldReplaceBest(modded, { ...modded, score: 900001 }), true);
+  assert.equal(logic.shouldReplaceBest(null, std), true);
+  assert.equal(logic.shouldReplaceBest(std, null), false);
+});
+
 test('delete all levels removes the whole song set only', () => {
   const mk = (id, difficultyName, extra) => Object.assign({
     id, difficultyName, source: 'custom', title: 'Lit Pop',

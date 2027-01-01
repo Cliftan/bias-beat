@@ -636,8 +636,8 @@
    * set keys (see setKeyFor in app.js), persisted beside scores —
    * not in settings, so a settings reset keeps them. The bias
    * group/artist lives in settings; '' means auto-derive from the
-   * highest-scoring best, which is what pre-picker saves showed,
-   * so existing profiles look unchanged until a pick is made. */
+   * best performance (difficulty x accuracy, see
+   * performanceValue below), not raw score. */
   function sanitizeBiasArtist(v) {
     if (typeof v !== 'string') return '';
     return v.trim().replace(/\s+/g, ' ').slice(0, 80);
@@ -771,6 +771,89 @@
     }
     return [...byKey.values()].sort((a, b) =>
       b.count - a.count || a.name.localeCompare(b.name));
+  }
+
+  /* Best-stage performance value (2027-01-01). Raw score scales
+   * with note count, so "highest score" really meant "longest /
+   * densest chart" — a mediocre clear of a long easy chart beat a
+   * great clear of a hard one, which is why Auto bias felt broken.
+   * Value = rating * (accuracy/100)^8, with a small full-combo
+   * bonus. The 8th power makes accuracy matter strongly at the
+   * top end while difficulty still counts:
+   *   ★3.80 at 88.00% (long easy, huge raw score) -> 1.37
+   *   ★7.43 at 96.20%                            -> 5.45
+   *   ★3.00 at 97.00% (S)                        -> 2.35
+   *   ★7.00 at 96.00% (S)                        -> 5.05
+   *   ★7.00 at 90.00%                            -> 3.01
+   *   ★5.00 at 98.00%                            -> 4.25
+   * Misses already cost accuracy (weight 0); the FC bonus only
+   * separates an otherwise-equal no-miss clear. Only standard
+   * plays count: 1.00x, no Mirror/Random, not a tutorial, not
+   * an F/fail. No-fail counts (same as leaderboards: accuracy is
+   * still earned, and a health fail never records a score). */
+  function isStandardScore(score, map) {
+    if (!score || typeof score !== 'object') return false;
+    if (map && map.source === 'tutorial') return false;
+    if (score.tutorial || score.failed) return false;
+    if (String(score.grade || '').toUpperCase() === 'F') return false;
+    const rate = Number(score.rate);
+    if (Number.isFinite(rate) && Math.abs(rate - 1) > 0.0001) return false;
+    const mods = score.mods || {};
+    if (mods.mirror || mods.random) return false;
+    return true;
+  }
+  function performanceValue(score, rating, map) {
+    const r = Number(rating);
+    const acc = Number(score && score.accuracy);
+    if (!isStandardScore(score, map)) return null;
+    if (!Number.isFinite(r) || r <= 0) return null;
+    if (!Number.isFinite(acc) || acc <= 0) return null;
+    let value = r * Math.pow(clamp(acc, 0, 100) / 100, 8);
+    const misses = score.counts ? Number(score.counts.Miss) : NaN;
+    if (misses === 0) value *= 1.02;
+    return value;
+  }
+  /* entries: [{score, map, rating}] — rating joined by the caller
+   * (renderer caches difficulty). Orphan scores (map deleted,
+   * rating unknown) and non-standard plays are skipped, never
+   * crash. Deterministic order: value, accuracy, rating, newer
+   * date, then title/artist/difficulty/mapId so ties are stable
+   * regardless of object iteration order. Returns the winning
+   * entry with .value attached (copy), or null. */
+  function comparePerformance(a, b) {
+    return (b.value - a.value) ||
+      ((Number(b.score.accuracy) || 0) - (Number(a.score.accuracy) || 0)) ||
+      (b.rating - a.rating) ||
+      String(b.score.date || '').localeCompare(String(a.score.date || '')) ||
+      String(a.score.title || '').localeCompare(String(b.score.title || '')) ||
+      String(a.score.artist || '').localeCompare(String(b.score.artist || '')) ||
+      String(a.score.difficultyName || '').localeCompare(String(b.score.difficultyName || '')) ||
+      String(a.score.mapId || '').localeCompare(String(b.score.mapId || ''));
+  }
+  function pickBestStage(entries) {
+    const rated = [];
+    for (const e of entries || []) {
+      if (!e || !e.score) continue;
+      const value = performanceValue(e.score, e.rating, e.map);
+      if (value == null) continue;
+      rated.push(Object.assign({}, e, { value }));
+    }
+    rated.sort(comparePerformance);
+    return rated[0] || null;
+  }
+  /* Personal-best replacement for one map. A modded/rate play
+   * must never overwrite a standard best (it would poison the
+   * card grade, set best and auto bias); a standard play always
+   * replaces a non-standard stored best. Same-class plays keep
+   * the higher raw score (same chart, so raw is comparable). */
+  function shouldReplaceBest(prev, result) {
+    if (!result) return false;
+    if (!prev) return true;
+    const prevStd = isStandardScore(prev);
+    const nextStd = isStandardScore(result);
+    if (nextStd && !prevStd) return true;
+    if (!nextStd && prevStd) return false;
+    return Number(result.score) > Number(prev.score);
   }
 
   /* Backward compatible with v1.1 saves: missing fields get defaults,
@@ -1687,6 +1770,7 @@
     laneFromPoint,
     sanitizeBiasArtist, normalizeArtistKey, isBiasArtist,
     sanitizeFavourites, toggleFavourite, artistOptions,
+    isStandardScore, performanceValue, pickBestStage, shouldReplaceBest,
     beatmapSetKey, songSetMaps, deleteSongSet,
     dateOrdinal, dailySpotlightIndex, pickDailySpotlightSet,
     matchSpotlightSet,

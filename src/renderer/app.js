@@ -117,8 +117,10 @@
 
   function recordScore(result) {
     const prev = state.scores[result.mapId];
-    result.isPersonalBest = !prev || result.score > prev.score;
+    // A modded/rate play never overwrites a standard best.
+    result.isPersonalBest = logic.shouldReplaceBest(prev, result);
     if (result.isPersonalBest) state.scores[result.mapId] = result;
+    autoBestCache = null;
     saveDataSoon();
     updateProfileCard();
   }
@@ -290,17 +292,43 @@
     return !!set && state.favourites.includes(set.key);
   }
   function chosenBias() { return logic.sanitizeBiasArtist(state.settings.biasArtist); }
-  /* Chosen bias wins; with no pick, fall back to the artist of the
-   * highest-scoring best (the pre-picker behaviour, so existing
-   * profiles look unchanged). '' when neither exists. */
+  /* Best stage = highest performance value (difficulty rating x
+   * accuracy^8, logic.performanceValue), NOT raw score — raw
+   * score scales with note count, so Auto used to follow the
+   * longest chart, not the best clear. Cached per render/score
+   * change; difficultyOf is itself cached per map. */
+  let autoBestCache = null;
+  function autoBestStage() {
+    if (autoBestCache) return autoBestCache;
+    const maps = allMaps();
+    const byId = new Map(maps.map(m => [m.id, m]));
+    const entries = Object.values(state.scores || {}).map(score => {
+      const map = byId.get(score.mapId) || null;
+      return { score, map, rating: map ? difficultyOf(map).rating : null };
+    });
+    let best = logic.pickBestStage(entries);
+    if (!best) {
+      // Nothing rated (e.g. every best is an orphan whose map was
+      // deleted): fall back to the artist of the most accurate
+      // standard orphan so Auto still shows someone. Unrated
+      // entries never beat a rated performance.
+      const orphans = entries.filter(e => !e.map &&
+        logic.isStandardScore(e.score) && e.score.artist)
+        .sort((a, b) => (b.score.accuracy - a.score.accuracy) ||
+          (b.score.score - a.score.score));
+      if (orphans.length) best = Object.assign({}, orphans[0], { value: null, orphan: true });
+    }
+    autoBestCache = best || { score: null, map: null, rating: null, value: null };
+    return autoBestCache;
+  }
+  window.BF.autoBestStage = autoBestStage;
+  /* Chosen bias wins; with no pick, Auto follows the artist of
+   * your best performance. '' when neither exists. */
   function effectiveBias() {
     const chosen = chosenBias();
     if (chosen) return chosen;
-    let top = null;
-    for (const b of Object.values(state.scores || {})) {
-      if (!top || b.score > top.score) top = b;
-    }
-    return (top && top.artist) || '';
+    const best = autoBestStage();
+    return (best.score && best.score.artist) || '';
   }
   function isBiasMap(map) { return logic.isBiasArtist(map && map.artist, effectiveBias()); }
   function toggleFavouriteSet(set) {
@@ -349,7 +377,7 @@
     renderSongList();
     toast(state.settings.biasArtist
       ? '♥ Bias pick: ' + state.settings.biasArtist
-      : 'Bias pick: auto (your highest-scoring stage)');
+      : 'Bias pick: auto (your best performance)');
   }
   window.BF.toggleFavouriteSet = toggleFavouriteSet;
   window.BF.setBiasArtist = setBiasArtist;
@@ -476,6 +504,20 @@
       if (biasCount) parts.push(biasCount + ' bias song' + (biasCount === 1 ? '' : 's'));
       pickSub.textContent = parts.length ? parts.join(' · ') : 'Your stage, your pick';
     }
+    const autoFrom = $('bias-auto-from');
+    if (autoFrom) {
+      const best = chosenBias() ? null : autoBestStage();
+      if (best && best.score && best.map) {
+        autoFrom.textContent = 'Auto from ' + best.score.title + ' · ' +
+          best.score.difficultyName + ' ★' + best.rating.toFixed(2) +
+          ' · ' + best.score.accuracy.toFixed(2) + '%';
+        autoFrom.hidden = false;
+      } else if (best && best.score && best.orphan) {
+        autoFrom.textContent = 'Auto from ' + best.score.title +
+          ' (map not in your library)';
+        autoFrom.hidden = false;
+      } else autoFrom.hidden = true;
+    }
   }
   window.BF.updateProfileCard = updateProfileCard;
 
@@ -559,8 +601,24 @@
       set.rep = set.maps[0];
       set.minRating = difficultyOf(set.maps[0]).rating;
       set.maxRating = difficultyOf(set.maps[set.maps.length - 1]).rating;
-      set.best = set.maps.map(m => state.scores[m.id]).filter(Boolean)
-        .sort((a, b) => b.score - a.score)[0] || null;
+      const bestEntry = logic.pickBestStage(set.maps
+        .filter(m => state.scores[m.id])
+        .map(m => ({ score: state.scores[m.id], map: m,
+          rating: difficultyOf(m).rating })));
+      if (bestEntry) {
+        set.best = bestEntry.score;
+        set.bestValue = bestEntry.value;
+        set.bestMap = bestEntry.map;
+      } else {
+        // Only tutorial/modded bests: still show a grade on the
+        // card (most accurate), but it carries no performance
+        // value for sorting/auto-bias.
+        set.best = set.maps.map(m => state.scores[m.id]).filter(Boolean)
+          .sort((a, b) => b.accuracy - a.accuracy || b.score - a.score)[0] || null;
+        set.bestValue = 0;
+        set.bestMap = set.best
+          ? set.maps.find(m => m.id === set.best.mapId) || null : null;
+      }
     }
     return sets;
   }
@@ -702,6 +760,7 @@
     if (next) selectSet(next, { previewDelay: 300 });
   }
   function renderSongList() {
+    autoBestCache = null; // maps/scores may have changed
     // Drop cover jobs/observations for the cards being replaced;
     // cached art re-applies synchronously to the new cards.
     coverQueue.length = 0;
@@ -738,7 +797,8 @@
       if (isTutorial(a.rep) && isTutorial(b.rep)) return a.rep.tutorialOrder - b.rep.tutorialOrder;
       if (sortBy === 'title') return a.rep.title.localeCompare(b.rep.title);
       if (sortBy === 'bpm') return a.rep.bpm - b.rep.bpm;
-      if (sortBy === 'best') return ((b.best || {}).score || 0) - ((a.best || {}).score || 0);
+      if (sortBy === 'best') return (b.bestValue || 0) - (a.bestValue || 0) ||
+        ((b.best || {}).accuracy || 0) - ((a.best || {}).accuracy || 0);
       return a.minRating - b.minRating || a.rep.title.localeCompare(b.rep.title);
     });
     state.visibleSets = sets;
@@ -1809,17 +1869,34 @@
       '<span class="res-judge-track"><i class="judge-' + n.toLowerCase() +
       '" style="width:' + ((result.counts[n] || 0) / maxCount * 100).toFixed(1) + '%"></i></span>' +
       '<b>' + (result.counts[n] || 0) + '</b></div>').join('');
-    // White best-stage photocard + next Daily Spotlight.
+    // White best-stage photocard + next Daily Spotlight. This is
+    // the actual best performance across the binder, not blindly
+    // the run that just finished.
     const daily = dailySpotlightSet();
     const bestCard = $('res-best-card');
+    autoBestCache = null; // the run just recorded may be the new best
+    const best = autoBestStage();
+    const bestScore = best.score || result;
+    const bestMap = best.map || finishedMap;
+    const isJustPlayed = bestScore.mapId === result.mapId &&
+      bestScore.date === result.date;
+    const bestDate = bestScore.date ? new Date(bestScore.date) : null;
+    const isToday = bestDate && !isNaN(bestDate) &&
+      bestDate.toDateString() === new Date().toDateString();
+    const when = isJustPlayed ? ' · just now' : isToday ? ' · today' : '';
     bestCard.innerHTML =
-      '<div class="res-best-cover" style="' + (finishedMap ? coverStyle(finishedMap) : '') + '">' +
-      '<span>' + (finishedMap ? initials(finishedMap) : '♪') + '</span></div>' +
+      '<div class="res-best-cover" style="' + (bestMap ? coverStyle(bestMap) : '') + '">' +
+      '<span>' + (bestMap ? initials(bestMap) : '♪') + '</span></div>' +
       '<div class="res-best-text"><b>Your best stage</b>' +
-      '<small>' + result.accuracy.toFixed(2) + '% · ' + result.grade + '-rank · today</small>' +
+      '<small>' + escapeHtml(bestScore.title) + ' · ' +
+      escapeHtml(bestScore.difficultyName) +
+      (best.rating ? ' ★' + best.rating.toFixed(2) : '') + '</small>' +
+      '<small>' + escapeHtml(bestScore.artist) + ' · ' +
+      bestScore.accuracy.toFixed(2) + '% · ' + bestScore.grade + '-rank' +
+      when + '</small>' +
       (daily ? '<button class="btn small res-next-daily" id="res-next-daily">Next: Daily Spotlight · ' +
         escapeHtml(daily.rep.title) + ' →</button>' : '') + '</div>';
-    if (finishedMap) applyCoverBackground(bestCard.querySelector('.res-best-cover'), finishedMap);
+    if (bestMap) applyCoverBackground(bestCard.querySelector('.res-best-cover'), bestMap);
     const dailyBtn = $('res-next-daily');
     if (dailyBtn && daily) dailyBtn.onclick = () => {
       showScreen('stage');

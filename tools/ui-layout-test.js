@@ -770,6 +770,128 @@ app.whenReady().then(async () => {
     window.BF.state.settings.binderDarkMode = false;
     document.body.classList.remove('admin-dark');
   })()`);
+  // ---- best stage: Auto bias follows performance, not raw score ----
+  const bestStage = await win.webContents.executeJavaScript(`(async () => {
+    const out = {};
+    const st = window.BF.state;
+    const notes = (step, n) => Array.from({ length: n },
+      (_, i) => ({ time: 500 + i * step, lane: i % 4 }));
+    const mk = (id, title, artist, step, n) => ({ id, title, artist,
+      creator: 'Cliftan', difficultyName: 'Comeback', keys: 4, bpm: 120,
+      offsetMs: 0, durationMs: 70000, source: 'custom', genre: 'K-Pop',
+      notes: notes(step, n), audio: { storedName: id + '.mp3' },
+      background: null });
+    st.customMaps = [
+      mk('bs-easy', 'Long Easy', 'EasyArtist', 500, 120),
+      mk('bs-hard', 'Hard Stage', 'HardArtist', 100, 600),
+    ];
+    const score = (mapId, title, artist, raw, acc, grade) => ({
+      mapId, title, artist, creator: 'Cliftan', difficultyName: 'Comeback',
+      keys: 4, noteCount: 100, score: raw, accuracy: acc, grade,
+      maxCombo: 100, counts: { Marvelous: 90, Perfect: 5, Great: 3,
+        Good: 1, Bad: 0, Miss: 1 }, errors: [], rate: 1,
+      mods: { mirror: false, random: false, noFail: false },
+      date: '2026-12-30T00:00:00.000Z' });
+    st.scores = {
+      'bs-easy': score('bs-easy', 'Long Easy', 'EasyArtist', 2400000, 88, 'B'),
+      'bs-hard': score('bs-hard', 'Hard Stage', 'HardArtist', 900000, 96.2, 'S'),
+    };
+    st.settings.biasArtist = '';
+    st.favourites = [];
+    window.BF.showScreen('stage');
+    st.selectedId = 'bs-hard';
+    window.BF.renderSongList();
+    await new Promise(r => setTimeout(r, 250));
+    out.effectiveBias = window.BF.effectiveBias();
+    out.autoTitle = window.BF.autoBestStage().score.title;
+    out.pickTitle = document.getElementById('bias-pick-title').textContent;
+    out.autoFrom = document.getElementById('bias-auto-from').textContent;
+    out.autoFromHidden = document.getElementById('bias-auto-from').hidden;
+    // Results card shows the actual best, not the just-finished run.
+    window.BF.setLibrarySpotlightForTest({ date: '2027-01-01', beatmap: {
+      id: 7, title: 'Hard Stage', artist: 'HardArtist', mapper_name: 'Cliftan' } });
+    window.BF.showResults(score('bs-easy', 'Long Easy', 'EasyArtist',
+      100000, 80, 'B'), false);
+    await new Promise(r => setTimeout(r, 200));
+    out.resBest = document.getElementById('res-best-card').textContent;
+    out.resDailyBtn = !!document.getElementById('res-next-daily');
+    window.BF.showScreen('settings');
+    await new Promise(r => setTimeout(r, 200));
+    return out;
+  })()`);
+  console.log('best stage:', JSON.stringify(bestStage));
+  if (bestStage.effectiveBias !== 'HardArtist' || bestStage.autoTitle !== 'Hard Stage')
+    fails.push('best stage: auto bias not from best performance ' + JSON.stringify(bestStage));
+  if (!/Hard Stage/.test(bestStage.autoFrom) || !/96\.20%/.test(bestStage.autoFrom) ||
+      bestStage.autoFromHidden)
+    fails.push('best stage: settings rail auto-from line wrong: ' + bestStage.autoFrom);
+  if (!/Your best stage/.test(bestStage.resBest) ||
+      !/Hard Stage/.test(bestStage.resBest) || /today/.test(bestStage.resBest) ||
+      !bestStage.resDailyBtn)
+    fails.push('best stage: results card wrong: ' + bestStage.resBest);
+  // Settings bias rail geometry at every size, light+dark.
+  for (const [w, h] of SIZES) {
+    for (const dark of [false, true]) {
+      win.setContentSize(w, h);
+      await new Promise(r => setTimeout(r, 180));
+      const rail = await win.webContents.executeJavaScript(`(() => {
+        document.body.dataset.uiDark = '${dark ? 1 : ''}';
+        window.BF.state.settings.binderDarkMode = ${dark};
+        document.body.classList.toggle('admin-dark', ${dark});
+        window.BF.showScreen('settings');
+        window.BF.updateProfileCard();
+        const R = el => { const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height,
+            right: r.right, bottom: r.bottom }; };
+        const card = document.querySelector('.bias-pick-card');
+        const kids = [...card.children].filter(el => !el.hidden)
+          .map(el => ({ id: el.id || el.className, r: R(el) }));
+        return { vw: innerWidth, vh: innerHeight, card: R(card), kids,
+          autoFrom: document.getElementById('bias-auto-from').textContent };
+      })()`);
+      const tag = 'bias rail ' + w + 'x' + h + (dark ? ' dark' : ' light');
+      if (rail.card.x < 0 || rail.card.right > rail.vw + 1)
+        fails.push(tag + ': card outside viewport ' + JSON.stringify(rail.card));
+      for (const k of rail.kids) {
+        if (k.r.x < rail.card.x - 1 || k.r.right > rail.card.right + 1)
+          fails.push(tag + ': ' + k.id + ' overflows card ' + JSON.stringify(k.r));
+      }
+      for (let i = 0; i < rail.kids.length; i++) {
+        for (let j = i + 1; j < rail.kids.length; j++) {
+          const a = rail.kids[i].r, b = rail.kids[j].r;
+          const overlap = a.x < b.right - 2 && b.x < a.right - 2 &&
+            a.y < b.bottom - 2 && b.y < a.bottom - 2;
+          // Custom row contains input+button as one flex child; direct
+          // children of the card must never overlap each other.
+          if (overlap) fails.push(tag + ': ' + rail.kids[i].id +
+            ' overlaps ' + rail.kids[j].id);
+        }
+      }
+      if (!/Hard Stage/.test(rail.autoFrom))
+        fails.push(tag + ': auto-from missing: ' + rail.autoFrom);
+    }
+  }
+  win.setContentSize(1440, 900);
+  await win.webContents.executeJavaScript(`(() => {
+    document.body.dataset.uiDark = '';
+    window.BF.state.settings.binderDarkMode = false;
+    document.body.classList.remove('admin-dark');
+    window.BF.showScreen('settings'); window.BF.updateProfileCard();
+  })()`);
+  await new Promise(r => setTimeout(r, 500));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 200));
+  fs.writeFileSync(path.join(SHOT_DIR, 'polish-beststage-settings.png'),
+    (await win.webContents.capturePage()).toPNG());
+  await win.webContents.executeJavaScript(`(() => {
+    window.BF.showScreen('stage'); window.BF.renderSongList();
+  })()`);
+  await new Promise(r => setTimeout(r, 500));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 200));
+  fs.writeFileSync(path.join(SHOT_DIR, 'polish-beststage-select.png'),
+    (await win.webContents.capturePage()).toPNG());
+
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));
     app.exit(1);

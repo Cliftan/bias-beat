@@ -2,6 +2,16 @@
 
 ## Unreleased (pending test)
 
+- Admin 2.0: "Auto — best stage" bias pick fixed. It followed
+  raw score, which scales with note count, so the longest chart
+  won instead of the best clear. Auto now follows best
+  performance (difficulty rating x accuracy^8, standard plays
+  only: 1.00x, no Mirror/Random, no tutorials/F; no-fail
+  counts), Settings shows which stage it picked from, set card
+  grades / best sort use the same value, the results "Your best
+  stage" card shows the actual best stage, and modded/rate
+  plays can no longer overwrite a standard personal best.
+
 - Admin 2.0 polish: album-flip now always shows the cover when
   the song has one (thumbnail fallback + priority full-art load
   swaps in mid-flip; letter only when genuinely no cover).
