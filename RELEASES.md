@@ -194,3 +194,19 @@ to the public** (Clifton, 2026-12-26). Enforcement, in depth:
   (chart feel, hitsounds, UI motion, lag) that automated tests
   can't judge.
 - Known unverified areas, stated plainly.
+
+## Winget + itch (public stable only)
+
+- Winget: `winget install Cliftan.BiasBeat` (merged
+  microsoft/winget-pkgs#522507, v1.8.3). For each new public
+  stable, `tools/winget-bump.sh vX.Y.Z --apply` downloads the
+  installer, computes SHA256, writes the three 1.28.0 manifests
+  (schema headers, format from PR #522507), pushes a branch to
+  `Cliftan/winget-pkgs` and opens the bump PR. It refuses
+  beta/admin/prerelease tags and no-ops if the version is
+  already in winget-pkgs or a PR is open. The hourly
+  `bias-beat-itch-release-sync` hook runs it alongside the itch
+  download sync when a new stable appears; merging is
+  Microsoft's review, not ours.
+- itch.io page lists winget as an install option next to the
+  installer download (approved 2027-01-01).
