@@ -48,13 +48,13 @@
     });
   }
   /* Snap every note head (and hold tail) to the tempo grid. */
-  function quantizeNotes(notes, timingPoints, divisor) {
+  function quantizeNotes(notes, timingPoints, divisor, snapOpts) {
     return notes.map(n => {
       const out = cloneNote(n);
-      out.time = Math.max(0, logic.snapTimeToGrid(n.time, timingPoints, divisor));
+      out.time = Math.max(0, logic.snapTimeToGrid(n.time, timingPoints, divisor, snapOpts));
       if (n.endTime != null) {
         out.endTime = Math.max(out.time + 1,
-          logic.snapTimeToGrid(n.endTime, timingPoints, divisor));
+          logic.snapTimeToGrid(n.endTime, timingPoints, divisor, snapOpts));
       }
       return out;
     });
@@ -88,12 +88,14 @@
     function normalizeTiming(t) {
       const points = logic.sanitizeTimingPoints(
         t && t.timingPoints, t && t.bpm, t && t.offsetMs);
-      return { bpm: points[0].bpm, offsetMs: points[0].timeMs, timingPoints: points };
+      return { bpm: points[0].bpm, offsetMs: points[0].timeMs, timingPoints: points,
+        svPoints: logic.sanitizeSvPoints(t && t.svPoints) };
     }
     function copyTiming(t) {
       return {
         bpm: t.bpm, offsetMs: t.offsetMs,
-        timingPoints: t.timingPoints.map(p => Object.assign({}, p))
+        timingPoints: t.timingPoints.map(p => Object.assign({}, p)),
+        svPoints: (t.svPoints || []).map(p => Object.assign({}, p))
       };
     }
     let timing = normalizeTiming(initialTiming);
@@ -122,6 +124,7 @@
       get bpm() { return timing.bpm; },
       get offsetMs() { return timing.offsetMs; },
       get timingPoints() { return timing.timingPoints.map(p => Object.assign({}, p)); },
+      get svPoints() { return timing.svPoints.map(p => Object.assign({}, p)); },
       /* Record current state as an undo point without changing it
        * (e.g. at the start of an offset drag, or before applying a
        * typed BPM/offset whose previous values are passed in). */
@@ -135,8 +138,8 @@
        * pushHistory() at drag start so one undo restores the start. */
       setTimingLive(next) {
         if (!next) return;
-        if (Array.isArray(next.timingPoints)) {
-          timing = normalizeTiming(next);
+        if (Array.isArray(next.timingPoints) || Array.isArray(next.svPoints)) {
+          timing = normalizeTiming(Object.assign({}, timing, next));
           return;
         }
         // bpm/offsetMs edit the first point, later points stay.

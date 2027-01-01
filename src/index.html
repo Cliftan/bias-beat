@@ -509,6 +509,20 @@
             <option value="6">1/6</option><option value="8">1/8</option>
           </select>
         </label>
+        <span id="ed-snap-mode-wrap" hidden>
+          <label>Grid
+            <select id="ed-snap-mode" title="Snap grid feel: straight, triplet (1/3, 1/6), or swing (offbeats pushed late)">
+              <option value="straight">Straight</option>
+              <option value="triplet">Triplet</option>
+              <option value="swing">Swing</option>
+            </select>
+          </label>
+          <label id="ed-swing-wrap" hidden>Swing
+            <input type="range" id="ed-swing" min="50" max="75" step="1" value="66"
+              title="Swing amount: 50% straight, 66% triplet feel, 75% hard swing">
+            <span id="ed-swing-val">66%</span>
+          </label>
+        </span>
         <label>Zoom <input type="range" id="ed-zoom" min="0" max="100" step="1" value="62" title="Timeline zoom (log scale)"></label>
         <div class="tool-group" role="group" aria-label="Fit bars in view">
           <button class="btn small" data-fit-bars="1" title="Zoom so 1 bar fills the view">1 bar</button>
@@ -609,6 +623,16 @@
       </div>
       <div class="btn-row wrap">
         <button id="ed-detect-tempo" class="btn small" title="Analyze the song in segments and suggest a BPM change if the tempo shifts">🔍 Detect BPM changes</button>
+      </div>
+
+      <div id="ed-sv-panel" hidden>
+        <h3>🟢 Scroll speed (SV)</h3>
+        <p class="hint" id="ed-sv-info">Green lines: notes fall faster/slower from an SV point — visual only, timing and judgement never change. 1.00× is normal.</p>
+        <ul id="ed-sv-list" class="markers timing-list"></ul>
+        <div class="btn-row wrap">
+          <label class="inline-label">Speed ×<input id="ed-sv-mult" type="number" min="0.25" max="4" step="0.05" value="1.5"></label>
+          <button id="ed-add-sv" class="btn small" title="Add a scroll-speed change at the playhead">+ SV point here</button>
+        </div>
       </div>
 
       <h3>🧩 Pattern tools</h3>

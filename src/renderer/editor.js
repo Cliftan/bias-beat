@@ -62,12 +62,41 @@
     return lane >= 0 && lane < g.keys ? lane : -1;
   }
   function points() { return E.state ? E.state.timingPoints : logic.timingPointsFor(E.map); }
+  function svPoints() { return E.state ? E.state.svPoints : logic.svPointsFor(E.map); }
+  /* SV + swing/triplet snap UI is admin 2.0 only: admin build AND
+   * admin test channel on. Public builds never show it; chart data
+   * still parses/plays everywhere. */
+  function adminEditorFeatures() {
+    return config.ADMIN_BUILD === true &&
+      !!(window.BF.state && window.BF.state.settings &&
+        window.BF.state.settings.adminTestChannel);
+  }
+  function snapOpts() {
+    if (!adminEditorFeatures()) return { mode: 'straight', swing: 0.66 };
+    const st = window.BF.state.settings;
+    return logic.normalizeSnapOpts({
+      mode: st.editorSnapMode, swing: st.editorSwing });
+  }
+  function applySnapUi() {
+    const on = adminEditorFeatures();
+    const wrap = $('ed-snap-mode-wrap');
+    if (wrap) wrap.hidden = !on;
+    const panel = $('ed-sv-panel');
+    if (panel) panel.hidden = !on;
+    if (!on) return;
+    const st = window.BF.state.settings;
+    $('ed-snap-mode').value = st.editorSnapMode || 'straight';
+    $('ed-swing').value = String(Math.round((st.editorSwing || 0.66) * 100));
+    $('ed-swing-val').textContent = $('ed-swing').value + '%';
+    $('ed-swing-wrap').hidden = st.editorSnapMode !== 'swing';
+  }
   function sectionIndexAt(t) { return logic.timingPointIndexAt(points(), t); }
   function playheadMs() {
     return Math.round(E.playing ? window.BF.audio.audiblePositionMs() : E.viewTimeMs);
   }
   function snap(t) {
-    return Math.max(0, logic.snapTimeToGrid(t, points(), Number($('ed-snap').value)));
+    return Math.max(0, logic.snapTimeToGrid(
+      t, points(), Number($('ed-snap').value), snapOpts()));
   }
 
   async function open(map) {
@@ -76,7 +105,8 @@
     stopPreview();
     E.map = map;
     E.state = window.BF.editorModel.createEditorState(map.notes,
-      { bpm: map.bpm, offsetMs: map.offsetMs, timingPoints: map.timingPoints });
+      { bpm: map.bpm, offsetMs: map.offsetMs, timingPoints: map.timingPoints,
+        svPoints: map.svPoints });
     E.viewTimeMs = 0;
     E.selectedIndex = -1;
     E.selection = new Set();
@@ -84,6 +114,7 @@
     E.bookmarks = [];
     E.taps = [];
     fillForm();
+    applySnapUi();
     syncTimingToMap();
     updateTapInfo();
     updateSelectionInfo();
@@ -151,6 +182,8 @@
     E.map.timingPoints = pts;
     E.map.bpm = pts[0].bpm;
     E.map.offsetMs = pts[0].timeMs;
+    const sv = svPoints();
+    if (sv.length) E.map.svPoints = sv; else delete E.map.svPoints;
     if (writeForm !== false) {
       const idx = sectionIndexAt(E.viewTimeMs);
       $('ed-bpm').value = pts[idx].bpm;
@@ -160,6 +193,91 @@
     }
     updateFirstBeatInfo();
     renderTimingList();
+    renderSvList();
+  }
+  function renderSvList() {
+    const ul = $('ed-sv-list');
+    if (!ul || !E.state) return;
+    if (ul.contains(document.activeElement)) return;
+    const pts = svPoints();
+    ul.innerHTML = '';
+    if (!pts.length) {
+      ul.innerHTML = '<li class="hint">No SV points — notes fall at 1.00× the whole song.</li>';
+    }
+    const track = logic.buildSvTrack(pts);
+    const activeMult = logic.svMultiplierAt(track, E.viewTimeMs);
+    pts.forEach((p, idx) => {
+      const li = document.createElement('li');
+      if (p.multiplier === activeMult &&
+          p.timeMs <= E.viewTimeMs &&
+          (idx + 1 >= pts.length || pts[idx + 1].timeMs > E.viewTimeMs)) {
+        li.className = 'active-section';
+      }
+      const time = document.createElement('span');
+      time.className = 'tp-time';
+      time.textContent = '🟢 ' + logic.formatTime(p.timeMs);
+      time.title = 'Seek to this SV point';
+      time.onclick = () => seek(p.timeMs);
+      const timeInput = document.createElement('input');
+      timeInput.type = 'number'; timeInput.step = '1'; timeInput.value = p.timeMs;
+      timeInput.title = 'SV point time (ms)';
+      timeInput.onchange = () => editSvPoint(idx, { timeMs: Number(timeInput.value) });
+      const multInput = document.createElement('input');
+      multInput.type = 'number'; multInput.min = '0.25'; multInput.max = '4';
+      multInput.step = '0.05'; multInput.value = p.multiplier;
+      multInput.title = 'Scroll-speed multiplier from here (0.25–4)';
+      multInput.onchange = () => editSvPoint(idx, { multiplier: Number(multInput.value) });
+      const unit = document.createElement('span');
+      unit.className = 'tp-unit'; unit.textContent = 'ms/×';
+      const del = document.createElement('button');
+      del.className = 'del'; del.textContent = '✕';
+      del.title = 'Delete SV point';
+      del.onclick = () => removeSvPoint(idx);
+      li.append(time, timeInput, multInput, unit, del);
+      ul.appendChild(li);
+    });
+    const info = $('ed-sv-info');
+    if (info) {
+      info.textContent = pts.length
+        ? pts.length + ' SV point' + (pts.length === 1 ? '' : 's') + ': ' +
+          pts.map(p => p.multiplier + '× @ ' + logic.formatTime(p.timeMs)).join(' → ') +
+          '. Visual only — timing/judgement unchanged. Ctrl+Z undoes.'
+        : 'Green lines: notes fall faster/slower from an SV point — visual only, timing and judgement never change. 1.00× is normal.';
+    }
+  }
+  function addSvPoint(multOverride) {
+    if (!adminEditorFeatures()) return;
+    readForm();
+    const at = snap(playheadMs());
+    const mult = logic.clamp(
+      Number(multOverride != null ? multOverride : $('ed-sv-mult').value) || 1.5,
+      logic.SV_MIN, logic.SV_MAX);
+    const pts = svPoints().filter(p => Math.abs(p.timeMs - at) > 2);
+    pts.push({ timeMs: at, multiplier: mult });
+    pts.sort((a, b) => a.timeMs - b.timeMs);
+    applyTiming({ svPoints: pts },
+      'SV ' + mult + '× from ' + logic.formatTime(at));
+  }
+  function editSvPoint(idx, patch) {
+    readForm();
+    const pts = svPoints();
+    if (idx < 0 || idx >= pts.length) return;
+    if (patch.timeMs != null && Number.isFinite(Number(patch.timeMs))) {
+      pts[idx].timeMs = Math.max(0, Math.round(Number(patch.timeMs)));
+    }
+    if (patch.multiplier != null && Number(patch.multiplier) > 0) {
+      pts[idx].multiplier = logic.clamp(Number(patch.multiplier), logic.SV_MIN, logic.SV_MAX);
+    }
+    pts.sort((a, b) => a.timeMs - b.timeMs);
+    applyTiming({ svPoints: pts }, 'SV point updated');
+    syncTimingToMap();
+  }
+  function removeSvPoint(idx) {
+    const pts = svPoints();
+    if (idx < 0 || idx >= pts.length) return;
+    const removed = pts.splice(idx, 1)[0];
+    applyTiming({ svPoints: pts },
+      'Removed SV ' + removed.multiplier + '× at ' + logic.formatTime(removed.timeMs));
   }
   function updateFirstBeatInfo() {
     const el = $('ed-firstbeat-info');
@@ -603,9 +721,12 @@
   }
   function quantizeSelection() {
     const divisor = Number($('ed-snap').value);
+    const opts = snapOpts();
     transformSelection(
-      sel => editorModel().quantizeNotes(sel, points(), divisor),
-      'Quantized to 1/' + divisor);
+      sel => editorModel().quantizeNotes(sel, points(), divisor, opts),
+      'Quantized to 1/' + divisor +
+        (opts.mode === 'swing' ? ' swing ' + Math.round(opts.swing * 100) + '%'
+          : opts.mode === 'triplet' ? ' triplet' : ''));
   }
   function deleteSelection() {
     if (!E.selection.size) {
@@ -690,6 +811,7 @@
     ['Ctrl+B, [ ]', 'Bookmark, jump between bookmarks'],
     ['L', 'Loop selection / current section in preview'],
     ['M', 'Add BPM-change timing point at playhead'],
+    ['Grid / SV', 'Admin: Straight/Triplet/Swing snap + SV points in panel'], 
     ['B / T', 'Set section beat here / tap along'],
     [', . (Shift)', 'Nudge section grid ∓1ms (∓10ms)'],
     ['Alt+drag / drag ◆', 'Shift section grid, notes stay put'],
@@ -766,6 +888,8 @@
   async function save(isAutosave) {
     readForm();
     E.map.timingPoints = points();
+    const sv = svPoints();
+    if (sv.length) E.map.svPoints = sv; else delete E.map.svPoints;
     const map = window.BF.parsers.cleanMap(E.map);
     map.source = 'custom';
     E.map = Object.assign(E.map, map);
@@ -988,7 +1112,7 @@
     const divisor = Number($('ed-snap').value);
     const tTop = yToTime(0), tBottom = yToTime(H);
     ctx.textAlign = 'right'; ctx.font = '11px Consolas, monospace';
-    for (const line of logic.gridLinesInRange(points(), tBottom, tTop, divisor)) {
+    for (const line of logic.gridLinesInRange(points(), tBottom, tTop, divisor, null, snapOpts())) {
       if (line.time < 0) continue;
       const y = timeToY(line.time);
       ctx.strokeStyle = line.isBar ? 'rgba(255,209,102,0.55)'
@@ -1020,6 +1144,20 @@
       ctx.fillStyle = '#38b6ff';
       ctx.fillText('⏱ ' + p.bpm + ' BPM', g.fieldX - 30, y - 6);
     });
+    // SV markers: green line + multiplier label (admin feature;
+    // drawn whenever the chart has SV so it is never invisible).
+    if (adminEditorFeatures()) {
+      ctx.textAlign = 'left'; ctx.font = '700 12px "Segoe UI", sans-serif';
+      for (const p of svPoints()) {
+        const y = timeToY(p.timeMs);
+        if (y < -20 || y > H + 20) continue;
+        ctx.strokeStyle = '#2ee6a8'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(g.fieldX - 30, y); ctx.lineTo(g.fieldX + g.fieldW + 30, y); ctx.stroke();
+        ctx.lineWidth = 1;
+        ctx.fillStyle = '#2ee6a8';
+        ctx.fillText('🟢 SV ' + p.multiplier + '×', g.fieldX + g.fieldW + 92, y - 6);
+      }
+    }
     // Loop range + bookmarks on the left gutter.
     if (E.loop.enabled) {
       const y1 = timeToY(E.loop.endMs), y2 = timeToY(E.loop.startMs);
@@ -1142,7 +1280,7 @@
     }
   }
   function roundRect(ctx, x, y, w, h, r) {
-    r = Math.min(r, w / 2, Math.abs(h) / 2);
+    r = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
     ctx.beginPath();
     ctx.moveTo(x + r, y);
     ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -1401,6 +1539,27 @@
     });
     $('ed-flip-halfbeat').onclick = flipHalfBeat;
     $('ed-snap').onchange = draw;
+    $('ed-snap-mode').onchange = e => {
+      const st = window.BF.state.settings;
+      st.editorSnapMode = e.target.value;
+      const div = $('ed-snap');
+      if (st.editorSnapMode === 'triplet' && !['3', '6'].includes(div.value)) div.value = '3';
+      if (st.editorSnapMode === 'swing' && !['2', '4', '8'].includes(div.value)) div.value = '4';
+      applySnapUi();
+      if (window.BF.saveDataSoon) window.BF.saveDataSoon();
+      window.BF.toast('Snap grid: ' + st.editorSnapMode +
+        (st.editorSnapMode === 'swing' ? ' ' + Math.round(st.editorSwing * 100) + '%' : ''));
+      draw();
+    };
+    $('ed-swing').oninput = e => {
+      const st = window.BF.state.settings;
+      st.editorSwing = logic.clamp(Number(e.target.value) / 100, 0.5, 0.75);
+      $('ed-swing-val').textContent = e.target.value + '%';
+      draw();
+    };
+    $('ed-swing').onchange = () => { if (window.BF.saveDataSoon) window.BF.saveDataSoon(); };
+    $('ed-add-sv').onclick = () => addSvPoint();
+    applySnapUi();
     $('ed-undo').onclick = () => { if (E.state.undo()) { E.selectedIndex = -1; syncTimingToMap(); afterEdit(); restartPreviewForGrid(); } };
     $('ed-redo').onclick = () => { if (E.state.redo()) { E.selectedIndex = -1; syncTimingToMap(); afterEdit(); restartPreviewForGrid(); } };
     document.querySelectorAll('[data-nudge]').forEach(btn => {
@@ -1675,6 +1834,8 @@
       autoDetectOffset, flipHalfBeat, tapBeat, applyTaps,
       fitBars, seekFromInput, testPlayFrom, zoom: () => E.pxPerMs, playheadMs,
       addTimingPoint, removeTimingPoint, detectTempoChanges,
+      addSvPoint, removeSvPoint, editSvPoint, svPoints, snapOpts,
+      adminEditorFeatures, applySnapUi,
       points, snap,
       selection: () => [...E.selection],
       setSelectionNotes: notes => setSelection(notes),

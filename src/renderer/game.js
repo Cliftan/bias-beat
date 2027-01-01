@@ -195,10 +195,16 @@
     G.mods = { mirror: !!settings.mirror, random: !!settings.random,
       noFail: !!G.settings.noFail };
     G.rate = settings.rate;
+    // Scroll-speed sections: precompute the SV track + each note's
+    // cumulative visual distance once, so the draw loop only
+    // subtracts. No svPoints = multiplier 1 = old rendering exactly.
+    G.svTrack = logic.buildSvTrack(map.svPoints);
     G.notes = logic.applyMods(map.notes, map.keys, mods).map(n => Object.assign({}, n, {
       judged: n.time < G.startAtMs,
       holdState: n.time < G.startAtMs && n.endTime != null ? 'skipped' : null,
-      holdTicks: 0
+      holdTicks: 0,
+      svDist: logic.svDistanceAt(G.svTrack, n.time),
+      svTailDist: logic.svDistanceAt(G.svTrack, n.endTime != null ? n.endTime : n.time)
     }));
     resetCounts();
     G.combo = 0; G.maxCombo = 0; G.score = 0; G.health = 100;
@@ -806,6 +812,7 @@
     const judgeY = pl ? pl.judgementY : H * G.settings.judgementY;
     const ui = pl ? Math.max(1.35, W / 720) : 1; // portrait type scale
     const approachMs = 1900 / G.settings.scrollSpeed;
+    const posDist = logic.svDistanceAt(G.svTrack, pos);
     const skin = activeSkin();
     const lightBinder = logic.adminRedesignEnabled(config.ADMIN_BUILD) &&
       !(G.settings && G.settings.binderDarkMode);
@@ -877,9 +884,11 @@
     // spacing changes at BPM-change points).
     ctx.strokeStyle = 'rgba(255,255,255,0.13)';
     ctx.beginPath();
-    logic.gridLinesInRange(G.map.timingPoints || G.map, pos - 300, pos + approachMs, 1,
+    logic.gridLinesInRange(G.map.timingPoints || G.map, pos - 300,
+      pos + approachMs / Math.max(0.25, logic.svMultiplierAt(G.svTrack, pos)) + 4000, 1,
       line => {
-        const y = receptorY - ((line.time - pos) / approachMs) * fallPx;
+        const y = receptorY -
+          ((logic.svDistanceAt(G.svTrack, line.time) - posDist) / approachMs) * fallPx;
         if (y < fieldTop || y > receptorY) return;
         ctx.moveTo(fieldX, y); ctx.lineTo(fieldX + fieldW, y);
       });
@@ -896,18 +905,21 @@
       const n = G.notes[ni];
       const headDt = n.time - pos;
       const tailDt = (n.endTime != null ? n.endTime : n.time) - pos;
-      if (headDt > approachMs) break;
+      // Visual distance is monotonic (multiplier > 0), so the
+      // first note beyond approach distance ends the scan even
+      // when an SV slowdown compresses far-future notes into view.
+      if (n.svDist - posDist > approachMs) break;
       if (tailDt < -260) continue;
       if (n.endTime == null && headDt < -170) continue; // don't draw taps far below receptors
       if (n.judged && n.endTime == null) continue;
       if (n.holdState === 'complete' || n.holdState === 'missed' || n.holdState === 'skipped') continue;
       const x = fieldX + n.lane * laneW + 4;
       const w = laneW - 8;
-      const headY = receptorY - (headDt / approachMs) * fallPx;
+      const headY = receptorY - ((n.svDist - posDist) / approachMs) * fallPx;
       const broken = n.holdState === 'broken';
       const color = broken ? '#666666' : laneColors[n.lane];
       if (n.endTime != null) {
-        const tailY = receptorY - (tailDt / approachMs) * fallPx;
+        const tailY = receptorY - ((n.svTailDist - posDist) / approachMs) * fallPx;
         const top = Math.min(tailY, receptorY);
         skinRender.drawHoldBody(ctx, skin, {
           x, w, topY: top, bottomY: Math.max(top + 6, Math.min(headY, receptorY)),
@@ -1131,7 +1143,7 @@
   }
 
   function roundRect(ctx, x, y, w, h, r) {
-    r = Math.min(r, w / 2, Math.abs(h) / 2);
+    r = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
     ctx.beginPath();
     ctx.moveTo(x + r, y);
     ctx.arcTo(x + w, y, x + w, y + h, r);

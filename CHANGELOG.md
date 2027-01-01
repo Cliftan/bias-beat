@@ -2,6 +2,14 @@
 
 ## Unreleased (pending test)
 
+- Admin 2.0 editor: scroll-speed (SV) sections — green-line SV
+  points (0.25x–4x) in the editor panel, notes fall faster/slower
+  from each point (visual only, judgement unchanged); saved in the
+  chart, round-trips through .osu green lines and .qua
+  SliderVelocities. Snap grid modes Straight / Triplet / Swing
+  (swing amount 50–75%, default 66%) with swung grid lines,
+  placement and quantize. Admin builds only.
+
 - Admin 2.0: selected difficulty highlight only (no check mark);
   Bar/Diamond note shape + light/dark binder toggles moved from
   shelf header to Settings > Graphics (same persisted keys);

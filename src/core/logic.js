@@ -92,6 +92,21 @@
         }
       }
     }
+    if (map.svPoints != null) {
+      if (!Array.isArray(map.svPoints)) errors.push('SV points must be an array');
+      else {
+        let prevSvTime = -Infinity;
+        for (const p of map.svPoints) {
+          if (!p || !Number.isFinite(p.timeMs) || p.timeMs < 0 ||
+              !(p.multiplier >= 0.25 && p.multiplier <= 4)) {
+            errors.push('SV point out of range: ' + JSON.stringify(p));
+          } else if (p.timeMs <= prevSvTime) {
+            errors.push('SV points must be in time order');
+          }
+          if (p && Number.isFinite(p.timeMs)) prevSvTime = p.timeMs;
+        }
+      }
+    }
     const byLane = new Map();
     for (const n of map.notes) {
       if (!Number.isFinite(n.time) || n.time < 0) errors.push('Note with invalid time: ' + JSON.stringify(n));
@@ -263,14 +278,44 @@
   /* Snap to the piecewise grid. Near a tempo change both sections'
    * grids are candidates and the nearer wins, so a note just before
    * the change can still snap onto the change beat itself. */
-  function snapTimeToGrid(timeMs, points, divisor) {
+  /* Snap modes (admin editor): straight = even divisors; triplet =
+   * 1/3 / 1/6 divisors (same math, divisor carries it); swing =
+   * offbeat positions pushed late. Swing amount 0.5 = straight,
+   * ~0.66 = triplet feel, 0.75 = hard swing. The beat's two eighth
+   * halves take swing / (1-swing) of the beat; finer subdivisions
+   * scale inside their half, so 16ths swing with the eighths. */
+  function normalizeSnapOpts(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const mode = o.mode === 'triplet' || o.mode === 'swing' ? o.mode : 'straight';
+    return { mode, swing: clamp(Number(o.swing) || 0.66, 0.5, 0.75) };
+  }
+  function swungFraction(frac, swing) {
+    const f = ((frac % 1) + 1) % 1;
+    return f < 0.5 ? f * 2 * swing : swing + (f - 0.5) * 2 * (1 - swing);
+  }
+  function snapTimeToGrid(timeMs, points, divisor, snapOpts) {
     const pts = timingPointsFor(points);
     const div = Number(divisor) > 0 ? Number(divisor) : 1;
+    const opts = normalizeSnapOpts(snapOpts);
     const idx = timingPointIndexAt(pts, timeMs);
     const candidates = [];
     for (const i of [idx - 1, idx, idx + 1]) {
       if (i < 0 || i >= pts.length) continue;
-      const step = 60000 / pts[i].bpm / div;
+      const beatMs = 60000 / pts[i].bpm;
+      if (opts.mode === 'swing' && div >= 2) {
+        const beat = Math.floor((timeMs - pts[i].timeMs) / beatMs);
+        for (const b of [beat - 1, beat, beat + 1]) {
+          for (let k = 0; k < div; k++) {
+            const cand = pts[i].timeMs +
+              (b + swungFraction(k / div, opts.swing)) * beatMs;
+            if (i > 0 && cand < pts[i].timeMs) continue;
+            if (i + 1 < pts.length && cand > pts[i + 1].timeMs) continue;
+            candidates.push(cand);
+          }
+        }
+        continue;
+      }
+      const step = beatMs / div;
       const cand = Math.round((timeMs - pts[i].timeMs) / step) * step + pts[i].timeMs;
       // A section's grid only exists inside that section (the first
       // section extrapolates backwards; a candidate landing exactly
@@ -287,9 +332,10 @@
   /* Grid lines in [tMin, tMax]: [{time, isBeat, isBar, bar}].
    * Bars reset at every tempo change (the change beat is a
    * downbeat), matching how the song's phrasing restarts there. */
-  function gridLinesInRange(points, tMin, tMax, divisor, onLine) {
+  function gridLinesInRange(points, tMin, tMax, divisor, onLine, snapOpts) {
     const pts = timingPointsFor(points);
     const div = Math.max(1, Math.round(Number(divisor) || 1));
+    const opts = normalizeSnapOpts(snapOpts);
     const lines = [];
     let barBase = 0; // bars completed before this section
     for (let i = 0; i < pts.length; i++) {
@@ -311,7 +357,10 @@
           // Callback path (gameplay, per frame): reuse one object,
           // zero allocation. Collecting path keeps fresh objects.
           const line = onLine ? (gridLinesInRange._reuse || (gridLinesInRange._reuse = {})) : {};
-          line.time = Math.round(segStart + s * stepMs);
+          line.time = Math.round(opts.mode === 'swing' && div >= 2
+            ? segStart + (Math.floor(s / div) +
+                swungFraction(((s % div) + div) % div / div, opts.swing)) * beatMs
+            : segStart + s * stepMs);
           line.isBeat = isBeat; line.isBar = isBar;
           line.bar = barBase + Math.floor(beatInSection / 4) + 1;
           line.section = i;
@@ -338,6 +387,80 @@
     const lo = Math.round(Math.min(...bpms));
     const hi = Math.round(Math.max(...bpms));
     return lo === hi ? lo + ' BPM' : lo + '–' + hi + ' BPM';
+  }
+
+  /* ---------- scroll-speed (SV) sections ----------
+   * Chart-defined green lines: svPoints: [{timeMs, multiplier}].
+   * From each point, notes fall multiplier x as fast (visual only —
+   * judgement/audio use absolute note times, unchanged). Position
+   * is the piecewise integral of multiplier over time, so a note
+   * is always exactly on the receptor at its hit time whatever
+   * the SV does around it. Old charts (no svPoints) = multiplier
+   * 1 everywhere, identical rendering. */
+  const MAX_SV_POINTS = 200;
+  const SV_MIN = 0.25, SV_MAX = 4;
+  function sanitizeSvPoints(points) {
+    let pts = (Array.isArray(points) ? points : [])
+      .map(p => ({
+        timeMs: Math.round(Number(p && p.timeMs)),
+        multiplier: Math.round(clamp(Number(p && p.multiplier) || 1, SV_MIN, SV_MAX) * 1000) / 1000
+      }))
+      .filter(p => Number.isFinite(p.timeMs) && p.timeMs >= 0)
+      .sort((a, b) => a.timeMs - b.timeMs);
+    // Same-time points: last wins (osu! semantics).
+    pts = pts.filter((p, i) => i === pts.length - 1 || pts[i + 1].timeMs !== p.timeMs);
+    // Drop points that change nothing (same multiplier as before,
+    // counting the implicit 1x before the first point).
+    const out = [];
+    let prev = 1;
+    for (const p of pts) {
+      if (out.length >= MAX_SV_POINTS) break;
+      if (Math.abs(p.multiplier - prev) < 0.0005) continue;
+      out.push(p);
+      prev = p.multiplier;
+    }
+    return out;
+  }
+  function svPointsFor(map) {
+    if (Array.isArray(map)) return sanitizeSvPoints(map);
+    return sanitizeSvPoints(map && map.svPoints);
+  }
+  /* Precomputed segments for gameplay: parallel arrays, cumulative
+   * distance (in ms-equivalents) at each segment start. Built once
+   * per chart load; svDistanceAt is allocation-free. */
+  function buildSvTrack(points) {
+    const pts = sanitizeSvPoints(points);
+    const starts = [0], mults = [1], cum = [0];
+    for (const p of pts) {
+      if (p.timeMs === 0) { mults[0] = p.multiplier; continue; }
+      const i = starts.length - 1;
+      cum.push(cum[i] + (p.timeMs - starts[i]) * mults[i]);
+      starts.push(p.timeMs);
+      mults.push(p.multiplier);
+    }
+    return { starts, mults, cum, points: pts };
+  }
+  function svSegmentIndex(track, timeMs) {
+    const starts = track.starts;
+    let lo = 0, hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= timeMs) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+  /* Integral of multiplier from 0 to timeMs. Before 0 (lead-in)
+   * multiplier is 1, so distance = timeMs. */
+  function svDistanceAt(track, timeMs) {
+    const t = Number(timeMs) || 0;
+    if (!track || !track.starts) return t;
+    if (t <= 0) return t * track.mults[0];
+    const i = svSegmentIndex(track, t);
+    return track.cum[i] + (t - track.starts[i]) * track.mults[i];
+  }
+  function svMultiplierAt(track, timeMs) {
+    if (!track || !track.starts) return 1;
+    return track.mults[svSegmentIndex(track, Math.max(0, Number(timeMs) || 0))];
   }
 
   /* Deterministic auto-chart on the beat grid. density 0..1 controls
@@ -480,6 +603,8 @@
     adminTestChannel: false, // opt-in prerelease (admin) updates
     binderDarkMode: false, // admin redesign dark variant; light default
     binderNoteShape: 'bar', // admin binder notes: bar (default) | diamond
+    editorSnapMode: 'straight', // admin editor snap: straight | triplet | swing
+    editorSwing: 0.66, // swing amount 0.5 straight .. 0.75 hard
     biasArtist: '', // chosen bias group/artist; '' = auto from bests
     pauseKey: 'Escape',
     restartKey: 'Backquote',
@@ -688,6 +813,9 @@
       bool(src.shortsMode, false);
     out.binderDarkMode = bool(src.binderDarkMode, false);
     out.binderNoteShape = src.binderNoteShape === 'diamond' ? 'diamond' : 'bar';
+    out.editorSnapMode = ['triplet', 'swing'].includes(src.editorSnapMode)
+      ? src.editorSnapMode : 'straight';
+    out.editorSwing = num(src.editorSwing, DEFAULT_SETTINGS.editorSwing, 0.5, 0.75);
     // Admin build default look (Clifton 2026-12-30): Photocard
     // Binder is THE skin, not an option. Other presets and any
     // saved custom skins are removed in admin builds (persisted
@@ -1495,6 +1623,9 @@
     sanitizeTimingPoints, timingPointsFor, timingPointIndexAt, bpmAtTime,
     beatAtTime, timeAtBeat, snapTimeToGrid, gridLinesInRange,
     metronomeBeatsInRange, bpmRangeLabel, MAX_TIMING_POINTS,
+    normalizeSnapOpts, swungFraction,
+    sanitizeSvPoints, svPointsFor, buildSvTrack, svDistanceAt,
+    svMultiplierAt, MAX_SV_POINTS, SV_MIN, SV_MAX,
     analyzeTempoSegments, suggestTempoChange,
     DEFAULT_SETTINGS, mergeSettings, calibrationOffset, duplicateBinds,
     effectivePositionMs, normalizeChartOffset, offsetFromTaps, detectBeatPhase,

@@ -20,7 +20,8 @@
     // readers (and the library) still see the opening tempo.
     const timingPoints = logic.sanitizeTimingPoints(
       m.timingPoints, m.bpm, m.offsetMs);
-    return {
+    const svPoints = logic.sanitizeSvPoints(m.svPoints);
+    const out = {
       id: m.id || logic.uid('map'),
       title: String(m.title || 'Untitled Stage'),
       artist: String(m.artist || 'Unknown Artist'),
@@ -52,6 +53,10 @@
       songId: m.songId || undefined,
       hue: Number.isFinite(m.hue) ? m.hue : undefined
     };
+    // Scroll-speed sections; omitted entirely on charts without
+    // them so old files stay byte-identical in shape.
+    if (svPoints.length) out.svPoints = svPoints;
+    return out;
   }
 
   function serializeNative(map) {
@@ -122,6 +127,7 @@
     const meta = {};
     let keys = 4, section = '', audioFile = '';
     const timingPoints = [];
+    const svPoints = [];
     const notes = [];
     for (const rawLine of text.split(/\r?\n/)) {
       const line = rawLine.trim();
@@ -145,6 +151,9 @@
             timeMs,
             bpm: Math.round((60000 / beatLength) * 100) / 100
           });
+        } else if (!uninherited && beatLength < 0 && Number.isFinite(timeMs)) {
+          // Green line: beatLength = -100 / sliderVelocity.
+          svPoints.push({ timeMs, multiplier: -100 / beatLength });
         }
       }
       if (section === '[HitObjects]') {
@@ -169,7 +178,7 @@
       creator: meta.Creator || 'Unknown Mapper',
       difficultyName: meta.Version || 'Comeback',
       genre: config.GENRE_DEFAULT,
-      keys, timingPoints,
+      keys, timingPoints, svPoints,
       durationMs: Math.max(...notes.map(n => n.endTime || n.time)) + 2000,
       audio: { type: 'file', fileName: audioFile || 'audio.mp3' },
       notes, source: 'imported'
@@ -184,9 +193,10 @@
   function parseQua(text) {
     if (!/HitObjects\s*:/.test(text)) throw new Error('Not a .qua file (missing HitObjects).');
     const meta = {};
-    let section = '', current = null, timing = null;
+    let section = '', current = null, timing = null, sv = null;
     const notes = [];
     const timingEntries = [];
+    const svEntries = [];
     let maxLane = 0, modeKeys = 0;
     const scalar = (line) => {
       const i = line.indexOf(':');
@@ -196,7 +206,7 @@
       if (!rawLine.trim() || rawLine.trim().startsWith('#')) continue;
       const indent = rawLine.length - rawLine.trimStart().length;
       const line = rawLine.trim();
-      if (indent === 0 && line.endsWith(':') && !line.startsWith('-')) { section = line.slice(0, -1); current = null; timing = null; continue; }
+      if (indent === 0 && line.endsWith(':') && !line.startsWith('-')) { section = line.slice(0, -1); current = null; timing = null; sv = null; continue; }
       if (indent === 0 && line.includes(':') && !line.startsWith('-') &&
           section !== 'TimingPoints' && section !== 'HitObjects') {
         const [k, v] = scalar(line);
@@ -212,6 +222,15 @@
           if (rest.includes(':')) { const [k, v] = scalar(rest); timing[k] = v; }
         }
         else if (timing && line.includes(':')) { const [k, v] = scalar(line); timing[k] = v; }
+      }
+      if (section === 'SliderVelocities') {
+        if (line.startsWith('-')) {
+          sv = {};
+          svEntries.push(sv);
+          const rest = line.slice(1).trim();
+          if (rest.includes(':')) { const [k, v] = scalar(rest); sv[k] = v; }
+        }
+        else if (sv && line.includes(':')) { const [k, v] = scalar(line); sv[k] = v; }
       }
       if (section === 'HitObjects') {
         if (line.startsWith('-')) {
@@ -251,6 +270,12 @@
           bpm: parseFloat(t.Bpm) || 0
         }))
         .filter(t => t.bpm > 0),
+      svPoints: svEntries
+        .map(t => ({
+          timeMs: Math.round(parseFloat(t.StartTime)) || 0,
+          multiplier: parseFloat(t.Multiplier) || 0
+        }))
+        .filter(t => t.multiplier > 0),
       durationMs: Math.max(...parsed.map(n => n.endTime || n.time)) + 2000,
       audio: { type: 'file', fileName: meta.AudioFile || 'audio.mp3' },
       notes: parsed, source: 'imported'
@@ -280,9 +305,18 @@
       'CircleSize:' + m.keys, '',
       '[TimingPoints]'
     ];
-    for (const p of points) {
-      lines.push(p.timeMs + ',' + (60000 / p.bpm).toFixed(6) + ',4,2,0,100,1,0');
+    const timingLines = points.map(p => ({
+      timeMs: p.timeMs,
+      text: p.timeMs + ',' + (60000 / p.bpm).toFixed(6) + ',4,2,0,100,1,0'
+    }));
+    for (const p of logic.svPointsFor(m)) {
+      timingLines.push({
+        timeMs: p.timeMs,
+        text: p.timeMs + ',' + (-100 / p.multiplier).toFixed(6) + ',4,2,0,100,0,0'
+      });
     }
+    timingLines.sort((a, b) => a.timeMs - b.timeMs);
+    for (const l of timingLines) lines.push(l.text);
     lines.push('', '[HitObjects]');
     for (const n of m.notes) {
       const x = Math.round((n.lane + 0.5) * 512 / m.keys);
@@ -312,6 +346,14 @@
     for (const p of points) {
       lines.push('- StartTime: ' + p.timeMs);
       lines.push('  Bpm: ' + p.bpm);
+    }
+    const svPts = logic.svPointsFor(m);
+    if (svPts.length) {
+      lines.push('SliderVelocities:');
+      for (const p of svPts) {
+        lines.push('- StartTime: ' + p.timeMs);
+        lines.push('  Multiplier: ' + p.multiplier);
+      }
     }
     lines.push('HitObjects:');
     for (const n of m.notes) {

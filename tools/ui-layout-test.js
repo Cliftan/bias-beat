@@ -391,6 +391,177 @@ app.whenReady().then(async () => {
   await new Promise(r => setTimeout(r, 300));
   fs.writeFileSync(path.join(SHOT_DIR, 'ui-settings-binder.png'),
     (await win.webContents.capturePage()).toPNG());
+
+  // ---- SV sections + swing/triplet snap (admin editor) ----
+  win.setContentSize(1440, 900);
+  await new Promise(r => setTimeout(r, 300));
+  const svSetup = await win.webContents.executeJavaScript(`(async () => {
+    window.BF.config.ADMIN_BUILD = true;
+    const st = window.BF.state.settings;
+    st.adminTestChannel = true; st.binderDarkMode = false;
+    st.editorSnapMode = 'straight'; st.editorSwing = 0.66;
+    document.body.classList.add('admin-redesign');
+    document.body.classList.remove('admin-dark');
+    document.body.dataset.uiDark = '';
+    const base = window.BF.state.maps.find(m => m.tutorial) || window.BF.state.maps[0];
+    const notes = [];
+    for (let t = 500; t < 16000; t += 250) notes.push({ time: t, lane: (t / 250) % 4 });
+    const map = Object.assign({}, base, { id: 'sv-ui-test', title: 'SV Test',
+      artist: 'Test', difficultyName: 'Comeback', keys: 4, bpm: 120, offsetMs: 0,
+      timingPoints: [{ timeMs: 0, bpm: 120 }],
+      svPoints: [{ timeMs: 4000, multiplier: 2 }, { timeMs: 8000, multiplier: 0.5 }],
+      notes, durationMs: 18000, sections: [{ time: 4000, label: 'Chorus' }], lyrics: [] });
+    window.__svMap = map;
+    await window.BF.editor.open(map);
+    window.BF.editor._test.seek(4000);
+    return { sv: window.BF.editor._test.svPoints(),
+      admin: window.BF.editor._test.adminEditorFeatures() };
+  })()`);
+  console.log('sv setup:', JSON.stringify(svSetup));
+  if (!svSetup.admin) fails.push('sv: admin editor features gate off in admin mode');
+  if (!svSetup.sv || svSetup.sv.length !== 2) fails.push('sv: seeded SV points missing ' + JSON.stringify(svSetup.sv));
+  for (const [w, h] of SIZES) {
+    for (const dark of [false, true]) {
+      win.setContentSize(w, h);
+      await new Promise(r => setTimeout(r, 220));
+      const m = await win.webContents.executeJavaScript(`(() => {
+        document.body.dataset.uiDark = '${dark ? 1 : ''}';
+        window.BF.state.settings.binderDarkMode = ${dark};
+        document.body.classList.toggle('admin-dark', ${dark});
+        window.BF.editor._test.applySnapUi();
+        window.BF.editor.draw();
+        const R = el => { if (!el) return null; const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom,
+            hidden: el.hidden, display: getComputedStyle(el).display }; };
+        const toolbar = [...document.querySelectorAll(
+          '.editor-toolbar .btn, .editor-toolbar select, .editor-toolbar input')]
+          .filter(el => { const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; })
+          .map(R);
+        return { vw: innerWidth, vh: innerHeight, toolbar,
+          snapMode: R(document.getElementById('ed-snap-mode-wrap')),
+          svPanel: R(document.getElementById('ed-sv-panel')),
+          svList: R(document.getElementById('ed-sv-list')),
+          addSv: R(document.getElementById('ed-add-sv')),
+          canvas: R(document.getElementById('editor-canvas')) };
+      })()`);
+      const label = `sv-editor ${w}x${h} ${dark ? 'dark' : 'light'}`;
+      if (!m.snapMode || m.snapMode.hidden || m.snapMode.display === 'none' || m.snapMode.w === 0)
+        fails.push(label + ': snap mode controls not visible');
+      if (!m.svPanel || m.svPanel.hidden || m.svPanel.display === 'none' || m.svPanel.w === 0)
+        fails.push(label + ': SV panel not visible');
+      if (m.svPanel && (m.svPanel.x < 0 || m.svPanel.right > m.vw + 1))
+        fails.push(label + ': SV panel outside viewport x=' + m.svPanel.x + ' right=' + m.svPanel.right + ' vw=' + m.vw);
+      for (let i = 0; i < m.toolbar.length; i++) for (let j = i + 1; j < m.toolbar.length; j++) {
+        const a = m.toolbar[i], b = m.toolbar[j];
+        if (a.x < b.right - 1 && b.x < a.right - 1 && a.y < b.bottom - 1 && b.y < a.bottom - 1)
+          fails.push(label + ': toolbar controls overlap');
+      }
+      m.toolbar.forEach(r => { if (r.x < -1 || r.right > m.vw + 1)
+        fails.push(label + ': toolbar control outside viewport right=' + r.right + ' vw=' + m.vw); });
+    }
+  }
+  // interactions: add SV, edit multiplier, swing snap, quantize
+  win.setContentSize(1440, 900);
+  await new Promise(r => setTimeout(r, 250));
+  const svAct = await win.webContents.executeJavaScript(`(async () => {
+    const out = {};
+    document.body.dataset.uiDark = '';
+    window.BF.state.settings.binderDarkMode = false;
+    document.body.classList.remove('admin-dark');
+    const ed = window.BF.editor._test;
+    ed.seek(12000);
+    document.getElementById('ed-sv-mult').value = '1.5';
+    document.getElementById('ed-add-sv').click();
+    await new Promise(r => setTimeout(r, 120));
+    out.afterAdd = ed.svPoints();
+    const rows = document.querySelectorAll('#ed-sv-list li');
+    out.svRows = rows.length;
+    const multInput = rows[rows.length - 1].querySelectorAll('input')[1];
+    multInput.value = '0.75';
+    multInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 120));
+    out.afterEdit = ed.svPoints();
+    // swing snap: 120 BPM, divisor 1/2, swing 66% -> offbeat at 330
+    const mode = document.getElementById('ed-snap-mode');
+    mode.value = 'swing'; mode.dispatchEvent(new Event('change', { bubbles: true }));
+    document.getElementById('ed-snap').value = '2';
+    out.swingSnap = ed.snap(260);
+    out.swingWrapHidden = document.getElementById('ed-swing-wrap').hidden;
+    out.modeSaved = window.BF.state.settings.editorSnapMode;
+    // quantize a selected note onto the swung position
+    ed.setSelectionNotes([{ time: 260, lane: 0 }]);
+    // place a real note at 260 first via state, then quantize it
+    ed.state().addNote({ time: 260, lane: 3 });
+    ed.setSelectionNotes([{ time: 260, lane: 3 }]);
+    window.BF.editor._test.quantizeSelection();
+    out.quantized = ed.state().notes.filter(n => n.lane === 3).map(n => n.time);
+    // triplet mode forces 1/3 divisor
+    mode.value = 'triplet'; mode.dispatchEvent(new Event('change', { bubbles: true }));
+    out.tripletDivisor = document.getElementById('ed-snap').value;
+    out.tripletSnap = ed.snap(260);
+    mode.value = 'swing'; mode.dispatchEvent(new Event('change', { bubbles: true }));
+    document.getElementById('ed-snap').value = '2';
+    ed.seek(4000);
+    window.BF.editor.draw();
+    return out;
+  })()`);
+  console.log('sv interactions:', JSON.stringify(svAct));
+  if (!svAct.afterAdd.some(p => p.timeMs === 12000 && p.multiplier === 1.5))
+    fails.push('sv: add SV point at playhead failed ' + JSON.stringify(svAct.afterAdd));
+  if (!svAct.afterEdit.some(p => p.timeMs === 12000 && p.multiplier === 0.75))
+    fails.push('sv: edit multiplier failed ' + JSON.stringify(svAct.afterEdit));
+  if (svAct.swingSnap !== 330) fails.push('swing: snap(260)=' + svAct.swingSnap + ' expected 330');
+  if (svAct.swingWrapHidden) fails.push('swing: amount slider hidden in swing mode');
+  if (svAct.modeSaved !== 'swing') fails.push('swing: mode not persisted ' + svAct.modeSaved);
+  if (!svAct.quantized.includes(330)) fails.push('swing: quantize did not land on 330 ' + JSON.stringify(svAct.quantized));
+  if (svAct.tripletDivisor !== '3') fails.push('triplet: divisor not forced to 3: ' + svAct.tripletDivisor);
+  if (svAct.tripletSnap !== 333) fails.push('triplet: snap(260)=' + svAct.tripletSnap + ' expected 333');
+  await new Promise(r => setTimeout(r, 400));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 250));
+  fs.writeFileSync(path.join(SHOT_DIR, 'sv-editor.png'),
+    (await win.webContents.capturePage()).toPNG());
+  // public mode: controls absent
+  const pub = await win.webContents.executeJavaScript(`(() => {
+    window.BF.config.ADMIN_BUILD = false;
+    window.BF.editor._test.applySnapUi();
+    const out = { snapHidden: document.getElementById('ed-snap-mode-wrap').hidden,
+      svHidden: document.getElementById('ed-sv-panel').hidden,
+      gate: window.BF.editor._test.adminEditorFeatures() };
+    window.BF.config.ADMIN_BUILD = true;
+    window.BF.editor._test.applySnapUi();
+    return out;
+  })()`);
+  console.log('sv public gate:', JSON.stringify(pub));
+  if (!pub.snapHidden || !pub.svHidden || pub.gate)
+    fails.push('sv: controls visible in public mode ' + JSON.stringify(pub));
+  // gameplay with SV change screenshot
+  const svGame = await win.webContents.executeJavaScript(`(async () => {
+    try {
+      const st = window.BF.state.settings;
+      st.countdownMs = 0; st.countInBeats = 0; st.noFail = true;
+      window.BF.editor.stopPreview();
+      const gmap = Object.assign({}, window.__svMap, { audio: null });
+      await window.BF.game.start(gmap, { startAtMs: 4000 });
+      await new Promise(r => setTimeout(r, 800));
+      const ao = document.getElementById('album-open');
+      if (ao) { ao.hidden = true; ao.classList.remove('play'); }
+      window.BF.game.drawOnce(4300);
+      window.__svShot = document.querySelector('#screen-game canvas')
+        .toDataURL('image/png');
+      return 'ok';
+    } catch (e) { return 'error: ' + (e && e.message || e); }
+  })()`);
+  console.log('sv gameplay:', svGame);
+  if (svGame !== 'ok') fails.push('sv gameplay screenshot: ' + svGame);
+  await new Promise(r => setTimeout(r, 350));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 250));
+  const svShot = await win.webContents.executeJavaScript('window.__svShot || ""');
+  if (svShot) fs.writeFileSync(path.join(SHOT_DIR, 'sv-gameplay.png'),
+    Buffer.from(svShot.split(',')[1], 'base64'));
+  await win.webContents.executeJavaScript(`window.BF.game.quit();`);
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));
     app.exit(1);

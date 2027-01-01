@@ -786,6 +786,12 @@ body[data-screen="game"] #bg-glow::after { animation-play-state: paused; opacity
 .timing-list .tp-unit { opacity: .7; font-size: 12px; }
 .inline-label { display: inline-flex; align-items: center; gap: 6px; }
 .inline-label input[type="number"] { width: 84px; }
+/* Admin editor: snap mode + swing + SV panel */
+#ed-snap-mode-wrap { display: inline-flex; gap: 12px; align-items: center; }
+#ed-snap-mode-wrap[hidden], #ed-swing-wrap[hidden], #ed-sv-panel[hidden] { display: none; }
+#ed-swing { width: 90px; }
+#ed-swing-val { font-variant-numeric: tabular-nums; min-width: 36px; }
+#ed-sv-list li.active-section { background: rgba(46,230,168,.14); outline: 1px solid rgba(46,230,168,.45); }
 #ed-loop-toggle.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
 .shortcut-table { width: 100%; border-collapse: collapse; text-align: left; }
 .shortcut-table td { padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,.08); }
