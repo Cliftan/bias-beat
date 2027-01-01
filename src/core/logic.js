@@ -708,6 +708,54 @@
       favourites: sanitizeFavourites(favourites).filter(k => k !== setKey)
     };
   }
+  /* Daily Spotlight — MUST match the library's pick. The library
+   * (bias-beat-library app.py daily_spotlight_row) rotates through
+   * visible catalog rows ordered by id: index = ordinal(date) % N,
+   * ordinal = Python date.toordinal() (0001-01-01 = 1). The client
+   * fetches that pick from GET /api/daily-spotlight and matches it
+   * to a local set; favourites/bias/scores NEVER influence it
+   * (beta.33 bug: favouriting hijacked the spotlight). Offline
+   * fallback mirrors the same rotation over the local binder,
+   * sorted by set key so import order cannot move the pick. */
+  function dateOrdinal(year, month, day) {
+    // Days since 1970-01-01 (UTC) + Python ordinal of 1970-01-01.
+    return Math.floor(Date.UTC(year, month - 1, day) / 86400000) + 719163;
+  }
+  function dailySpotlightIndex(year, month, day, count) {
+    if (!(count > 0)) return -1;
+    return dateOrdinal(year, month, day) % count;
+  }
+  /* sets: [{key, rep:{title,artist,creator,source}}]. Pool is
+   * custom sets when any exist, else all sets (tutorials only
+   * binder). Pure: favourites/bias are not inputs, by design. */
+  function pickDailySpotlightSet(sets, year, month, day) {
+    const list = (Array.isArray(sets) ? sets : []).filter(s => s && s.rep);
+    if (!list.length) return null;
+    const custom = list.filter(s => s.rep.source !== 'tutorial');
+    const pool = (custom.length ? custom : list).slice()
+      .sort((a, b) => String(a.key).localeCompare(String(b.key)));
+    return pool[dailySpotlightIndex(year, month, day, pool.length)];
+  }
+  /* Match a library spotlight pick {title, artist, mapper_name} to
+   * a local set: normalized title+artist, mapper as tiebreak
+   * (mirrors the library's match_difficulty identity rules; a
+   * single candidate matches even if the credit differs). */
+  function matchSpotlightSet(sets, pick) {
+    if (!pick || !pick.title) return null;
+    const title = normalizeSetKeyPart(pick.title);
+    const artist = normalizeSetKeyPart(pick.artist);
+    const mapper = normalizeSetKeyPart(pick.mapper_name || pick.mapper);
+    const candidates = (Array.isArray(sets) ? sets : []).filter(s =>
+      s && s.rep && normalizeSetKeyPart(s.rep.title) === title &&
+      normalizeSetKeyPart(s.rep.artist) === artist);
+    if (!candidates.length) return null;
+    if (candidates.length === 1) return candidates[0];
+    const byMapper = candidates.filter(s =>
+      normalizeSetKeyPart(s.rep.creator) === mapper);
+    const pool = (byMapper.length ? byMapper : candidates).slice()
+      .sort((a, b) => String(a.key).localeCompare(String(b.key)));
+    return pool[0];
+  }
   /* Distinct artists in a map list, most-charted first — feeds the
    * bias picker. Case/space variants collapse to the first seen
    * spelling; count is difficulties, not sets. */
@@ -1640,6 +1688,8 @@
     sanitizeBiasArtist, normalizeArtistKey, isBiasArtist,
     sanitizeFavourites, toggleFavourite, artistOptions,
     beatmapSetKey, songSetMaps, deleteSongSet,
+    dateOrdinal, dailySpotlightIndex, pickDailySpotlightSet,
+    matchSpotlightSet,
     SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS
   };
 });

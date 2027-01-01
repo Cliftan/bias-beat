@@ -2843,15 +2843,32 @@ body.admin-redesign .detail-fav-row, body.admin-redesign .detail-actions {
   background: rgba(255,248,252,.97); border: 1.5px solid rgba(216,150,200,.7);
   box-shadow: 0 12px 26px rgba(170,90,140,.35);
   opacity: 0; pointer-events: none; transform: translateY(6px);
-  transition: opacity .16s ease, transform .16s ease;
+  transition: opacity .16s ease .25s, transform .16s ease .25s;
 }
 body.admin-redesign .detail-fav-row { bottom: calc(100% + 46px); }
 body.admin-redesign .detail-actions { bottom: calc(100% + 6px); }
+/* Hover bridges: the popup rows float above the card with gaps
+ * (6px card->actions, ~2px actions->fav). Crossing a gap left
+ * .detail-card:hover, so the popup vanished mid-reach — worst
+ * right after quitting a song / alt-tabbing back, when the mouse
+ * re-enters from above. Invisible bridges span the gaps so hover
+ * is continuous card -> actions -> fav row. */
+body.admin-redesign .detail-actions::after,
+body.admin-redesign .detail-fav-row::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 100%;
+  /* Always hit-testable: approaching the popup from above (mouse
+   * already there after quitting / alt-tab) crosses the bridge
+   * and raises card:hover even before the rows are visible. */
+  pointer-events: auto;
+}
+body.admin-redesign .detail-actions::after { height: 12px; }
+body.admin-redesign .detail-fav-row::after { height: 10px; }
 body.admin-redesign .detail-card:hover .detail-fav-row,
 body.admin-redesign .detail-card:hover .detail-actions,
 body.admin-redesign .detail-card:focus-within .detail-fav-row,
 body.admin-redesign .detail-card:focus-within .detail-actions {
   opacity: 1; pointer-events: auto; transform: none;
+  transition-delay: 0s;
 }
 body.admin-redesign.admin-dark .detail-fav-row,
 body.admin-redesign.admin-dark .detail-actions { background: rgba(52,30,76,.97); }
@@ -3088,3 +3105,10 @@ body.admin-redesign .song-card { padding-top: 20px; }
  * and shadow for ~200ms = lag spike. Kill transitions for the flip. */
 body.theme-switching *, body.theme-switching *::before,
 body.theme-switching *::after { transition: none !important; }
+
+/* Small windows: selected title must clear the favourite heart. */
+@media (max-height: 760px) {
+  body.admin-redesign .song-card.selected .sleeve-title {
+    width: 148px !important; max-width: 148px !important;
+  }
+}

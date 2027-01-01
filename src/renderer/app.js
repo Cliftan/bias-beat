@@ -377,40 +377,64 @@
   }
   window.BF.renderBiasPicker = renderBiasPicker;
 
-  /* Daily Spotlight: deterministic per calendar day. Favourites
-   * get the stage first, then the bias artist's songs, then the
-   * player's own binder (custom maps preferred over tutorials). */
-  let spotlightCache = { sig: null, set: null };
+  /* Daily Spotlight: the LIBRARY's pick for today, fetched from
+   * GET /api/daily-spotlight (same helper as the library homepage
+   * hero) and matched to a local set. Favourites/bias/scores must
+   * NEVER influence it — beta.33 bug: the pool was favourites-first,
+   * so favouriting a song instantly made it the spotlight.
+   * Offline fallback mirrors the library rotation formula
+   * (ordinal(date) % N, logic.pickDailySpotlightSet) over the
+   * local binder; it is fav/bias-independent too. */
+  let librarySpotlight = null; // {date, beatmap:{id,title,artist,mapper_name}}
+  let spotlightFetchInFlight = false;
+  let spotlightNetworkOff = false; // smoke runs: no real library
+  try {
+    const cached = JSON.parse(localStorage.getItem('biasbeat-daily-spotlight') || 'null');
+    if (cached && cached.beatmap && cached.beatmap.title) librarySpotlight = cached;
+  } catch (e) { /* no cache */ }
+  async function refreshLibrarySpotlight() {
+    if (spotlightFetchInFlight || spotlightNetworkOff || typeof fetch !== 'function') return;
+    spotlightFetchInFlight = true;
+    try {
+      const res = await fetch(config.LIBRARY_URL + '/api/daily-spotlight');
+      if (!res.ok) return;
+      const body = await res.json();
+      if (body && body.beatmap && body.beatmap.title) {
+        librarySpotlight = { date: body.date || null, beatmap: body.beatmap };
+        try {
+          localStorage.setItem('biasbeat-daily-spotlight',
+            JSON.stringify(librarySpotlight));
+        } catch (e) { /* cache is best-effort */ }
+        updateDailySpotlight();
+      }
+    } catch (e) { /* offline: local rotation fallback stands */ }
+    finally { spotlightFetchInFlight = false; }
+  }
+  window.BF.refreshLibrarySpotlight = refreshLibrarySpotlight;
+  window.BF.setLibrarySpotlightForTest = pick => {
+    librarySpotlight = pick; updateDailySpotlight();
+  };
   function dailySpotlightSet() {
-    const day = new Date();
-    const key = day.getFullYear() + '-' + (day.getMonth() + 1) + '-' + day.getDate();
     const maps = state.maps.length ? state.maps : allMaps();
-    // Cached: renderSongList asks every render, and grouping the
-    // whole binder each time was launch-freeze territory (v1.7.3).
-    const sig = key + '|' + maps.map(m => m.id).join(',') + '|' +
-      state.favourites.join(',') + '|' + effectiveBias();
-    if (spotlightCache.sig === sig) return spotlightCache.set;
     const sets = groupSets(maps);
-    let set = null;
-    if (sets.length) {
-      const custom = sets.filter(x => !isTutorial(x.rep));
-      const favs = custom.filter(isFavouriteSet);
-      const biasSets = custom.filter(x => isBiasMap(x.rep));
-      const pool = favs.length ? favs
-        : biasSets.length ? biasSets
-        : custom.length ? custom : sets;
-      set = pool[logic.hashString('daily:' + key) % pool.length];
+    if (librarySpotlight && librarySpotlight.beatmap) {
+      const matched = logic.matchSpotlightSet(sets, librarySpotlight.beatmap);
+      if (matched) return matched;
+      // Library pick not installed locally: no local substitute.
+      return null;
     }
-    spotlightCache = { sig, set };
-    return set;
+    const day = new Date();
+    return logic.pickDailySpotlightSet(
+      sets, day.getFullYear(), day.getMonth() + 1, day.getDate());
   }
   function updateDailySpotlight() {
     const el = $('daily-title');
     const set = dailySpotlightSet();
-    if (el) el.textContent = set
-      ? (isFavouriteSet(set) ? '♥ ' : '') + set.rep.title : '—';
+    const libTitle = librarySpotlight && librarySpotlight.beatmap
+      ? librarySpotlight.beatmap.title : null;
+    if (el) el.textContent = set ? set.rep.title : (libTitle || '—');
     const tile = $('daily-spotlight');
-    if (tile) tile.disabled = !set;
+    if (tile) tile.disabled = !set && !libTitle;
     return set;
   }
   /* Profile card: real numbers from saved bests — level from clears,
@@ -876,7 +900,7 @@
     }
   }
   window.BF.rescanMaps = rescanMaps;
-  window.addEventListener('focus', () => { rescanMaps(); });
+  window.addEventListener('focus', () => { rescanMaps(); refreshLibrarySpotlight(); });
 
   function selectedMap() { return state.maps.find(m => m.id === state.selectedId) || null; }
 
@@ -940,7 +964,10 @@
     }
   }
   /* Synchronous cache lookup: thumbnail for binder cards, full
-   * art everywhere else. Null when a load is still needed. */
+   * art everywhere else — with thumbnail fallback so the album
+   * flip/detail never show the letter when ANY art is cached
+   * (beta.33 bug: flip required full-size cache, thumb-only songs
+   * flipped as a letter). Null when a load is still needed. */
   function cachedCoverUrl(el, map) {
     const bg = map.background;
     if (bg.dataUrl) return bg.dataUrl;
@@ -949,15 +976,30 @@
     if (el.classList.contains('song-cover') && bgThumbCache[name]) {
       return bgThumbCache[name];
     }
-    return state.bgCache[name] || null;
+    return state.bgCache[name] || bgThumbCache[name] || null;
   }
   function applyCoverBackground(el, map) {
     if (!el || !map || !map.background) return;
     const cached = cachedCoverUrl(el, map);
-    if (cached) { showCover(el, map, cached); return; }
-    if (el.classList.contains('detail-cover') ||
+    if (cached) {
+      showCover(el, map, cached);
+      // Thumb shown instantly; upgrade to full art in background
+      // for non-card surfaces (detail/album flip/results).
+      const name = map.background.storedName;
+      if (name && !el.classList.contains('song-cover') &&
+          !state.bgCache[name] && !map.background.dataUrl) {
+        queueCover(el, map, true);
+      }
+      return;
+    }
+    // Only binder cards lazy-load via the observer (rooted at the
+    // song list). Detail/album-flip/results covers live outside
+    // that root, so observing them meant the load NEVER fired and
+    // a cold cover flipped as a letter — queue them immediately,
+    // ahead of card thumbnails.
+    if (!el.classList.contains('song-cover') ||
         !('IntersectionObserver' in window)) {
-      queueCover(el, map);
+      queueCover(el, map, true);
       return;
     }
     if (!coverObserver) {
@@ -1004,12 +1046,19 @@
       const type = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
       const full = URL.createObjectURL(new Blob([bytes], { type }));
       state.bgCache[name] = full;
+      // Show the art NOW (album flip is 900ms); decode + thumbnail
+      // finish in the background and pin for later renders. Waiting
+      // on decode/thumb here kept cold covers as letters.
       const img = new Image();
       img.src = full;
-      try { await img.decode(); } catch (e) { /* show anyway */ }
-      pinBgImage('full:' + name, img);
-      const thumb = await makeCoverThumb(name, img);
-      return { full, thumb };
+      // decode() can hang for offscreen images in some builds;
+      // race it so the thumbnail still gets made.
+      Promise.race([img.decode().catch(() => {}),
+        new Promise(r => setTimeout(r, 600))]).then(() => {
+        pinBgImage('full:' + name, img);
+        makeCoverThumb(name, img).catch(() => {});
+      });
+      return { full, thumb: bgThumbCache[name] || null };
     })();
     bgLoadInFlight.set(name, promise);
     promise.catch(() => {}).finally(() => bgLoadInFlight.delete(name));
@@ -1017,9 +1066,14 @@
   }
   async function loadCoverBackground(el, map) {
     if (!el || !map || !map.background) return;
-    const cached = cachedCoverUrl(el, map);
-    if (cached) { showCover(el, map, cached); return; }
-    if (!map.background.storedName) return;
+    const name = map.background.storedName;
+    const fullCached = map.background.dataUrl ||
+      (name && state.bgCache[name]) || null;
+    if (fullCached) { showCover(el, map, fullCached); return; }
+    if (el.classList.contains('song-cover') && name && bgThumbCache[name]) {
+      showCover(el, map, bgThumbCache[name]); return;
+    }
+    if (!name) return;
     const art = await loadBackgroundArt(map);
     showCover(el, map, el.classList.contains('song-cover')
       ? (art.thumb || art.full) : art.full);
@@ -1035,6 +1089,9 @@
       makeCoverThumb(name, img).catch(() => {});
     }
   };
+  window.BF.applyCoverBackground = applyCoverBackground;
+  window.BF.cachedCoverUrl = cachedCoverUrl;
+  window.BF.seedCoverThumbForTest = (name, url) => { bgThumbCache[name] = url; };
   window.BF.coverStats = () => ({
     cached: Object.keys(state.bgCache).length,
     thumbs: Object.keys(bgThumbCache).length,
@@ -1685,8 +1742,9 @@
     const span = document.createElement('span');
     span.innerHTML = initials(map);
     cover.appendChild(span);
-    // Cached art applies synchronously; a cold load would land
-    // after the flip, so gradient+initials is the fallback.
+    // Cached art (full or thumb) applies synchronously; a cold
+    // load is priority-queued and swaps in mid-flip when it lands
+    // (has-bg hides the letter). Letter only when no cover exists.
     applyCoverBackground(cover, map);
     el.classList.remove('play');
     el.hidden = false;
@@ -1699,6 +1757,7 @@
       el.classList.remove('play');
     }, gentle ? 640 : 940);
   }
+  window.BF.albumOpenTransition = albumOpenTransition;
   window.BF.albumOpenState = () => {
     const el = $('album-open');
     if (!el) return null;
@@ -3588,8 +3647,11 @@
         if (info && info.appliedFpsCap) state.appliedFpsCap = info.appliedFpsCap;
         // Smoke runs must never hit the real library; the smoke
         // installs a mock fetch before exercising leaderboards.
-        if (info && info.smoke && window.BF.leaderboardClient) {
-          window.BF.leaderboardClient.setNetworkEnabled(false);
+        if (info && info.smoke) {
+          spotlightNetworkOff = true;
+          if (window.BF.leaderboardClient) {
+            window.BF.leaderboardClient.setNetworkEnabled(false);
+          }
         }
       } catch (e) { /* display default */ }
     }
@@ -3609,6 +3671,7 @@
     // binder paints first and panels fill in when the library answers.
     if (window.BF.leaderboardClient) window.BF.leaderboardClient.init();
     renderSongList();
+    refreshLibrarySpotlight(); // background; tile updates on answer
     const idle = window.requestIdleCallback
       ? cb => requestIdleCallback(cb, { timeout: 2500 })
       : cb => setTimeout(cb, 600);
@@ -3632,7 +3695,17 @@
     };
     $('daily-spotlight').onclick = () => {
       const set = dailySpotlightSet();
-      if (!set) return;
+      if (!set) {
+        // Library pick isn't in the local binder: open its page.
+        const pick = librarySpotlight && librarySpotlight.beatmap;
+        if (pick && pick.id) {
+          const url = config.LIBRARY_URL + '/beatmaps/' + pick.id;
+          if (window.biasBeatAPI && window.biasBeatAPI.openExternal) {
+            window.biasBeatAPI.openExternal(url);
+          } else window.open(url, '_blank');
+        }
+        return;
+      }
       // Spotlight pool ignores filters; clear them if it is hidden.
       if (!state.visibleSets.some(s2 => s2.key === set.key)) {
         $('search').value = '';

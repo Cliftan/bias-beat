@@ -708,3 +708,49 @@ test('admin build: Binder is the only skin, saved skins removed, dark defaults l
   assert.equal(pub.customSkins.length, 1);
   assert.equal(pub.activeCustomSkinId, 'x1');
 });
+
+test('daily spotlight mirrors library rotation, favourites cannot move it', () => {
+  // Python date.toordinal() golden values (library formula).
+  assert.equal(logic.dateOrdinal(1970, 1, 1), 719163);
+  assert.equal(logic.dateOrdinal(2027, 1, 1), 739982);
+  assert.equal(logic.dailySpotlightIndex(2027, 1, 1, 34), 739982 % 34);
+  assert.equal(logic.dailySpotlightIndex(2027, 1, 1, 0), -1);
+  const mk = (title, artist, creator) => ({
+    key: logic.beatmapSetKey({ title, artist, creator, source: 'custom',
+      audio: { storedName: title + '.mp3' } }),
+    rep: { title, artist, creator, source: 'custom' } });
+  const sets = [mk('WDA', 'aespa', 'Cliftan'), mk('Gnarly', 'KATSEYE', 'Cliftan'),
+    mk('Catch Catch', 'YENA', 'Cliftan'), mk('LOVE ATTACK', 'RESCENE', 'Cliftan')];
+  const pick = logic.pickDailySpotlightSet(sets, 2027, 1, 1);
+  // Import order cannot move the pick (sorted by set key).
+  assert.equal(logic.pickDailySpotlightSet(sets.slice().reverse(), 2027, 1, 1), pick);
+  // Favouriting every other set / changing bias: pick function takes
+  // no favourites/bias input, so the result is invariant by design.
+  let favs = [];
+  for (const s of sets) {
+    favs = logic.toggleFavourite(favs, s.key);
+    assert.equal(logic.pickDailySpotlightSet(sets, 2027, 1, 1), pick);
+  }
+  assert.equal(favs.length, sets.length);
+  // Consecutive days rotate by exactly one slot (library behaviour).
+  const sorted = sets.slice().sort((a, b) => a.key.localeCompare(b.key));
+  const i1 = sorted.indexOf(logic.pickDailySpotlightSet(sets, 2027, 1, 1));
+  const i2 = sorted.indexOf(logic.pickDailySpotlightSet(sets, 2027, 1, 2));
+  assert.equal(i2, (i1 + 1) % sorted.length);
+  assert.equal(logic.pickDailySpotlightSet([], 2027, 1, 1), null);
+});
+
+test('daily spotlight library pick matching (title/artist, mapper tiebreak)', () => {
+  const mk = (title, artist, creator) => ({
+    key: title + '|' + creator,
+    rep: { title, artist, creator, source: 'custom' } });
+  const sets = [mk('WDA', 'aespa', 'Cliftan'), mk('WDA', 'aespa', 'other'),
+    mk('Gnarly', 'KATSEYE', 'Cliftan')];
+  assert.equal(logic.matchSpotlightSet(sets,
+    { title: '  wda ', artist: 'AESPA', mapper_name: 'other' }), sets[1]);
+  assert.equal(logic.matchSpotlightSet(sets,
+    { title: 'Gnarly', artist: 'KATSEYE', mapper_name: 'whoever' }), sets[2]);
+  assert.equal(logic.matchSpotlightSet(sets,
+    { title: 'Not Installed', artist: 'aespa', mapper_name: 'Cliftan' }), null);
+  assert.equal(logic.matchSpotlightSet(sets, null), null);
+});

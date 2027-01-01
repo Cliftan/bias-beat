@@ -1313,6 +1313,7 @@ function runSmoke(window) {
         out.lobbyCoverDebug = [coverCards().length, coversWithBg(),
           window.BF.coverStats()];
         out.lobbyCoversLoad = coverCards().length === 4 && coversWithBg() === 4;
+        for (let i = 0; i < 40 && window.BF.coverStats().thumbs < 4; i++) await sleep(150);
         out.coverThumbsCached = window.BF.coverStats().thumbs >= 4;
         window.BF.state.settings.reduceMotion = true;
         document.body.classList.add('reduce-motion');
@@ -1580,6 +1581,9 @@ function runSmoke(window) {
         srcSel.value = 'all';
         srcSel.dispatchEvent(new Event('change', { bubbles: true }));
         await sleep(120);
+        // Daily Spotlight must NOT move when favouriting/setting
+        // bias (beta.33 bug: favourites hijacked the pick).
+        const dailyBefore = document.querySelector('#daily-title').textContent;
         // Re-favourite via detail button, then pick the bias from
         // the detail "set as my bias" button.
         const paired = window.BF.state.customMaps.find(m => m.title === 'Smoke Paired Stage');
@@ -1594,7 +1598,7 @@ function runSmoke(window) {
           window.BF.effectiveBias() === 'Smoke Artist' &&
           !!document.querySelector('.bias-pick-badge') &&
           document.querySelector('#profile-sub').textContent.includes('bias: Smoke Artist') &&
-          document.querySelector('#daily-title').textContent.includes('♥');
+          document.querySelector('#daily-title').textContent === dailyBefore;
         srcSel.value = 'bias';
         srcSel.dispatchEvent(new Event('change', { bubbles: true }));
         await sleep(120);
@@ -2070,7 +2074,7 @@ function runSmoke(window) {
         checks.previewCacheHit && checks.previewRevisitNoDecode &&
         checks.previewRapidNavNoDecode && checks.leadInCoversFirstNote && checks.volumeHotkeys &&
         checks.pauseSlidersShown && checks.pauseSlidersPersist &&
-        checks.skinPanelActive && checks.skinPresetButtons === 10 &&
+        checks.skinPanelActive && checks.skinPresetButtons === 11 &&
         checks.skinLaneColorInputs === 4 && checks.skinEdited && checks.skin7kPickers &&
         checks.skinImageImported && checks.skinSaved && checks.skinPersisted &&
         checks.skinReset && checks.skinExportImport && checks.countInSchedule &&

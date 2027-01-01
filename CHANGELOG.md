@@ -2,6 +2,14 @@
 
 ## Unreleased (pending test)
 
+- Admin 2.0 polish: album-flip now always shows the cover when
+  the song has one (thumbnail fallback + priority full-art load
+  swaps in mid-flip; letter only when genuinely no cover).
+  Daily Spotlight matches the library pick for the day and no
+  longer changes when favouriting or setting bias. Detail
+  popup above the PLAY bar stays reachable on hover after
+  quitting a song / alt-tabbing (hover bridges + hide grace).
+
 - Admin 2.0 editor: scroll-speed (SV) sections — green-line SV
   points (0.25x–4x) in the editor panel, notes fall faster/slower
   from each point (visual only, judgement unchanged); saved in the

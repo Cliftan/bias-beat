@@ -13,6 +13,9 @@ const path = require('path');
 const SIZES = [[1920, 1080], [1536, 864], [1440, 900], [1366, 768], [1280, 800], [1280, 720], [1100, 620], [1024, 700]];
 const SHOT_DIR = process.env.UI_SHOT_DIR || '/tmp/biasbeat-ui';
 fs.mkdirSync(SHOT_DIR, { recursive: true });
+// Isolated profile: polish section seeds custom maps/favourites and
+// must not leak into later runs (or the dev profile).
+app.setPath('userData', fs.mkdtempSync('/tmp/biasbeat-ui-profile-'));
 
 const SEED = `(() => {
   document.body.classList.add('admin-redesign');
@@ -24,6 +27,8 @@ const SEED = `(() => {
       document.body.classList.add('admin-dark');
   }); window.__uiPin.observe(document.body, { attributes: true, attributeFilter: ['class'] }); }
   document.body.classList.remove('portrait-layout');
+  const modalEl = document.getElementById('modal');
+  if (modalEl) modalEl.hidden = true; // first-run tutorial prompt
   for (const id of ['shelf-prev','shelf-next']) {
     const el = document.getElementById(id); if (el) el.hidden = false;
   }
@@ -163,7 +168,7 @@ function check(m, label, fails) {
   if (m.title && m.fav) {
     const overlap = m.title.x < m.fav.right && m.fav.x < m.title.right &&
                     m.title.y < m.fav.bottom && m.fav.y < m.title.bottom;
-    if (overlap) fails.push(`${label}: sleeve title overlaps favourite heart`);
+    if (overlap) fails.push(`${label}: sleeve title overlaps favourite heart title=${JSON.stringify(m.title)} fav=${JSON.stringify(m.fav)}`);
   }
 }
 
@@ -172,6 +177,14 @@ app.whenReady().then(async () => {
     webPreferences: { sandbox: false } });
   await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
   await new Promise(r => setTimeout(r, 3000));
+  // Real admin render (sleeve cards), not public cards recoloured.
+  await win.webContents.executeJavaScript(`(() => {
+    window.BF.config.ADMIN_BUILD = true;
+    window.BF.state.settings.adminTestChannel = true;
+    const m = document.getElementById('modal'); if (m) m.hidden = true;
+    window.BF.renderSongList();
+  })()`);
+  await new Promise(r => setTimeout(r, 400));
   await win.webContents.executeJavaScript(SEED);
   const fails = [];
   for (const [w, h] of SIZES) {
@@ -216,6 +229,11 @@ app.whenReady().then(async () => {
     const out = {};
     const stage = document.getElementById('screen-stage');
     out.stageActive = stage.classList.contains('active');
+    out.debugWheel = { modal: !!document.querySelector('#modal:not([hidden]), #drop-overlay:not([hidden])'),
+      visible: window.BF.state.visibleSets.length,
+      sel: window.BF.state.selectedSetKey,
+      admin: document.body.classList.contains('admin-redesign'),
+      portrait: document.body.classList.contains('portrait-layout') };
     const before = window.BF.state.selectedSetKey;
     // wheel over header (not shelf) changes song
     document.querySelector('.stage-browser-head').dispatchEvent(
@@ -562,6 +580,196 @@ app.whenReady().then(async () => {
   if (svShot) fs.writeFileSync(path.join(SHOT_DIR, 'sv-gameplay.png'),
     Buffer.from(svShot.split(',')[1], 'base64'));
   await win.webContents.executeJavaScript(`window.BF.game.quit();`);
+
+  // ---- polish pass: 3 held bugs (flip cover, spotlight, popup) ----
+  win.setContentSize(1440, 900);
+  await new Promise(r => setTimeout(r, 300));
+  const polish = await win.webContents.executeJavaScript(`(async () => {
+    const out = {};
+    window.BF.config.ADMIN_BUILD = true;
+    const st = window.BF.state;
+    st.settings.adminTestChannel = true;
+    st.settings.binderDarkMode = false;
+    document.body.classList.add('admin-redesign');
+    document.body.classList.remove('admin-dark');
+    document.body.dataset.uiDark = '';
+    // Seed two custom sets (detail popup actions need custom source).
+    const mk = (id, title, artist, bg) => ({ id, title, artist,
+      creator: 'Cliftan', difficultyName: 'Comeback', keys: 4, bpm: 120,
+      offsetMs: 0, durationMs: 60000, source: 'custom', genre: 'K-Pop',
+      notes: [{ time: 500, lane: 0 }, { time: 1000, lane: 1 }],
+      audio: { storedName: id + '.mp3' }, background: bg });
+    const pink = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
+    st.customMaps = [
+      mk('polish-a', 'Polish Alpha', 'Alpha', { storedName: 'alpha.jpg' }),
+      mk('polish-b', 'Polish Beta', 'Beta', { storedName: 'beta.jpg' }),
+      mk('polish-c', 'Polish Cold', 'Cold', { storedName: 'cold.jpg' }),
+      mk('polish-d', 'Polish Bare', 'Bare', null),
+    ];
+    st.favourites = [];
+    window.BF.showScreen('stage');
+    st.selectedId = 'polish-a';
+    window.BF.renderSongList();
+    await new Promise(r => setTimeout(r, 200));
+
+    // Bug 2: library pick = Alpha; favouriting Beta + bias must not move it.
+    window.BF.setLibrarySpotlightForTest({ date: '2027-01-01', beatmap: {
+      id: 42, title: 'Polish Alpha', artist: 'Alpha', mapper_name: 'Cliftan' } });
+    out.spotBefore = document.getElementById('daily-title').textContent;
+    const betaSet = st.visibleSets.find(x => x.rep.id === 'polish-b');
+    window.BF.toggleFavouriteSet(betaSet);
+    window.BF.setBiasArtist('Beta');
+    await new Promise(r => setTimeout(r, 150));
+    out.spotAfterFavBias = document.getElementById('daily-title').textContent;
+    window.BF.toggleFavouriteSet(betaSet); // unfavourite again
+    await new Promise(r => setTimeout(r, 100));
+    out.spotAfterUnfav = document.getElementById('daily-title').textContent;
+
+    // Bug 1a: thumb-only cached art -> flip shows cover synchronously.
+    window.BF.seedCoverThumbForTest('alpha.jpg', pink);
+    const alpha = st.maps.find(m => m.id === 'polish-a') ||
+      st.customMaps.find(m => m.id === 'polish-a');
+    window.BF.albumOpenTransition(alpha);
+    out.flipThumbHasBg = window.BF.albumOpenState().coverHasBg;
+    await new Promise(r => setTimeout(r, 1000));
+    // Bug 1b: cold cover, slow storage -> swaps in during flip.
+    const origRead = window.BF.storage.readFileBytes;
+    const pngBytes = Uint8Array.from(atob(pink.split(',')[1]), c => c.charCodeAt(0));
+    window.BF.storage.readFileBytes = async () => {
+      await new Promise(r => setTimeout(r, 250)); return pngBytes; };
+    const cold = st.customMaps.find(m => m.id === 'polish-c');
+    window.BF.albumOpenTransition(cold);
+    out.flipColdImmediate = window.BF.albumOpenState().coverHasBg;
+    await new Promise(r => setTimeout(r, 600));
+    out.flipColdAfterLoad = window.BF.albumOpenState().coverHasBg;
+    window.BF.storage.readFileBytes = origRead;
+    await new Promise(r => setTimeout(r, 500));
+    // Bug 1c: genuinely no cover -> letter fallback, no has-bg.
+    const bare = st.customMaps.find(m => m.id === 'polish-d');
+    window.BF.albumOpenTransition(bare);
+    const bareState = window.BF.albumOpenState();
+    out.flipBareHasBg = bareState.coverHasBg;
+    out.flipBareLetter = document.querySelector(
+      '.album-open-cover span').textContent;
+    await new Promise(r => setTimeout(r, 1000));
+
+    // Bug 3 setup: quit-to-select state, custom set selected.
+    window.BF.game.quit();
+    document.querySelectorAll('.overlay').forEach(el => {
+      el.hidden = true; el.style.display = 'none'; });
+    const ao2 = document.getElementById('album-open');
+    if (ao2) { ao2.hidden = true; ao2.style.display = 'none'; }
+    window.BF.showScreen('stage');
+    st.selectedId = 'polish-a';
+    window.BF.renderSongList();
+    await new Promise(r => setTimeout(r, 250));
+    const card = document.getElementById('detail-card');
+    const actions = card.querySelector('.detail-actions');
+    const favRow = card.querySelector('.detail-fav-row');
+    const R = el => { const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height,
+        cx: r.x + r.width / 2, cy: r.y + r.height / 2,
+        bottom: r.bottom, top: r.top }; };
+    out.popupGeom = { card: R(card), actions: R(actions), fav: R(favRow),
+      actionsBtns: actions.querySelectorAll('button').length };
+    return out;
+  })()`);
+  console.log('polish bugs:', JSON.stringify(polish));
+  if (polish.spotBefore !== 'Polish Alpha')
+    fails.push('spotlight: library pick not shown: ' + polish.spotBefore);
+  if (polish.spotAfterFavBias !== polish.spotBefore)
+    fails.push('spotlight: favourite/bias moved pick ' +
+      polish.spotBefore + ' -> ' + polish.spotAfterFavBias);
+  if (polish.spotAfterUnfav !== polish.spotBefore)
+    fails.push('spotlight: unfavourite moved pick -> ' + polish.spotAfterUnfav);
+  if (!polish.flipThumbHasBg)
+    fails.push('flip: thumb-only cached cover flipped as letter');
+  if (!polish.flipColdAfterLoad)
+    fails.push('flip: cold cover never swapped in during flip');
+  if (polish.flipBareHasBg || !polish.flipBareLetter)
+    fails.push('flip: no-cover song must keep letter fallback ' +
+      JSON.stringify(polish));
+  // Bug 3: real mouse path card -> gap -> actions -> fav row,
+  // after quit (above) and again after blur/focus (alt-tab).
+  win.focus();
+  const mouseTo = async (x, y) => {
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) });
+    await new Promise(r => setTimeout(r, 90));
+  };
+  const popupState = () => win.webContents.executeJavaScript(`(() => {
+    const a = document.querySelector('.detail-actions');
+    const f = document.querySelector('.detail-fav-row');
+    const cs = el => { const s = getComputedStyle(el);
+      return { opacity: Number(s.opacity), pe: s.pointerEvents }; };
+    return { actions: cs(a), fav: cs(f),
+      hoverCard: document.getElementById('detail-card').matches(':hover'),
+      atPoint: (() => { const r = document.getElementById('detail-card').getBoundingClientRect();
+        const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return el ? (el.id + '.' + el.className) : null; })() };
+  })()`);
+  for (const round of ['after-quit', 'after-alt-tab']) {
+    if (round === 'after-alt-tab') {
+      win.blur();
+      await new Promise(r => setTimeout(r, 250));
+      win.focus();
+      await new Promise(r => setTimeout(r, 250));
+      await mouseTo(60, 60); // re-enter from elsewhere, like alt-tab return
+    }
+    const g = polish.popupGeom;
+    await mouseTo(g.card.cx, g.card.cy);
+    let ps = await popupState();
+    for (let i = 0; i < 12 && ps.actions.opacity < 0.9; i++) {
+      await new Promise(r => setTimeout(r, 250));
+      await win.webContents.capturePage();
+      ps = await popupState();
+    }
+    if (ps.actions.opacity < 0.9 || ps.actions.pe !== 'auto')
+      fails.push('popup ' + round + ': not visible on card hover ' + JSON.stringify(ps));
+    // Step up across the 6px gap into the actions row.
+    for (let y = g.card.top - 2; y > g.actions.cy; y -= 3) await mouseTo(g.actions.cx, y);
+    await mouseTo(g.actions.cx, g.actions.cy);
+    await new Promise(r => setTimeout(r, 900));
+    await win.webContents.capturePage();
+    ps = await popupState();
+    if (ps.actions.opacity < 0.9 || ps.actions.pe !== 'auto')
+      fails.push('popup ' + round + ': disappeared crossing gap to actions ' + JSON.stringify(ps));
+    // Continue up into the favourite row.
+    for (let y = g.actions.top - 2; y > g.fav.cy; y -= 3) await mouseTo(g.fav.cx, y);
+    await mouseTo(g.fav.cx, g.fav.cy);
+    await new Promise(r => setTimeout(r, 900));
+    await win.webContents.capturePage();
+    ps = await popupState();
+    if (ps.fav.opacity < 0.9 || ps.fav.pe !== 'auto')
+      fails.push('popup ' + round + ': disappeared reaching fav row ' + JSON.stringify(ps));
+    console.log('popup ' + round + ':', JSON.stringify(ps));
+    if (round === 'after-quit') {
+      await win.webContents.capturePage();
+      await new Promise(r => setTimeout(r, 200));
+      fs.writeFileSync(path.join(SHOT_DIR, 'polish-popup-hover.png'),
+        (await win.webContents.capturePage()).toPNG());
+    }
+    await mouseTo(60, 300);
+    await new Promise(r => setTimeout(r, 600));
+  }
+  // Polish screenshots: shelf light/dark + gameplay bar/diamond.
+  for (const [dark, file] of [[false, 'polish-shelf-light.png'], [true, 'polish-shelf-dark.png']]) {
+    await win.webContents.executeJavaScript(`(() => {
+      document.body.dataset.uiDark = '${dark ? 1 : ''}';
+      window.BF.state.settings.binderDarkMode = ${dark};
+      document.body.classList.toggle('admin-dark', ${dark});
+      window.BF.showScreen('stage'); window.BF.renderSongList();
+    })()`);
+    await new Promise(r => setTimeout(r, 500));
+    await win.webContents.capturePage();
+    await new Promise(r => setTimeout(r, 200));
+    fs.writeFileSync(path.join(SHOT_DIR, file),
+      (await win.webContents.capturePage()).toPNG());
+  }
+  await win.webContents.executeJavaScript(`(() => {
+    document.body.dataset.uiDark = '';
+    window.BF.state.settings.binderDarkMode = false;
+    document.body.classList.remove('admin-dark');
+  })()`);
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));
     app.exit(1);
