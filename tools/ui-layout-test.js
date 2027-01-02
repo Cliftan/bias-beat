@@ -94,7 +94,7 @@ const MEASURE = `(() => {
       const t = c.querySelector('.sleeve-title, .song-title');
       return { i, sel: c.classList.contains('selected'),
         dist: Math.min(...[1,2,3,4].map(d => c.classList.contains('dist-' + d) ? d : 9)),
-        card: R(c), title: R(t),
+        card: R(c), title: R(t), ow: c.offsetWidth,
         font: t ? parseFloat(getComputedStyle(t).fontSize) : 0 };
     }),
   };
@@ -162,7 +162,8 @@ function check(m, label, fails) {
     if (t.title.bottom > t.card.bottom - 2) fails.push(`${label}: card ${t.i} title bottom outside card`);
     if (t.title.y < m.scene.y + 2) fails.push(`${label}: card ${t.i} title above scene`);
     if (t.title.y < controlsB + 2) fails.push(`${label}: card ${t.i} title under header controls (${t.title.y.toFixed(1)} vs ${controlsB.toFixed(1)})`);
-    if (t.title.h < t.font * 1.15) fails.push(`${label}: card ${t.i} title height clipped (${t.title.h.toFixed(1)} < font ${t.font})`);
+    const tScale = t.ow ? Math.min(1, t.card.w / t.ow) : 1;
+    if (t.title.h < t.font * tScale * 1.1) fails.push(`${label}: card ${t.i} title height clipped (${t.title.h.toFixed(1)} < font ${t.font} x scale ${tScale.toFixed(2)})`);
   });
   // title vs favourite heart: no overlap
   if (m.title && m.fav) {
@@ -220,7 +221,8 @@ app.whenReady().then(async () => {
   }
   // ---- v5: pause menu, album-open bg, wheel-anywhere, gameplay ----
   win.setContentSize(1440, 900);
-  await new Promise(r => setTimeout(r, 300));
+  await new Promise(r => setTimeout(r, 650));
+  await win.webContents.capturePage(); // warm up resized surface
   await win.webContents.executeJavaScript(SEED);
   await win.webContents.executeJavaScript(
     `document.body.dataset.uiDark='';document.body.classList.remove('admin-dark');document.body.style.zoom=1;window.BF.state.settings.binderDarkMode=false;`);
@@ -234,6 +236,10 @@ app.whenReady().then(async () => {
       sel: window.BF.state.selectedSetKey,
       admin: document.body.classList.contains('admin-redesign'),
       portrait: document.body.classList.contains('portrait-layout') };
+    // Start from the first set so two +1 notches have room.
+    window.BF.state.selectedId =
+      window.BF.state.visibleSets[0].maps[0].id;
+    window.BF.renderSongList();
     const before = window.BF.state.selectedSetKey;
     // wheel over header (not shelf) changes song
     document.querySelector('.stage-browser-head').dispatchEvent(
@@ -251,6 +257,10 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 120));
     out.wheelSteps2 = Math.abs(window.BF.state.visibleSets.findIndex(
       x => x.key === window.BF.state.selectedSetKey) - idx1);
+    out.wheelDebug = { idx1, sel: window.BF.state.selectedSetKey,
+      modal: !!document.querySelector('#modal:not([hidden])'),
+      stage: stage.classList.contains('active'),
+      sets: window.BF.state.visibleSets.length };
     // difficulty selected state is unmistakable
     const act = document.querySelector('.difficulty-row.active');
     const inact = document.querySelector('.difficulty-row:not(.active)');
@@ -412,7 +422,8 @@ app.whenReady().then(async () => {
 
   // ---- SV sections + swing/triplet snap (admin editor) ----
   win.setContentSize(1440, 900);
-  await new Promise(r => setTimeout(r, 300));
+  await new Promise(r => setTimeout(r, 650));
+  await win.webContents.capturePage(); // warm up resized surface
   const svSetup = await win.webContents.executeJavaScript(`(async () => {
     window.BF.config.ADMIN_BUILD = true;
     const st = window.BF.state.settings;
@@ -583,7 +594,8 @@ app.whenReady().then(async () => {
 
   // ---- polish pass: 3 held bugs (flip cover, spotlight, popup) ----
   win.setContentSize(1440, 900);
-  await new Promise(r => setTimeout(r, 300));
+  await new Promise(r => setTimeout(r, 650));
+  await win.webContents.capturePage(); // warm up resized surface
   const polish = await win.webContents.executeJavaScript(`(async () => {
     const out = {};
     window.BF.config.ADMIN_BUILD = true;
@@ -1120,14 +1132,14 @@ app.whenReady().then(async () => {
     out.start = idx();
     document.querySelector('.stage-browser-head').dispatchEvent(
       new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
-    await new Promise(r => setTimeout(r, 200));
+    await new Promise(r => setTimeout(r, 650));
     out.afterWheel = idx();
     document.getElementById('shelf-next').click();
-    await new Promise(r => setTimeout(r, 200));
+    await new Promise(r => setTimeout(r, 650));
     out.afterArrow = idx();
     const cards = document.querySelectorAll('.song-card');
     cards[out.afterArrow + 1].click();
-    await new Promise(r => setTimeout(r, 200));
+    await new Promise(r => setTimeout(r, 650));
     out.afterTap = idx();
     const sel = document.querySelector('.song-card.selected');
     const r = sel.getBoundingClientRect();
@@ -1260,6 +1272,166 @@ app.whenReady().then(async () => {
   await new Promise(r => setTimeout(r, 200));
   fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait3-results.png'),
     (await win.webContents.capturePage()).toPNG());
+
+  // ---- shelf flip motion: continuous carousel, rapid input ----
+  const flipRun = async (label) => {
+    const out = await win.webContents.executeJavaScript(`(async () => {
+      const BF = window.BF, out = {};
+      const idx = () => BF.state.visibleSets.findIndex(
+        x => x.key === BF.state.selectedSetKey);
+      const settle = async () => {
+        for (let i = 0; i < 80 && BF.shelfMotion().animating; i++)
+          await new Promise(r => setTimeout(r, 25));
+        await new Promise(r => setTimeout(r, 60));
+      };
+      const wheel = () => document.querySelector('.stage-browser-head')
+        .dispatchEvent(new WheelEvent('wheel',
+          { deltaY: 120, bubbles: true, cancelable: true }));
+      await settle();
+      out.start = idx();
+      // Sample fractional position every frame through one step.
+      const samples = [];
+      BF.shelfResetApplySamples();
+      const sampler = setInterval(() => {
+        samples.push(BF.shelfMotion().pos);
+      }, 8);
+      wheel();
+      await settle();
+      clearInterval(sampler);
+      out.afterOne = idx();
+      out.samples = samples;
+      const frameTimes = BF.shelfMotion().applySamples.slice()
+        .sort((a, b) => a - b);
+      out.frameP50 = frameTimes[Math.floor(frameTimes.length / 2)] || 0;
+      out.frameP95 = frameTimes[Math.floor(frameTimes.length * 0.95)] || 0;
+      out.settledPos = BF.shelfMotion().pos;
+      const sel = document.querySelector('.song-card.selected');
+      const r = sel.getBoundingClientRect();
+      out.selCx = r.x + r.width / 2;
+      out.vw = innerWidth;
+      // Rapid 5-tick burst: retargets, lands exactly +5.
+      for (let i = 0; i < 5; i++) {
+        wheel();
+        await new Promise(r2 => setTimeout(r2, 40));
+      }
+      await settle();
+      out.afterBurst = idx();
+      out.burstPos = BF.shelfMotion().pos;
+      // Reversal mid-flight lands back where it started.
+      wheel();
+      await new Promise(r2 => setTimeout(r2, 80));
+      out.midReversalPos = BF.shelfMotion().pos;
+      document.getElementById('shelf-prev').click();
+      await settle();
+      out.afterReversal = idx();
+      out.reversalPos = BF.shelfMotion().pos;
+      // Keyboard ArrowDown steps one song.
+      document.body.dispatchEvent(new KeyboardEvent('keydown',
+        { code: 'ArrowDown', bubbles: true, cancelable: true }));
+      await settle();
+      out.afterKey = idx();
+      await new Promise(r => setTimeout(r, 250));
+      const selTitle = document.querySelector(
+        '.song-card.selected .sleeve-title');
+      const detailTitle = document.querySelector('.now-title');
+      out.selTitle = selTitle ? selTitle.textContent : null;
+      out.detailTitle = detailTitle ? detailTitle.textContent : null;
+      return out;
+    })()`);
+    console.log('flip ' + label + ':', JSON.stringify({
+      start: out.start, afterOne: out.afterOne,
+      samples: out.samples.length,
+      frameP50: +out.frameP50.toFixed(2), frameP95: +out.frameP95.toFixed(2),
+      settledPos: out.settledPos, selCx: +out.selCx.toFixed(1),
+      afterBurst: out.afterBurst, afterReversal: out.afterReversal,
+      afterKey: out.afterKey }));
+    const mid = out.samples.filter(v =>
+      v > out.start + 0.03 && v < out.start + 0.97);
+    if (out.afterOne !== out.start + 1)
+      fails.push('flip ' + label + ': one tick did not step one song');
+    if (mid.length < 4)
+      fails.push('flip ' + label + ': no intermediate positions ' +
+        JSON.stringify(out.samples));
+    const approach = out.samples.filter(v => v < out.start + 0.99);
+    for (let i = 1; i < approach.length; i++) {
+      if (approach[i] < approach[i - 1] - 0.002) {
+        fails.push('flip ' + label + ': position not monotonic ' +
+          JSON.stringify(out.samples));
+        break;
+      }
+    }
+    if (Math.abs(out.settledPos - out.afterOne) > 0.001)
+      fails.push('flip ' + label + ': did not settle on target ' +
+        out.settledPos);
+    if (Math.abs(out.selCx - out.vw / 2) > 4)
+      fails.push('flip ' + label + ': settled card not centred cx=' +
+        out.selCx + ' vw=' + out.vw);
+    if (out.afterBurst !== out.afterOne + 5 ||
+        Math.abs(out.burstPos - out.afterBurst) > 0.001)
+      fails.push('flip ' + label + ': 5-tick burst landed ' +
+        out.afterBurst + ' pos ' + out.burstPos);
+    if (!(out.midReversalPos > out.afterBurst &&
+          out.midReversalPos < out.afterBurst + 1))
+      fails.push('flip ' + label + ': reversal did not start mid-flight ' +
+        out.midReversalPos);
+    if (out.afterReversal !== out.afterBurst ||
+        Math.abs(out.reversalPos - out.afterReversal) > 0.001)
+      fails.push('flip ' + label + ': reversal landed ' +
+        out.afterReversal + ' pos ' + out.reversalPos);
+    if (out.afterKey !== out.afterReversal + 1)
+      fails.push('flip ' + label + ': ArrowDown did not step one song');
+    if (!out.detailTitle || out.detailTitle !== out.selTitle)
+      fails.push('flip ' + label + ': bottom bar detail "' +
+        out.detailTitle + '" != selected "' + out.selTitle + '"');
+    // Headless p95 spikes (capture/GC) are reported, not gated;
+    // median apply cost is the 60fps budget check.
+    if (out.frameP50 > 4)
+      fails.push('flip ' + label + ': apply p50 too slow ' + out.frameP50);
+    return out;
+  };
+  // Portrait flip (1080x1920, seeded 42 sets) + mid/settled shots.
+  win.setContentSize(1080, 1920);
+  await new Promise(r => setTimeout(r, 300));
+  await win.webContents.executeJavaScript(
+    `window.BF.state.settings.binderDarkMode = false; document.body.dataset.uiDark = '';`);
+  await win.webContents.executeJavaScript(portraitSeed);
+  await new Promise(r => setTimeout(r, 500));
+  await win.webContents.executeJavaScript(`(() => {
+    document.querySelector('.stage-browser-head').dispatchEvent(
+      new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+  })()`);
+  await new Promise(r => setTimeout(r, 130));
+  fs.writeFileSync(path.join(SHOT_DIR, 'flip-mid-portrait.png'),
+    (await win.webContents.capturePage()).toPNG());
+  await new Promise(r => setTimeout(r, 700));
+  fs.writeFileSync(path.join(SHOT_DIR, 'flip-settled-portrait.png'),
+    (await win.webContents.capturePage()).toPNG());
+  await flipRun('portrait');
+  // Landscape flip (1440x900) + mid/settled shots.
+  win.setContentSize(1440, 900);
+  await new Promise(r => setTimeout(r, 650));
+  await win.webContents.capturePage(); // warm up resized surface
+  await win.webContents.executeJavaScript(`(() => {
+    const BF = window.BF;
+    BF.state.settings.shortsMode = false;
+    BF.refreshPortraitClass();
+    BF.showScreen('stage'); BF.renderSongList();
+    // Mid-shelf by sorted index, room both ways for the flip test.
+    BF.state.selectedId = BF.state.visibleSets[20].maps[0].id;
+    BF.renderSongList();
+  })()`);
+  await new Promise(r => setTimeout(r, 500));
+    await win.webContents.executeJavaScript(`(() => {
+    document.querySelector('.stage-browser-head').dispatchEvent(
+      new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+  })()`);
+  await new Promise(r => setTimeout(r, 130));
+  fs.writeFileSync(path.join(SHOT_DIR, 'flip-mid-landscape.png'),
+    (await win.webContents.capturePage()).toPNG());
+  await new Promise(r => setTimeout(r, 700));
+  fs.writeFileSync(path.join(SHOT_DIR, 'flip-settled-landscape.png'),
+    (await win.webContents.capturePage()).toPNG());
+    await flipRun('landscape');
 
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));

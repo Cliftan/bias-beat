@@ -649,9 +649,12 @@
    * click/arrow press. Returns false if a full render is needed. */
   let lastSelectAt = 0;
   let detailDebounce = null;
+  let detailPending = false;
   function tryUpdateSelectionUi() {
     const set = selectedSet();
-    const cards = [...document.querySelectorAll('.song-card')];
+    const cards = (shelfAnim.cards && shelfAnim.cards.length &&
+      shelfAnim.cards[0].isConnected)
+      ? shelfAnim.cards : [...document.querySelectorAll('.song-card')];
     if (!set || !cards.length || cards.length !== state.visibleSets.length) return false;
     const newCard = cards.find(c => c.dataset.setKey === set.key);
     if (!newCard) return false;
@@ -661,12 +664,14 @@
       card.classList.toggle('selected', isSel);
       for (let d = 0; d <= 4; d++) card.classList.toggle('dist-' + d, Math.min(Math.abs(idx - selIdx), 4) === d);
       card.style.zIndex = String(30 - Math.min(Math.abs(idx - selIdx), 10));
-      const charm = card.querySelector('.charm-chain');
-      if (isSel && !charm && adminRedesign()) {
+      // Charm chain lives on every toploader; the carousel fades
+      // it in/out with distance-to-centre so it never pops.
+      if (adminRedesign() && !(shelfAnim.charms && shelfAnim.charms[idx]) &&
+          !card.querySelector('.charm-chain')) {
         card.insertAdjacentHTML('beforeend', '<span class="charm-chain" aria-hidden="true">' +
           '<i class="charm-link"></i><i class="charm-heart">♡</i>' +
           '<i class="charm-note">♪</i><i class="charm-bunny">🐰</i></span>');
-      } else if (!isSel && charm) charm.remove();
+      }
       card.setAttribute('aria-selected', isSel ? 'true' : 'false');
       const chips = card.querySelector('.song-diff-chips');
       if (chips && !isSel) chips.remove();
@@ -677,36 +682,58 @@
       const main = newCard.querySelector('.song-main');
       if (main) { main.insertAdjacentHTML('beforeend', diffChipsHtml(set)); bindDiffChips(newCard, set); }
     }
-    // Rapid scrolling: don't rebuild detail/leaderboard/tint for
-    // every intermediate song — settle first (120ms), then render.
+    // Don't rebuild detail/leaderboard/tint mid-flip (DOM rebuild
+    // during the carousel animation is the jank source): debounce
+    // 120ms and wait for the shelf spring to settle first.
     const nowMs = performance.now();
-    if (nowMs - lastSelectAt < 150) {
+    if (adminRedesign()) {
+      detailPending = true; // rendered on spring settle, timer is backup
+      clearTimeout(detailDebounce);
+      const renderWhenSettled = () => {
+        if (shelfAnim.raf || shelfAnim.timer) {
+          detailDebounce = setTimeout(renderWhenSettled, 60);
+        } else renderDetail();
+      };
+      detailDebounce = setTimeout(renderWhenSettled, 120);
+    } else if (nowMs - lastSelectAt < 150) {
       clearTimeout(detailDebounce);
       detailDebounce = setTimeout(() => { renderDetail(); }, 120);
     } else {
       renderDetail();
     }
     lastSelectAt = nowMs;
+    // Bottom bar crossfades/slides with the flip instead of
+    // swapping content in one frame.
+    if (adminRedesign() && !shelfReducedMotion()) {
+      const bar = document.querySelector('.stage-detail-column');
+      if (bar && bar.animate) {
+        const anim = bar.animate(
+          [{ opacity: 0.45, transform: 'translateY(7px)' },
+           { opacity: 1, transform: 'translateY(0)' }],
+          { duration: 230, easing: 'cubic-bezier(.22,.9,.3,1)' });
+        setTimeout(() => { try { anim.cancel(); } catch (e) {} }, 300);
+      }
+    }
     updateKeysHint();
     updateShelfDecor(state.visibleSets.length, selIdx);
     prefetchCoversAround(selIdx);
     return true;
   }
-  /* Prefetch/decode covers ±2 around the selection so scrolling
+  /* Prefetch/decode covers ±3 around the selection so scrolling
    * never waits on a cover (placeholder gradient, no layout shift:
    * cover box is fixed-size). Priority-queued nearest-first. */
   function prefetchCoversAround(selIdx) {
     if (!adminRedesign()) return;
     // Cancel stale queued cover loads for songs scrolled past.
     const keep = new Set();
-    for (let i = selIdx - 2; i <= selIdx + 2; i++) {
+    for (let i = selIdx - 3; i <= selIdx + 3; i++) {
       if (state.visibleSets[i]) keep.add(state.visibleSets[i].rep.id);
     }
     for (let i = coverQueue.length - 1; i >= 0; i--) {
       if (!keep.has(coverQueue[i].map.id)) coverQueue.splice(i, 1);
     }
     const cards = document.querySelectorAll('.song-card');
-    for (let d = 2; d >= 0; d--) {
+    for (let d = 3; d >= 0; d--) {
       for (const i of (d === 0 ? [selIdx] : [selIdx - d, selIdx + d])) {
         const set = state.visibleSets[i];
         const card = cards[i];
@@ -733,7 +760,260 @@
     const keep = set.maps.find(m => m.id === state.selectedId);
     selectDifficulty(keep || set.maps[0], opts);
   }
-  function scrollSelectedIntoView() {
+  /* ---- Toploader Shelf carousel motion (admin redesign) ----
+   * Continuous fractional position springs to the selected index;
+   * every frame the row scrolls to the interpolated centre and
+   * each nearby card's scale/opacity/lift/rotation/charm is
+   * interpolated from its distance to centre. All cards share one
+   * layout size (selected = transform only), so nothing reflows
+   * or pops mid-flip. Rapid wheel/arrow/tap input retargets the
+   * spring from the current fractional position + velocity — no
+   * restart jump, no queue. Transform/opacity writes only, and
+   * only for cards within ±5 of centre (far cards styled once). */
+  const shelfAnim = { pos: null, target: 0, vel: 0, raf: 0, last: 0,
+    centres: null, listW: 0, count: -1, programmatic: false,
+    scrollBound: false, nativeTimer: 0, timer: 0, tickId: 0,
+    applyMs: 0, applySamples: [] };
+  function shelfReducedMotion() {
+    return document.body.classList.contains('reduce-motion') ||
+      document.body.classList.contains('effects-off');
+  }
+  function shelfAnchor(anchors, d) {
+    const a = Math.min(Math.abs(d), anchors.length - 1);
+    const lo = Math.floor(a), hi = Math.min(lo + 1, anchors.length - 1);
+    return anchors[lo] + (anchors[hi] - anchors[lo]) * (a - lo);
+  }
+  function shelfMeasure(list, cards) {
+    shelfAnim.centres = cards.map(c => c.offsetLeft + c.offsetWidth / 2);
+    shelfAnim.cards = cards;
+    shelfAnim.charms = cards.map(c => c.querySelector('.charm-chain'));
+    const dots = $('shelf-dots');
+    shelfAnim.dots = dots ? [...dots.children] : [];
+    shelfAnim.listW = list.clientWidth;
+    shelfAnim.count = cards.length;
+  }
+  function shelfApply(pos, opts) {
+    const t0 = performance.now();
+    const list = $('song-list');
+    if (!list) return;
+    let cards = shelfAnim.cards;
+    if (!cards || !cards.length || cards[0].parentNode !== list ||
+        shelfAnim.count !== list.children.length) {
+      cards = [...list.querySelectorAll('.song-card')];
+      if (!cards.length) return;
+      shelfMeasure(list, cards);
+    } else if (!shelfAnim.centres ||
+        shelfAnim.listW !== list.clientWidth ||
+        (opts && opts.remeasure)) shelfMeasure(list, cards);
+    const portrait = document.body.classList.contains('portrait-layout');
+    const scales = portrait ? [1, 0.80, 0.72, 0.66, 0.60]
+      : [1, 0.70, 0.63, 0.58, 0.54];
+    const opacities = portrait ? [1, 0.94, 0.82, 0.68, 0.55]
+      : [1, 0.92, 0.80, 0.66, 0.52];
+    const clamped = Math.max(0, Math.min(cards.length - 1, pos));
+    if (!opts || opts.scroll !== false) {
+      const lo = Math.floor(clamped);
+      const hi = Math.min(lo + 1, cards.length - 1);
+      const centre = shelfAnim.centres[lo] +
+        (shelfAnim.centres[hi] - shelfAnim.centres[lo]) * (clamped - lo);
+      shelfAnim.programmatic = true;
+      list.scrollLeft = centre - list.clientWidth / 2;
+      shelfAnim.lastScrollLeft = list.scrollLeft;
+      clearTimeout(shelfAnim.progTimer);
+      shelfAnim.progTimer = setTimeout(
+        () => { shelfAnim.programmatic = false; }, 60);
+    }
+    // Mid-flip arc: near-centre cards rise slightly with speed,
+    // settle back exactly onto the plank.
+    const arc = Math.min(Math.abs(shelfAnim.vel), 6) / 6 *
+      (portrait ? 16 : 9);
+    cards.forEach((card, idx) => {
+      const d = idx - pos;
+      const ad = Math.abs(d);
+      if (ad > 5) {
+        if (card.dataset.shelfFar !== '1') {
+          card.dataset.shelfFar = '1';
+          card.style.transform = 'scale(' + scales[4] + ')';
+          card.style.opacity = String(opacities[4]);
+          card.style.zIndex = '5';
+          const charm = shelfAnim.charms[idx];
+          if (charm) charm.style.opacity = '0';
+        }
+        return;
+      }
+      card.dataset.shelfFar = '';
+      const lift = -arc * Math.max(0, 1 - ad);
+      const rot = Math.max(-2, Math.min(2, d)) * 1.1;
+      card.style.transform = 'translateY(' + lift.toFixed(2) + 'px) ' +
+        'rotate(' + rot.toFixed(3) + 'deg) scale(' +
+        shelfAnchor(scales, d).toFixed(4) + ')';
+      card.style.opacity = shelfAnchor(opacities, d).toFixed(3);
+      const z = String(30 - Math.round(ad * 3));
+      if (card.style.zIndex !== z) card.style.zIndex = z;
+      const charm = shelfAnim.charms[idx];
+      if (charm) {
+        const near = Math.max(0, 1 - ad);
+        charm.style.opacity = near.toFixed(3);
+        charm.style.transform = 'translateY(' +
+          ((1 - near) * -10).toFixed(2) + 'px) scale(' +
+          (0.7 + 0.3 * near).toFixed(3) + ')';
+      }
+    });
+    // Dots swell toward the fractional position, not just on/off.
+    // Dots are rebuilt by updateShelfDecor on selection change;
+    // refresh the cache if the node set changed.
+    const dotsEl = $('shelf-dots');
+    if (dotsEl && (!shelfAnim.dots || !shelfAnim.dots.length ||
+        shelfAnim.dots[0].parentNode !== dotsEl)) {
+      shelfAnim.dots = [...dotsEl.children];
+    }
+    if (shelfAnim.dots && shelfAnim.dots.length) {
+      const total = cards.length;
+      const spacing = total <= 7 ? 1 : (total - 1) / 6;
+      shelfAnim.dots.forEach((dot, i) => {
+        const dotPos = total <= 7 ? i : i * spacing;
+        const near = Math.max(0, 1 - Math.abs(dotPos - pos) / spacing);
+        dot.style.transform = 'scale(' + (1 + 0.45 * near).toFixed(3) + ')';
+        dot.classList.toggle('on', near > 0.5);
+      });
+    }
+    shelfAnim.applyMs = performance.now() - t0;
+    shelfAnim.applySamples.push(shelfAnim.applyMs);
+    if (shelfAnim.applySamples.length > 240)
+      shelfAnim.applySamples.splice(0, 120);
+  }
+  function shelfCancelTick() {
+    cancelAnimationFrame(shelfAnim.raf);
+    clearTimeout(shelfAnim.timer);
+    shelfAnim.raf = 0; shelfAnim.timer = 0; shelfAnim.tickId++;
+  }
+  function shelfSchedule() {
+    // rAF when visible; a 16ms timer races it so the flip still
+    // progresses if rAF is throttled (background/headless).
+    const id = ++shelfAnim.tickId;
+    const fire = () => {
+      if (id !== shelfAnim.tickId) return;
+      shelfAnim.tickId++;
+      cancelAnimationFrame(shelfAnim.raf);
+      clearTimeout(shelfAnim.timer);
+      shelfAnim.raf = 0; shelfAnim.timer = 0;
+      shelfFrame(performance.now());
+    };
+    shelfAnim.raf = requestAnimationFrame(fire);
+    shelfAnim.timer = setTimeout(fire, 16);
+  }
+  function shelfFrame(now) {
+    shelfAnim.raf = 0; shelfAnim.timer = 0;
+    const dt = Math.min(0.05, Math.max(0.001,
+      (now - shelfAnim.last) / 1000 || 0.016));
+    shelfAnim.last = now;
+    // Spring: stiffness/damping settle one step in ~320ms with a
+    // whisper of overshoot; retargeting keeps velocity, so rapid
+    // ticks and reversals stay fluid.
+    const k = 175, c = 24.5;
+    const accel = k * (shelfAnim.target - shelfAnim.pos) -
+      c * shelfAnim.vel;
+    shelfAnim.vel += accel * dt;
+    shelfAnim.pos += shelfAnim.vel * dt;
+    if (Math.abs(shelfAnim.target - shelfAnim.pos) < 0.0012 &&
+        Math.abs(shelfAnim.vel) < 0.02) {
+      shelfAnim.pos = shelfAnim.target;
+      shelfAnim.vel = 0;
+      shelfApply(shelfAnim.pos);
+      if (detailPending) renderDetail();
+      return;
+    }
+    shelfApply(shelfAnim.pos);
+    shelfSchedule();
+  }
+  function shelfAnimateTo(idx, opts) {
+    opts = opts || {};
+    const list = $('song-list');
+    if (!list || !adminRedesign()) return;
+    shelfBindNativeScroll(list);
+    const count = list.querySelectorAll('.song-card').length;
+    if (!count) return;
+    idx = Math.max(0, Math.min(count - 1, idx));
+    shelfAnim.target = idx;
+    shelfAnim.applyMs = 0;
+    if (shelfAnim.pos === null || opts.instant || shelfReducedMotion()) {
+      shelfCancelTick();
+      shelfAnim.pos = idx; shelfAnim.vel = 0;
+      shelfApply(idx, { remeasure: true });
+      return;
+    }
+    // Long jumps (search/filter/PageUp/Down): slide in from a few
+    // cards out instead of flying through the whole collection.
+    if (Math.abs(idx - shelfAnim.pos) > 4) {
+      shelfAnim.pos = idx - Math.sign(idx - shelfAnim.pos) * 3;
+      shelfAnim.vel = 0;
+    }
+    if (!shelfAnim.raf && !shelfAnim.timer) {
+      shelfAnim.last = performance.now();
+      shelfSchedule();
+    }
+  }
+  /* Native drag/scrollbar/touch pan: cards follow the scroll with
+   * the same interpolation, then selection snaps to the card that
+   * landed in the centre. */
+  function shelfPosFromScroll(list) {
+    const cards = [...list.querySelectorAll('.song-card')];
+    if (!cards.length) return null;
+    if (!shelfAnim.centres || shelfAnim.count !== cards.length ||
+        shelfAnim.listW !== list.clientWidth) shelfMeasure(list, cards);
+    const centre = list.scrollLeft + list.clientWidth / 2;
+    const cs = shelfAnim.centres;
+    if (centre <= cs[0]) return 0;
+    if (centre >= cs[cs.length - 1]) return cs.length - 1;
+    let lo = 0;
+    while (lo < cs.length - 2 && cs[lo + 1] < centre) lo++;
+    return lo + (centre - cs[lo]) / Math.max(1, cs[lo + 1] - cs[lo]);
+  }
+  function shelfSyncFromScroll() {
+    const list = $('song-list');
+    if (!list || !adminRedesign()) return;
+    const pos = shelfPosFromScroll(list);
+    if (pos === null) return;
+    shelfCancelTick();
+    shelfAnim.pos = pos; shelfAnim.vel = 0;
+    shelfApply(pos, { scroll: false });
+  }
+  function shelfSnapToNearest() {
+    if (shelfAnim.pos === null) return;
+    const idx = Math.round(shelfAnim.pos);
+    const set = state.visibleSets[idx];
+    if (set && set.key !== state.selectedSetKey) {
+      selectSet(set, { previewDelay: 150 });
+    } else shelfAnimateTo(idx);
+  }
+  function shelfBindNativeScroll(list) {
+    if (shelfAnim.scrollBound) return;
+    shelfAnim.scrollBound = true;
+    list.addEventListener('scroll', () => {
+      if (!adminRedesign() || shelfAnim.programmatic ||
+          shelfAnim.raf || shelfAnim.timer) return;
+      // Late-delivered events from our own scrollLeft writes
+      // (headless/background) must not read as a native drag.
+      if (shelfAnim.lastScrollLeft !== undefined &&
+          Math.abs(list.scrollLeft - shelfAnim.lastScrollLeft) <= 1) return;
+      shelfSyncFromScroll();
+      clearTimeout(shelfAnim.nativeTimer);
+      shelfAnim.nativeTimer = setTimeout(shelfSnapToNearest, 150);
+    }, { passive: true });
+  }
+  window.BF.shelfMotion = () => ({ pos: shelfAnim.pos,
+    target: shelfAnim.target, vel: shelfAnim.vel,
+    animating: !!(shelfAnim.raf || shelfAnim.timer),
+    applyMs: shelfAnim.applyMs,
+    applySamples: shelfAnim.applySamples.slice(),
+    centres: shelfAnim.centres ? shelfAnim.centres.slice() : null,
+    listW: shelfAnim.listW });
+  window.BF.shelfResetApplySamples = () => {
+    shelfAnim.applySamples.length = 0;
+  };
+  window.BF.shelfSyncFromScroll = shelfSyncFromScroll;
+  window.BF.shelfSnapToNearest = shelfSnapToNearest;
+  function scrollSelectedIntoView(opts) {
     const el = document.querySelector('.song-card.selected');
     const list = $('song-list');
     if (!el || !list) return;
@@ -741,7 +1021,8 @@
       // Centre the hero toploader in the shelf row only — never
       // scrollIntoView, which also scrolls the page/screen in
       // portrait and left the selected card off-frame on entry.
-      list.scrollLeft = el.offsetLeft - (list.clientWidth - el.offsetWidth) / 2;
+      const cards = [...list.querySelectorAll('.song-card')];
+      shelfAnimateTo(cards.indexOf(el), opts);
     } else if (el.scrollIntoView) {
       el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'auto' });
     }
@@ -869,9 +1150,9 @@
           '<div class="song-best">' + (set.best
             ? '<div class="grade grade-' + set.best.grade + '">' + set.best.grade + '</div>'
             : '') + '</div>' +
-          (isSel ? '<span class="charm-chain" aria-hidden="true">' +
+          '<span class="charm-chain" aria-hidden="true">' +
             '<i class="charm-link"></i><i class="charm-heart">♡</i>' +
-            '<i class="charm-note">♪</i><i class="charm-bunny">🐰</i></span>' : '');
+            '<i class="charm-note">♪</i><i class="charm-bunny">🐰</i></span>';
       } else card.innerHTML =
         '<div class="song-cover" style="' + coverStyle(map) + '"><span>' + coverLetter(map) + '</span></div>' +
         '<div class="song-main"><div class="song-title">' + escapeHtml(map.title) + '</div>' +
@@ -911,8 +1192,11 @@
       applyCoverBackground(card.querySelector('.song-cover'), map);
     });
     list.appendChild(frag);
+    shelfAnim.centres = null; shelfAnim.cards = null; // remeasure on apply
     updateShelfDecor(sets.length, selIdx);
-    scrollSelectedIntoView();
+    // Full re-render (search/filter/return to shelf): land centred
+    // instantly; stepping between songs animates via selectSet.
+    scrollSelectedIntoView({ instant: true });
     renderDetail();
     updateKeysHint();
     updateDailySpotlight();
@@ -1171,6 +1455,7 @@
 
   let lastDetailSetKey = null;
   function renderDetail() {
+    detailPending = false;
     const map = selectedMap();
     const set = selectedSet();
     const el = $('detail-card');
@@ -2538,6 +2823,9 @@
   document.addEventListener('pointerup', () => {
     if (dragScroll && dragScroll.moved) {
       suppressClickUntil = Date.now() + 250;
+      // Dragged shelf settles on the card nearest centre.
+      if (dragScroll.horizontal && window.BF.shelfSnapToNearest)
+        window.BF.shelfSnapToNearest();
     }
     dragScroll = null;
   }, true);

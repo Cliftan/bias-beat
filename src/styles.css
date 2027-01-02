@@ -3635,3 +3635,66 @@ body.admin-redesign.admin-dark.portrait-layout .section-chips {
   background: linear-gradient(165deg, rgba(52,30,76,.97), rgba(38,32,80,.96));
   border-color: rgba(255,143,184,.45); color: #c9a8c8;
 }
+
+/* ===== Shelf carousel motion (beta.39) =====
+   Every toploader shares ONE layout size; the hero size is the
+   layout size and neighbours shrink by transform only (JS
+   interpolates scale/opacity/lift/rotation from fractional
+   distance-to-centre each frame). No width/height change on
+   selection = no reflow, no pop, scroll positions stay stable
+   while flipping. Pitch (width + negative margin) matches the
+   old selected-to-neighbour centre distance. */
+body.admin-redesign .song-list {
+  scroll-snap-type: none; overflow-anchor: none;
+  /* The carousel drives scrollLeft per frame; CSS smooth
+     scrolling would lag/fight every write. */
+  scroll-behavior: auto;
+}
+body.admin-redesign .song-card {
+  width: 292px; height: min(498px, 100%); margin-left: -92px;
+  transition: none; transform-origin: 50% 100%;
+}
+body.admin-redesign .song-card:first-child { margin-left: 0; }
+body.admin-redesign .song-card.selected {
+  width: 292px; height: min(498px, 100%); transform: none;
+}
+body.admin-redesign .song-card:hover { transform: none; opacity: 1; }
+body.admin-redesign .song-card.dist-1,
+body.admin-redesign .song-card.dist-2,
+body.admin-redesign .song-card.dist-3,
+body.admin-redesign .song-card.dist-4 { transform: none; }
+/* Title/meta/strip at hero size on every card; transform scale
+   makes neighbours read smaller, with no font-size pop. */
+body.admin-redesign .sleeve-title { font-size: 22px; }
+body.admin-redesign .charm-chain { opacity: 0; }
+body.admin-redesign .song-card.selected .charm-chain { opacity: 1; }
+body.admin-redesign .shelf-dots i { transition: background .18s ease; }
+body.admin-redesign.portrait-layout .song-card {
+  width: calc(560 * var(--u));
+  height: min(calc(980 * var(--u)), 100%);
+  margin-left: calc(-138 * var(--u));
+  transition: none;
+}
+body.admin-redesign.portrait-layout .song-card:first-child { margin-left: 0; }
+body.admin-redesign.portrait-layout .song-card.selected {
+  width: calc(560 * var(--u));
+  height: min(calc(980 * var(--u)), 100%);
+  transform: none;
+}
+body.admin-redesign.portrait-layout .song-card:hover { transform: none; }
+body.admin-redesign.portrait-layout .song-card.dist-1,
+body.admin-redesign.portrait-layout .song-card.dist-2,
+body.admin-redesign.portrait-layout .song-card.dist-3,
+body.admin-redesign.portrait-layout .song-card.dist-4 { transform: none; }
+body.admin-redesign.portrait-layout .sleeve-title,
+body.admin-redesign.portrait-layout .song-card.selected .sleeve-title {
+  font-size: calc(44 * var(--u));
+}
+body.admin-redesign.portrait-layout .song-meta,
+body.admin-redesign.portrait-layout .song-card.selected .song-meta {
+  font-size: calc(34 * var(--u));
+}
+body.admin-redesign.portrait-layout .sleeve-strip,
+body.admin-redesign.portrait-layout .song-card.selected .sleeve-strip {
+  font-size: calc(30 * var(--u)); padding: calc(14 * var(--u)) calc(22 * var(--u));
+}

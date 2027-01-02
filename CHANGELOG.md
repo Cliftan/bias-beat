@@ -2,6 +2,20 @@
 
 ## Unreleased (pending test)
 
+- Admin 2.0: Toploader Shelf flipping is now a continuous
+  carousel. A fractional position springs to the selected song
+  (~320ms) and every card's scale/opacity/lift/rotation/charm
+  interpolates from its distance to centre each frame; all cards
+  share one layout size (hero size is transform-only), so nothing
+  resizes or pops mid-flip. Rapid wheel/arrow/key/tap input
+  retargets mid-flight with velocity kept (one tick still = one
+  song, reversals clean, long jumps slide in from a few cards
+  out); drag/scrollbar/touch pan follows the same interpolation
+  and snaps to the centred card. Bottom bar crossfades and its
+  detail rebuild waits for the flip to settle; covers prefetch
+  ±3. Fixed CSS smooth scrolling on the shelf list fighting
+  every scroll write. Reduce motion / Effects Off = instant.
+
 - Admin 2.0: tall-window layout polish. The Toploader Shelf now
   has a designed tall composition (hero toploader centred on the
   plank, neighbours peeking in, stacked search/filters, bottom
