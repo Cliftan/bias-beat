@@ -3124,10 +3124,10 @@ body.theme-switching *::after { transition: none !important; }
      search + filters stacked -> ONE hero toploader standing on
      the plank, neighbours peeking in from both sides, arrows at
      card height -> dots/hint row -> now-playing bar (title,
-     difficulty pills, thumb-sized PLAY) + mods, all above the
-     caption safe zone -> a branded footer that fills the caption
-     zone itself (platform UI overlays it; it reads as a watermark
-     around the caption, never as empty pink).
+     difficulty pills, thumb-sized PLAY) + mods anchored near the
+     bottom -> a slim brand strip at the very bottom. Existing
+     elements are scaled/spread to fill the whole page; nothing
+     extra is added to fill space.
    Everything scales with --u (1px at 1080 wide, 2/3 at 720), so
    1080x1920 and 720x1280 keep identical proportions. Static
    gradients only, no backdrop-filter, transform/opacity motion. */
@@ -3135,10 +3135,10 @@ body.theme-switching *::after { transition: none !important; }
    the shelf gets the height. Profile/tag return in landscape. */
 body.admin-redesign.portrait-layout #topbar {
   flex-wrap: nowrap; gap: calc(18 * var(--u)); align-items: center;
-  padding: calc(16 * var(--u)) calc(28 * var(--u)) calc(14 * var(--u));
+  padding: calc(20 * var(--u)) calc(28 * var(--u)) calc(16 * var(--u));
 }
 body.admin-redesign.portrait-layout .brand { flex: 0 0 auto; }
-body.admin-redesign.portrait-layout .brand-name { font-size: calc(38 * var(--u)); white-space: nowrap; }
+body.admin-redesign.portrait-layout .brand-name { font-size: calc(42 * var(--u)); white-space: nowrap; }
 body.admin-redesign.portrait-layout .brand-tag,
 body.admin-redesign.portrait-layout .profile-card { display: none; }
 body.admin-redesign.portrait-layout .topnav {
@@ -3146,8 +3146,8 @@ body.admin-redesign.portrait-layout .topnav {
 }
 body.admin-redesign.portrait-layout .nav-btn {
   flex: 1 1 0; min-width: 0;
-  height: calc(58 * var(--u)); min-height: calc(58 * var(--u));
-  font-size: calc(23 * var(--u)); padding: 0 calc(4 * var(--u));
+  height: calc(64 * var(--u)); min-height: calc(64 * var(--u));
+  font-size: calc(24 * var(--u)); padding: 0 calc(4 * var(--u));
 }
 body.admin-redesign.portrait-layout .btn,
 body.admin-redesign.portrait-layout .daily-tile {
@@ -3161,8 +3161,8 @@ body.admin-redesign.portrait-layout .btn.small {
 
 /* Stage column: shelf scene fills, detail bar + footer below it */
 body.admin-redesign.portrait-layout #screen-stage.active {
-  display: flex; flex-direction: column; gap: calc(14 * var(--u));
-  overflow: hidden; padding: calc(16 * var(--u)) calc(24 * var(--u)) 0;
+  display: flex; flex-direction: column; gap: calc(16 * var(--u));
+  overflow: hidden; padding: calc(18 * var(--u)) calc(24 * var(--u)) 0;
 }
 body.admin-redesign.portrait-layout .stage-browser {
   order: 1; flex: 1 1 auto; min-height: 0;
@@ -3171,129 +3171,52 @@ body.admin-redesign.portrait-layout .stage-browser {
 }
 body.admin-redesign.portrait-layout .stage-detail-column {
   order: 2; flex: 0 0 auto; display: flex; flex-direction: column;
-  gap: calc(12 * var(--u)); padding: 0; overflow: visible;
+  gap: calc(14 * var(--u)); padding: 0; overflow: visible;
 }
-/* Binder footer: real content (stats + mini toploaders) fills the
-   caption zone — no empty branded void. Decorative/clickable cards
-   may sit under platform caption UI; PLAY/search stay above it.
-   Hidden outside the admin portrait redesign. */
-.portrait-footer { display: none; }
-body.admin-redesign.portrait-layout .portrait-footer {
-  position: relative; flex: 0 0 auto; overflow: hidden;
-  display: flex; flex-direction: column; justify-content: flex-end;
-  gap: calc(10 * var(--u));
-  height: calc(330 * var(--u));
-  padding: calc(12 * var(--u)) calc(26 * var(--u)) calc(30 * var(--u));
-  border-radius: calc(28 * var(--u));
-  background:
-    radial-gradient(calc(560 * var(--u)) calc(220 * var(--u)) at 50% -10%,
-      rgba(255,183,213,.75), transparent 68%),
-    radial-gradient(calc(360 * var(--u)) calc(180 * var(--u)) at 8% 30%,
-      rgba(216,180,254,.55), transparent 70%),
-    radial-gradient(calc(360 * var(--u)) calc(180 * var(--u)) at 94% 24%,
-      rgba(255,214,232,.7), transparent 70%),
-    linear-gradient(180deg, rgba(255,240,246,.92), rgba(243,225,250,.96));
-  border: 2px solid rgba(216,150,200,.55);
-  color: #5b2b52;
-}
-body.admin-redesign.shorts-mode .portrait-footer {
-  height: var(--safe-bottom);
-}
-body.admin-redesign.admin-dark.portrait-layout .portrait-footer {
-  background:
-    radial-gradient(calc(560 * var(--u)) calc(220 * var(--u)) at 50% -10%,
-      rgba(255,92,158,.38), transparent 68%),
-    radial-gradient(calc(360 * var(--u)) calc(180 * var(--u)) at 8% 30%,
-      rgba(139,92,246,.4), transparent 70%),
-    linear-gradient(180deg, rgba(52,30,76,.96), rgba(38,32,80,.97));
-  border-color: rgba(255,143,184,.45); color: #ffd6e8;
-}
-/* wooden plank continuation along the very bottom edge */
-body.admin-redesign.portrait-layout .portrait-footer::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
-  height: calc(22 * var(--u)); pointer-events: none;
-  background: linear-gradient(180deg, #e8b98a, #c98d5f 55%, #a96f45);
-  box-shadow: 0 calc(-4 * var(--u)) calc(14 * var(--u)) rgba(120,70,40,.35);
-}
-.portrait-footer-brand {
-  display: flex; align-items: baseline; justify-content: center;
-  gap: calc(18 * var(--u)); text-align: center;
-}
-.portrait-footer-brand b {
-  font-size: calc(34 * var(--u)); font-weight: 900;
-  letter-spacing: calc(3 * var(--u));
-}
-.portrait-footer-brand span {
-  font-size: calc(24 * var(--u)); font-weight: 700; opacity: .75;
-}
-.portrait-footer-stats {
-  display: flex; justify-content: center; gap: calc(12 * var(--u));
-  flex-wrap: wrap;
-}
-.portrait-footer-stats span {
-  padding: calc(6 * var(--u)) calc(20 * var(--u));
-  border-radius: 999px; font-size: calc(24 * var(--u)); font-weight: 800;
-  background: rgba(255,255,255,.72);
-  border: 1.5px solid rgba(216,150,200,.65);
-}
-body.admin-dark .portrait-footer-stats span {
-  background: rgba(255,214,232,.14); border-color: rgba(255,143,184,.5);
-}
-.portrait-footer-cards {
-  display: grid; grid-template-columns: repeat(3, 1fr);
-  gap: calc(16 * var(--u)); align-items: end;
-}
-.portrait-mini {
-  position: relative; min-width: 0; text-align: left; cursor: pointer;
-  display: flex; flex-direction: column; gap: calc(6 * var(--u));
-  padding: calc(12 * var(--u)) calc(16 * var(--u)) calc(10 * var(--u));
-  border-radius: calc(22 * var(--u));
-  background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(255,240,246,.92));
-  border: 2px solid rgba(216,150,200,.7);
-  box-shadow: 0 calc(10 * var(--u)) calc(24 * var(--u)) rgba(160,74,125,.22);
-  color: #472145; font: inherit;
-}
-body.admin-dark .portrait-mini {
-  background: linear-gradient(180deg, rgba(82,48,110,.95), rgba(52,46,104,.95));
-  border-color: rgba(255,143,184,.55); color: #ffe3f0;
-}
-.portrait-mini small {
-  font-size: calc(21 * var(--u)); font-weight: 900;
-  letter-spacing: calc(1.5 * var(--u)); text-transform: uppercase;
-  color: #c22e76; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis;
-}
-body.admin-dark .portrait-mini small { color: #ffb7d5; }
-.portrait-mini-cover {
-  width: 100%; box-sizing: border-box; flex: 0 0 auto;
-  height: calc(62 * var(--u)); border-radius: calc(14 * var(--u));
+/* Slim brand strip at the very bottom (existing line only — no
+   added content). The shelf + bottom bar above it are scaled to
+   fill the rest of the page, so this never reads as a void. */
+body.admin-redesign.portrait-layout .stage-detail-column::after {
+  content: "♡ BIAS BEAT ♡   Toploader Shelf — pick your bias stage";
+  flex: 0 0 auto; height: calc(64 * var(--u));
   display: flex; align-items: center; justify-content: center;
-  font-size: calc(44 * var(--u)); font-weight: 900; color: #fff;
-  background-size: cover; background-position: center;
-  text-shadow: 0 2px 10px rgba(0,0,0,.35);
+  text-align: center; white-space: nowrap; overflow: hidden;
+  font-size: calc(28 * var(--u)); font-weight: 900;
+  letter-spacing: calc(2 * var(--u)); color: rgba(160,74,125,.65);
+  border-radius: calc(24 * var(--u));
+  background:
+    radial-gradient(calc(560 * var(--u)) calc(120 * var(--u)) at 50% 0%,
+      rgba(255,183,213,.55), transparent 70%),
+    linear-gradient(180deg, rgba(255,240,246,.85), rgba(243,225,250,.92));
+  border: 2px solid rgba(216,150,200,.45);
+  pointer-events: none;
 }
-.portrait-mini b, .portrait-mini span {
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+body.admin-redesign.admin-dark.portrait-layout .stage-detail-column::after {
+  color: rgba(255,183,213,.7);
+  background:
+    radial-gradient(calc(560 * var(--u)) calc(120 * var(--u)) at 50% 0%,
+      rgba(255,92,158,.3), transparent 70%),
+    linear-gradient(180deg, rgba(52,30,76,.92), rgba(38,32,80,.94));
+  border-color: rgba(255,143,184,.4);
 }
-.portrait-mini b { font-size: calc(27 * var(--u)); line-height: 1.15; }
-.portrait-mini span { font-size: calc(23 * var(--u)); opacity: .75; }
 
 /* Header: title + Daily Spotlight, hero actions, stacked filters */
 body.admin-redesign.portrait-layout .stage-browser-head {
   position: relative; z-index: 7; flex: 0 0 auto;
-  padding: calc(22 * var(--u)) calc(30 * var(--u)) 0;
+  padding: calc(28 * var(--u)) calc(34 * var(--u)) 0;
   align-items: flex-start;
 }
 body.admin-redesign.portrait-layout .stage-browser-head h1 {
-  font-size: calc(44 * var(--u)); line-height: 1.05;
+  font-size: calc(52 * var(--u)); line-height: 1.05;
 }
 body.admin-redesign.portrait-layout .stage-browser-head h1::after {
-  font-size: calc(24 * var(--u)); margin-top: calc(2 * var(--u));
+  font-size: calc(27 * var(--u)); margin-top: calc(4 * var(--u));
 }
 body.admin-redesign.portrait-layout #stage-count { display: none; }
 body.admin-redesign.portrait-layout .daily-tile {
-  flex: 0 1 auto; max-width: 58%; font-size: calc(24 * var(--u));
-  padding: 0 calc(28 * var(--u)); margin-top: calc(4 * var(--u));
+  flex: 0 1 auto; max-width: 58%; height: calc(72 * var(--u));
+  min-height: calc(72 * var(--u)); font-size: calc(26 * var(--u));
+  padding: 0 calc(30 * var(--u)); margin-top: calc(6 * var(--u));
 }
 body.admin-redesign.portrait-layout .daily-tile b {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
@@ -3304,42 +3227,42 @@ body.admin-redesign.portrait-layout .daily-tile b {
 body.admin-redesign.portrait-layout .hero-actions { display: none; }
 body.admin-redesign.portrait-layout .filters {
   position: relative; z-index: 7; flex: 0 0 auto;
-  right: auto; top: auto; margin: calc(18 * var(--u)) calc(30 * var(--u)) 0;
+  right: auto; top: auto; margin: calc(24 * var(--u)) calc(34 * var(--u)) 0;
   display: grid; grid-template-columns: 1fr 1fr 1fr;
-  gap: calc(12 * var(--u)); align-items: center;
+  gap: calc(14 * var(--u)); align-items: center;
 }
 body.admin-redesign.portrait-layout .filters input[type="search"] {
   grid-column: 1 / -1; width: auto; min-width: 0;
-  height: calc(62 * var(--u)); min-height: calc(62 * var(--u));
-  font-size: calc(25 * var(--u)); padding: 0 calc(28 * var(--u));
+  height: calc(72 * var(--u)); min-height: calc(72 * var(--u));
+  font-size: calc(27 * var(--u)); padding: 0 calc(30 * var(--u));
 }
 body.admin-redesign.portrait-layout .filters select {
   width: auto; min-width: 0;
-  height: calc(58 * var(--u)); min-height: calc(58 * var(--u));
-  font-size: calc(23 * var(--u)); padding: 0 calc(18 * var(--u));
+  height: calc(66 * var(--u)); min-height: calc(66 * var(--u));
+  font-size: calc(25 * var(--u)); padding: 0 calc(20 * var(--u));
 }
 
 /* Shelf: hero toploader on the plank, neighbours peeking.
    The plank sits one dots-row above the scene bottom; cards stand
    exactly on it (list bottom padding = plank top offset). */
 body.admin-redesign.portrait-layout .stage-browser::before {
-  bottom: calc(64 * var(--u)); height: calc(40 * var(--u)); z-index: 1;
+  bottom: calc(72 * var(--u)); height: calc(44 * var(--u)); z-index: 1;
 }
 body.admin-redesign.portrait-layout .stage-browser::after {
-  bottom: calc(48 * var(--u)); height: calc(16 * var(--u)); z-index: 1;
+  bottom: calc(54 * var(--u)); height: calc(18 * var(--u)); z-index: 1;
 }
 body.admin-redesign.portrait-layout .song-list {
   position: relative; left: auto; right: auto; top: auto; bottom: auto;
   flex: 1 1 auto; min-height: 0; z-index: 2;
   display: flex; flex-direction: row; align-items: flex-end;
   overflow-x: auto; overflow-y: hidden; gap: 0;
-  padding: calc(18 * var(--u)) calc(50% - 252 * var(--u)) calc(104 * var(--u));
+  padding: calc(24 * var(--u)) calc(50% - 280 * var(--u)) calc(112 * var(--u));
   scroll-snap-type: x proximity; scrollbar-width: none;
   touch-action: pan-x; overscroll-behavior: contain;
 }
 body.admin-redesign.portrait-layout .song-card {
-  width: calc(410 * var(--u));
-  height: min(calc(680 * var(--u)), calc(100% - 70 * var(--u)));
+  width: calc(452 * var(--u));
+  height: min(calc(860 * var(--u)), calc(100% - 80 * var(--u)));
   min-height: 0; margin-left: calc(-84 * var(--u));
   padding: calc(30 * var(--u)) calc(22 * var(--u)) calc(20 * var(--u));
   border-radius: calc(30 * var(--u));
@@ -3347,8 +3270,8 @@ body.admin-redesign.portrait-layout .song-card {
 }
 body.admin-redesign.portrait-layout .song-card:first-child { margin-left: 0; }
 body.admin-redesign.portrait-layout .song-card.selected {
-  width: calc(504 * var(--u));
-  height: min(calc(812 * var(--u)), 100%);
+  width: calc(560 * var(--u));
+  height: min(calc(980 * var(--u)), 100%);
   min-height: 0; transform: none;
 }
 body.admin-redesign.portrait-layout .song-card.selected:hover { transform: none; }
@@ -3365,7 +3288,7 @@ body.admin-redesign.portrait-layout .song-card.selected .sleeve-title {
   padding: 0; font-size: calc(31 * var(--u)); line-height: 1.25;
 }
 body.admin-redesign.portrait-layout .song-card.selected .sleeve-title {
-  font-size: calc(40 * var(--u));
+  font-size: calc(44 * var(--u));
 }
 body.admin-redesign.portrait-layout .song-cover {
   flex: 1 1 auto; min-height: 0; width: 100%; height: auto;
@@ -3382,23 +3305,23 @@ body.admin-redesign.portrait-layout .sleeve-bias {
 body.admin-redesign.portrait-layout .song-main { padding-top: calc(16 * var(--u)); }
 body.admin-redesign.portrait-layout .song-meta { font-size: calc(26 * var(--u)); }
 body.admin-redesign.portrait-layout .song-card.selected .song-meta {
-  font-size: calc(31 * var(--u));
+  font-size: calc(34 * var(--u));
 }
 body.admin-redesign.portrait-layout .sleeve-strip {
   margin-top: calc(12 * var(--u)); padding: calc(12 * var(--u)) calc(20 * var(--u));
   font-size: calc(24 * var(--u)); gap: calc(10 * var(--u));
 }
 body.admin-redesign.portrait-layout .song-card.selected .sleeve-strip {
-  font-size: calc(28 * var(--u));
+  font-size: calc(30 * var(--u)); padding: calc(14 * var(--u)) calc(22 * var(--u));
 }
 body.admin-redesign.portrait-layout .fav-btn {
-  top: auto; bottom: calc(148 * var(--u)); right: calc(30 * var(--u));
+  top: auto; bottom: calc(164 * var(--u)); right: calc(32 * var(--u));
   background: rgba(255,240,246,.97);
   width: calc(62 * var(--u)); height: calc(62 * var(--u));
   font-size: calc(30 * var(--u));
 }
 body.admin-redesign.portrait-layout .song-best {
-  left: calc(30 * var(--u)); top: calc(152 * var(--u));
+  left: calc(32 * var(--u)); top: calc(168 * var(--u));
 }
 body.admin-redesign.portrait-layout .song-best .grade {
   width: calc(62 * var(--u)); height: calc(62 * var(--u));
@@ -3418,58 +3341,58 @@ body.admin-redesign.portrait-layout .charm-bunny { font-size: calc(64 * var(--u)
 
 /* Decor placed on the portrait wall, clear of controls */
 body.admin-redesign.portrait-layout .bow-tl {
-  left: calc(2 * var(--u)); top: auto; bottom: calc(556 * var(--u));
-  width: calc(124 * var(--u)); z-index: 6;
+  left: calc(0 * var(--u)); top: auto; bottom: calc(905 * var(--u));
+  width: calc(104 * var(--u)); z-index: 6;
 }
 body.admin-redesign.portrait-layout .bow-bl { display: none; }
 body.admin-redesign.portrait-layout .shelf-sparkles {
-  right: calc(30 * var(--u)); top: auto; bottom: calc(576 * var(--u));
+  right: calc(26 * var(--u)); top: auto; bottom: calc(925 * var(--u));
   font-size: calc(30 * var(--u)); letter-spacing: calc(16 * var(--u));
 }
 body.admin-redesign.portrait-layout .shelf-bunny { display: none; }
 body.admin-redesign.portrait-layout .shelf-faves {
-  left: calc(26 * var(--u)); bottom: calc(16 * var(--u));
+  left: calc(28 * var(--u)); bottom: calc(18 * var(--u));
   font-size: calc(22 * var(--u)); padding: calc(8 * var(--u)) calc(20 * var(--u));
 }
 body.admin-redesign.portrait-layout .shelf-dots {
-  left: 50%; right: auto; bottom: calc(22 * var(--u));
+  left: 50%; right: auto; bottom: calc(24 * var(--u));
   transform: translateX(-50%); gap: calc(12 * var(--u));
 }
 body.admin-redesign.portrait-layout .shelf-dots i {
   width: calc(14 * var(--u)); height: calc(14 * var(--u));
 }
 body.admin-redesign.portrait-layout .shelf-scroll-hint {
-  left: auto; right: calc(30 * var(--u)); bottom: calc(18 * var(--u));
+  left: auto; right: calc(32 * var(--u)); bottom: calc(20 * var(--u));
   font-size: calc(23 * var(--u));
 }
 body.admin-redesign.portrait-layout .shelf-arrow {
-  top: auto; bottom: calc(336 * var(--u)); transform: none;
-  width: calc(84 * var(--u)); height: calc(84 * var(--u));
+  top: auto; bottom: calc(524 * var(--u)); transform: none;
+  width: calc(92 * var(--u)); height: calc(92 * var(--u));
   font-size: calc(52 * var(--u)); z-index: 8;
 }
 body.admin-redesign.portrait-layout #shelf-prev { left: calc(18 * var(--u)); }
 body.admin-redesign.portrait-layout #shelf-next { right: calc(18 * var(--u)); }
 
-/* Bottom now-playing bar: title row, difficulty pills, PLAY.
-   The whole column ends above the caption safe zone (footer). */
+/* Bottom now-playing bar: title row, difficulty pills, PLAY,
+   anchored near the bottom above the slim brand strip. */
 body.admin-redesign.portrait-layout .detail-card {
   flex: 0 0 auto; height: auto; min-height: 0;
-  padding: calc(16 * var(--u)) calc(26 * var(--u));
-  border-radius: calc(28 * var(--u)); overflow: visible;
+  padding: calc(22 * var(--u)) calc(30 * var(--u));
+  border-radius: calc(30 * var(--u)); overflow: visible;
 }
 body.admin-redesign.portrait-layout .now-stage {
   display: flex; flex-wrap: wrap; align-items: center;
-  gap: calc(14 * var(--u)) calc(16 * var(--u));
+  gap: calc(16 * var(--u)) calc(18 * var(--u));
   height: auto; overflow: visible; align-content: center;
 }
 body.admin-redesign.portrait-layout .now-title {
   order: 1; flex: 1 1 auto; min-width: 0; max-width: none;
-  font-size: calc(42 * var(--u)); line-height: 1.15;
+  font-size: calc(48 * var(--u)); line-height: 1.15;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 body.admin-redesign.portrait-layout .now-artist {
   display: block; order: 2; flex: 0 1 auto; min-width: 0;
-  font-size: calc(27 * var(--u)); margin: 0;
+  font-size: calc(30 * var(--u)); margin: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 body.admin-redesign.portrait-layout .preview-bar {
@@ -3477,13 +3400,13 @@ body.admin-redesign.portrait-layout .preview-bar {
   background: none; border: none;
 }
 body.admin-redesign.portrait-layout .preview-play {
-  width: calc(72 * var(--u)); height: calc(72 * var(--u));
-  font-size: calc(28 * var(--u));
+  width: calc(80 * var(--u)); height: calc(80 * var(--u));
+  font-size: calc(30 * var(--u));
 }
 body.admin-redesign.portrait-layout .play-btn {
   order: 4; flex: 0 0 auto; margin-left: auto;
-  height: calc(88 * var(--u)); min-height: calc(88 * var(--u));
-  padding: 0 calc(52 * var(--u)); font-size: calc(36 * var(--u));
+  height: calc(100 * var(--u)); min-height: calc(100 * var(--u));
+  padding: 0 calc(60 * var(--u)); font-size: calc(40 * var(--u));
 }
 /* BPM/duration already ride the toploader strip; the meta row
    would cost the shelf a row of height for duplicate info. */
@@ -3496,16 +3419,16 @@ body.admin-redesign.portrait-layout .detail-meta span:nth-child(5) {
   display: inline-block;
 }
 body.admin-redesign.portrait-layout .difficulty-list {
-  order: 6; flex: 1 1 100%; display: flex; gap: calc(12 * var(--u));
+  order: 6; flex: 1 1 100%; display: flex; gap: calc(14 * var(--u));
 }
 body.admin-redesign.portrait-layout .difficulty-row {
   flex: 1 1 0; min-width: 0; justify-content: center;
-  height: calc(72 * var(--u)); min-height: calc(72 * var(--u));
-  padding: 0 calc(16 * var(--u)); gap: calc(12 * var(--u));
+  height: calc(84 * var(--u)); min-height: calc(84 * var(--u));
+  padding: 0 calc(12 * var(--u)); gap: calc(8 * var(--u));
 }
 body.admin-redesign.portrait-layout .diff-name { font-size: calc(29 * var(--u)); }
 body.admin-redesign.portrait-layout .diff-stars {
-  font-size: calc(25 * var(--u)); padding: calc(6 * var(--u)) calc(16 * var(--u));
+  font-size: calc(25 * var(--u)); padding: calc(6 * var(--u)) calc(14 * var(--u));
 }
 body.admin-redesign.portrait-layout .detail-fav-row,
 body.admin-redesign.portrait-layout .detail-actions {
@@ -3521,26 +3444,26 @@ body.admin-redesign.portrait-layout .detail-fav-row .btn {
 }
 body.admin-redesign.portrait-layout .mods-card {
   flex: 0 0 auto; height: auto; min-height: 0;
-  padding: calc(10 * var(--u)) calc(18 * var(--u));
-  border-radius: calc(28 * var(--u)); display: block;
+  padding: calc(14 * var(--u)) calc(22 * var(--u));
+  border-radius: calc(30 * var(--u)); display: block;
 }
 body.admin-redesign.portrait-layout .mods-grid {
-  display: flex; gap: calc(12 * var(--u)); align-items: center; height: auto;
+  display: flex; gap: calc(14 * var(--u)); align-items: center; height: auto;
 }
 body.admin-redesign.portrait-layout .mod-pill {
   flex: 1 1 0; min-width: 0; justify-content: center;
-  height: calc(60 * var(--u)); min-height: calc(60 * var(--u));
-  padding: 0 calc(14 * var(--u)); font-size: calc(25 * var(--u));
+  height: calc(72 * var(--u)); min-height: calc(72 * var(--u));
+  padding: 0 calc(16 * var(--u)); font-size: calc(27 * var(--u));
   color: #5b2b52;
 }
 body.admin-redesign.admin-dark.portrait-layout .mod-pill { color: #f6e7f4; }
 body.admin-redesign.portrait-layout .mod-pill select {
-  height: calc(52 * var(--u)); min-height: calc(52 * var(--u));
-  font-size: calc(24 * var(--u)); padding: 0 calc(12 * var(--u));
+  height: calc(60 * var(--u)); min-height: calc(60 * var(--u));
+  font-size: calc(26 * var(--u)); padding: 0 calc(14 * var(--u));
 }
 body.admin-redesign.portrait-layout #detail-leaderboard {
   right: calc(24 * var(--u)); left: calc(24 * var(--u));
-  bottom: calc(var(--safe-bottom) + 420 * var(--u));
+  bottom: calc(470 * var(--u));
   max-width: none; max-height: calc(430 * var(--u));
 }
 

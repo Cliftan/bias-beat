@@ -967,10 +967,9 @@ app.whenReady().then(async () => {
       mods: group('.mod-pill'),
       detail: R(document.querySelector('.detail-card')),
       modsCard: R(document.querySelector('.mods-card')),
-      footer: R(document.getElementById('portrait-footer')),
-      footerCards: group('.portrait-mini'),
-      footerStats: group('.portrait-footer-stats span'),
-      footerBrand: R(document.querySelector('.portrait-footer-brand')),
+      detailColumn: R(document.querySelector('.stage-detail-column')),
+      addedFooterEls: document.querySelectorAll(
+        '#portrait-footer, .portrait-mini, .portrait-footer-stats').length,
       dots: R(document.getElementById('shelf-dots')),
       hint: R(document.querySelector('.shelf-scroll-hint')),
       faves: R(document.querySelector('.shelf-faves')),
@@ -997,7 +996,7 @@ app.whenReady().then(async () => {
       fails.push(label + ': selected card clipped by frame edge');
     if (m.selected.h < 480 * u)
       fails.push(label + ': selected card too short (void returns): ' + m.selected.h);
-    near(m.selected.bottom, m.browser.bottom - 104 * u, 4,
+    near(m.selected.bottom, m.browser.bottom - 112 * u, 4,
       'selected card not standing on the plank');
     // neighbours peek in from both sides
     if (!m.prevCard || m.prevCard.right <= m.selected.x ||
@@ -1053,55 +1052,38 @@ app.whenReady().then(async () => {
       fails.push(label + ': prev arrow not at card height');
     if (m.nextArrow && Math.abs(m.nextArrow.cy - m.selected.cy) > 140 * u)
       fails.push(label + ': next arrow not at card height');
-    // bottom bar inside the caption safe area, thumb-sized targets
-    const safeBottomEdge = m.vh - m.vh * 0.20;
-    if (!m.modsCard || m.modsCard.bottom > safeBottomEdge + 2)
-      fails.push(label + ': bottom bar inside caption zone, bottom=' +
-        (m.modsCard && m.modsCard.bottom.toFixed(0)) + ' edge=' + safeBottomEdge.toFixed(0));
-    if (!m.play || m.play.h < 80 * u)
+    // Full-page composition, existing elements only: no added
+    // footer content, bottom bar anchored near the bottom above a
+    // slim brand strip, no dead void down the column.
+    if (m.addedFooterEls !== 0)
+      fails.push(label + ': added footer elements present: ' + m.addedFooterEls);
+    if (!m.play || m.play.h < 92 * u)
       fails.push(label + ': PLAY not thumb-sized: ' + (m.play && m.play.h));
-    m.diffs.forEach(r => { if (r.h < 64 * u)
+    if (m.play && m.play.y > m.vh * 0.82)
+      fails.push(label + ': PLAY too deep in caption zone y=' + m.play.y.toFixed(0));
+    m.diffs.forEach(r => { if (r.h < 76 * u)
       fails.push(label + ': difficulty pill not thumb-sized: ' + r.h); });
-    // footer is filled content, not a branded void: stats + 3 mini
-    // toploaders, stacked with no dead gap anywhere down the column
-    if (!m.footer || m.footerCards.length !== 3 || m.footerStats.length < 4 ||
-        !m.footerBrand)
-      fails.push(label + ': portrait footer content missing cards=' +
-        m.footerCards.length + ' stats=' + m.footerStats.length);
-    else {
-      if (Math.abs(m.footer.bottom - m.vh) > 2)
-        fails.push(label + ': footer does not reach frame bottom ' +
-          m.footer.bottom.toFixed(0) + '/' + m.vh);
-      if (m.footer.y < safeBottomEdge - 2)
-        fails.push(label + ': footer starts above caption zone ' +
-          m.footer.y.toFixed(0) + ' edge=' + safeBottomEdge.toFixed(0));
-      const gaps = [
-        ['browser->detail', m.detail.y - m.browser.bottom],
-        ['detail->mods', m.modsCard.y - m.detail.bottom],
-        ['mods->footer', m.footer.y - m.modsCard.bottom],
-        ['brand->stats', m.footerStats[0].y - m.footerBrand.bottom],
-        ['stats->cards', m.footerCards[0].y -
-          Math.max(...m.footerStats.map(r => r.bottom))],
-        ['cards->frame', m.vh - Math.max(...m.footerCards.map(r => r.bottom))],
-      ];
-      gaps.forEach(([name, gap]) => {
-        if (gap > 80 * u || gap < -2)
-          fails.push(label + ': dead void ' + name + ' gap=' + gap.toFixed(0));
-      });
-      m.footerCards.forEach(r => {
-        if (r.x < m.footer.x || r.right > m.footer.right + 1 ||
-            r.bottom > m.footer.bottom + 1 || r.h < 150 * u)
-          fails.push(label + ': footer mini card clipped/short ' +
-            JSON.stringify(r));
-      });
-    }
-    if (m.selected.h < 640 * u)
-      fails.push(label + ': hero did not reclaim footer space: ' + m.selected.h);
+    if (!m.detailColumn || Math.abs(m.detailColumn.bottom - m.vh) > 2)
+      fails.push(label + ': detail column does not reach frame bottom ' +
+        (m.detailColumn && m.detailColumn.bottom.toFixed(0)) + '/' + m.vh);
+    const gaps = [
+      ['browser->detail', m.detail.y - m.browser.bottom],
+      ['detail->mods', m.modsCard.y - m.detail.bottom],
+      ['mods->frame(brand strip)', m.vh - m.modsCard.bottom],
+    ];
+    gaps.forEach(([name, gap]) => {
+      if (gap > 92 * u || gap < -2)
+        fails.push(label + ': dead void ' + name + ' gap=' + gap.toFixed(0));
+    });
+    if (m.selected.h < 820 * u)
+      fails.push(label + ': hero does not fill page: ' + m.selected.h);
+    if (m.browser.h < m.vh * 0.62)
+      fails.push(label + ': shelf scene too short: ' + m.browser.h.toFixed(0));
     if (m.daily && (m.daily.x < m.browser.x || m.daily.right > m.browser.right + 1))
       fails.push(label + ': Daily Spotlight outside scene');
     console.log(`${label}: sel ${m.selected.w.toFixed(0)}x${m.selected.h.toFixed(0)} ` +
-      `cx=${m.selected.cx.toFixed(0)} plankGap=${(m.browser.bottom - 104 * u - m.selected.bottom).toFixed(1)} ` +
-      `modsBottom=${m.modsCard.bottom.toFixed(0)}/${safeBottomEdge.toFixed(0)}`);
+      `cx=${m.selected.cx.toFixed(0)} plankGap=${(m.browser.bottom - 112 * u - m.selected.bottom).toFixed(1)} ` +
+      `modsBottom=${m.modsCard.bottom.toFixed(0)}/${m.vh}`);
   };
   for (const [w, h] of [[1080, 1920], [720, 1280]]) {
     for (const dark of [false, true]) {
@@ -1119,7 +1101,7 @@ app.whenReady().then(async () => {
         await win.webContents.capturePage();
         await new Promise(r => setTimeout(r, 200));
         fs.writeFileSync(path.join(SHOT_DIR,
-          dark ? 'shorts-portrait2-select-dark.png' : 'shorts-portrait2-select-light.png'),
+          dark ? 'shorts-portrait3-select-dark.png' : 'shorts-portrait3-select-light.png'),
           (await win.webContents.capturePage()).toPNG());
       }
     }
@@ -1183,18 +1165,18 @@ app.whenReady().then(async () => {
     fails.push('portrait: tapping neighbour card did not select it');
   if (Math.abs(pAct.selCx - 540) > 3)
     fails.push('portrait: selected card not re-centred after tap, cx=' + pAct.selCx);
-  if (!pAct.layout || pAct.layout.receptorY > 1920 - 384 ||
+  if (!pAct.layout || pAct.layout.receptorY > 1920 - 192 ||
       pAct.layout.fieldX < 0 ||
       pAct.layout.fieldX + pAct.layout.fieldW > 1080 - 100)
     fails.push('portrait: gameplay field outside clear zone ' +
       JSON.stringify(pAct.layout));
   if (!pAct.pause || pAct.pause.x < 0 || pAct.pause.right > 1080 ||
-      pAct.pause.bottom > 1920 - 384 + 40 ||
+      pAct.pause.bottom > 1920 - 192 + 40 ||
       pAct.pause.btnH.some(x => x < 80))
     fails.push('portrait: pause card/buttons wrong ' + JSON.stringify(pAct.pause));
   await win.webContents.capturePage();
   await new Promise(r => setTimeout(r, 200));
-  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait2-pause.png'),
+  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait3-pause.png'),
     (await win.webContents.capturePage()).toPNG());
   // portrait gameplay + results screenshots (full frame)
   await win.webContents.executeJavaScript(`(async () => {
@@ -1209,7 +1191,7 @@ app.whenReady().then(async () => {
   })()`);
   await win.webContents.capturePage();
   await new Promise(r => setTimeout(r, 250));
-  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait2-gameplay.png'),
+  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait3-gameplay.png'),
     (await win.webContents.capturePage()).toPNG());
   // portrait results / settings / editor: no overlap, inside frame
   const pScreens = await win.webContents.executeJavaScript(`(async () => {
@@ -1276,7 +1258,7 @@ app.whenReady().then(async () => {
   await new Promise(r => setTimeout(r, 2600));
   await win.webContents.capturePage();
   await new Promise(r => setTimeout(r, 200));
-  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait2-results.png'),
+  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait3-results.png'),
     (await win.webContents.capturePage()).toPNG());
 
   if (fails.length) {

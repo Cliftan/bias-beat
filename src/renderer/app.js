@@ -462,78 +462,8 @@
     if (el) el.textContent = set ? set.rep.title : (libTitle || '—');
     const tile = $('daily-spotlight');
     if (tile) tile.disabled = !set && !libTitle;
-    renderPortraitFooter();
     return set;
   }
-
-  /* Portrait binder footer: stats + mini toploaders fill the
-   * caption zone with real content (Clifton: no empty void under
-   * the brand line). Rendered only for the admin portrait layout;
-   * signature-cached so profile refreshes stay cheap. */
-  let portraitFooterSig = '';
-  function renderPortraitFooter() {
-    const el = $('portrait-footer');
-    if (!el) return;
-    const bests = Object.values(state.scores || {});
-    const sRanks = bests.filter(b => b.grade === 'S').length;
-    const level = 1 + Math.floor(Math.sqrt(bests.length * 4));
-    const bias = effectiveBias();
-    const sets = groupSets(allMaps()).filter(set => !isTutorial(set.rep));
-    const daily = dailySpotlightSet();
-    const favSet = sets.find(set => isFavouriteSet(set)) || null;
-    const biasSet = sets.find(set => isBiasMap(set.rep)) || null;
-    const bestSet = sets.slice().sort((a, b) =>
-      (b.bestValue || 0) - (a.bestValue || 0))[0] || null;
-    const picks = [];
-    const addPick = (label, set) => {
-      if (set && !picks.some(pick => pick.set.key === set.key) &&
-          picks.length < 3) picks.push({ label, set });
-    };
-    addPick('★ Daily Spotlight', daily);
-    addPick('♥ Bias pick', biasSet);
-    addPick('♥ Favourite', favSet);
-    addPick('♛ Best stage', bestSet);
-    for (const set of sets) {
-      if (picks.length >= 3) break;
-      addPick('♡ In your binder', set);
-    }
-    const sig = [level, sRanks, bests.length, bias, state.favourites.length,
-      picks.map(pick => pick.label + ':' + pick.set.key).join('|')].join('/');
-    if (sig === portraitFooterSig && el.children.length) return;
-    portraitFooterSig = sig;
-    el.innerHTML =
-      '<div class="portrait-footer-brand"><b>♡ BIAS BEAT ♡</b>' +
-      '<span>Toploader Shelf — pick your bias stage</span></div>' +
-      '<div class="portrait-footer-stats">' +
-      '<span>LV ' + level + '</span>' +
-      '<span>S-rank ×' + sRanks + '</span>' +
-      '<span>' + bests.length + ' stages cleared</span>' +
-      '<span>♥ bias: ' + escapeHtml(bias || 'your pick') + '</span></div>' +
-      '<div class="portrait-footer-cards">' + picks.map(pick =>
-        '<button type="button" class="portrait-mini" data-set-key="' +
-        escapeHtml(pick.set.key) + '"><small>' + escapeHtml(pick.label) +
-        '</small><span class="portrait-mini-cover" style="' +
-        coverStyle(pick.set.rep) + '">' + initials(pick.set.rep) + '</span>' +
-        '<b>' + escapeHtml(pick.set.rep.title) + '</b><span>' +
-        escapeHtml(pick.set.rep.artist) + '</span></button>').join('') +
-      '</div>';
-    el.querySelectorAll('.portrait-mini').forEach((btn, i) => {
-      const pick = picks[i];
-      if (!pick) return;
-      applyCoverBackground(btn.querySelector('.portrait-mini-cover'),
-        pick.set.rep);
-      btn.onclick = () => {
-        const visible = state.visibleSets.find(set => set.key === pick.set.key);
-        if (visible) selectSet(visible, { previewDelay: 0 });
-        else {
-          state.selectedId = pick.set.maps[0].id;
-          state.selectedSetKey = pick.set.key;
-          renderSongList();
-        }
-      };
-    });
-  }
-  window.BF.renderPortraitFooter = renderPortraitFooter;
 
   /* Profile card: real numbers from saved bests — level from clears,
    * S-rank count, chosen bias (auto fallback), favourite count. */
@@ -588,7 +518,6 @@
         autoFrom.hidden = false;
       } else autoFrom.hidden = true;
     }
-    renderPortraitFooter();
   }
   window.BF.updateProfileCard = updateProfileCard;
 

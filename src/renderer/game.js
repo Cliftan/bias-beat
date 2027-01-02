@@ -1127,41 +1127,15 @@
     }
     }
     if (pl) {
-      /* Binder band fills the caption zone (no empty void under
-       * the field): gradient card + brand + song + plank edge.
-       * Platform UI overlays part of it; the rest reads as the
-       * toploader shelf continuing under the stage. */
-      const bandY = H - pl.safe.bottom + 16 * ui;
-      const bandH = pl.safe.bottom - 34 * ui;
-      const bandGrad = ctx.createLinearGradient(0, bandY, 0, bandY + bandH);
-      if (lightBinder) {
-        bandGrad.addColorStop(0, 'rgba(255,240,246,0.96)');
-        bandGrad.addColorStop(1, 'rgba(243,225,250,0.96)');
-      } else {
-        bandGrad.addColorStop(0, 'rgba(52,30,76,0.96)');
-        bandGrad.addColorStop(1, 'rgba(38,32,80,0.96)');
-      }
-      ctx.fillStyle = bandGrad;
-      roundRect(ctx, 24 * ui, bandY, W - 48 * ui, bandH, 26 * ui); ctx.fill();
-      ctx.strokeStyle = lightBinder
-        ? 'rgba(216,150,200,0.65)' : 'rgba(255,143,184,0.5)';
-      ctx.lineWidth = 2; ctx.stroke();
+      /* Simple brand watermark in the slim strip under the field
+       * (the field itself now fills the page; no extra band). */
       ctx.textAlign = 'center';
-      ctx.fillStyle = lightBinder ? 'rgba(160,74,125,0.85)' : 'rgba(255,183,213,0.9)';
+      ctx.fillStyle = lightBinder ? 'rgba(160,74,125,0.55)' : 'rgba(255,183,213,0.5)';
       ctx.font = '800 ' + Math.round(30 * ui) + 'px "Segoe UI", sans-serif';
-      ctx.fillText('♡ BIAS BEAT ♡', W / 2, bandY + 52 * ui);
-      ctx.font = '700 ' + Math.round(21 * ui) + 'px "Segoe UI", sans-serif';
-      ctx.fillStyle = lightBinder ? 'rgba(91,43,82,0.8)' : 'rgba(255,214,232,0.85)';
-      ctx.fillText(G.map.title + ' — ' + G.map.artist, W / 2, bandY + 92 * ui);
-      ctx.font = '600 ' + Math.round(19 * ui) + 'px "Segoe UI", sans-serif';
-      ctx.fillStyle = lightBinder ? 'rgba(160,74,125,0.65)' : 'rgba(255,183,213,0.7)';
-      ctx.fillText('✦ ♡ ✧  Toploader Shelf  ✧ ♡ ✦', W / 2, bandY + 132 * ui);
-      ctx.font = '700 ' + Math.round(34 * ui) + 'px "Segoe UI", sans-serif';
-      ctx.fillText('🎀  ♡  ♪  ♡  🐰', W / 2, bandY + 176 * ui);
-      const plankGrad = ctx.createLinearGradient(0, H - 20 * ui, 0, H);
-      plankGrad.addColorStop(0, '#e8b98a'); plankGrad.addColorStop(1, '#a96f45');
-      ctx.fillStyle = plankGrad;
-      ctx.fillRect(0, H - 20 * ui, W, 20 * ui);
+      ctx.fillText('♡ BIAS BEAT ♡', W / 2, H - 78 * ui);
+      ctx.font = '600 ' + Math.round(21 * ui) + 'px "Segoe UI", sans-serif';
+      ctx.fillStyle = lightBinder ? 'rgba(160,74,125,0.45)' : 'rgba(255,183,213,0.4)';
+      ctx.fillText(G.map.title + ' — ' + G.map.artist, W / 2, H - 38 * ui);
     }
     if (G.settings.showFps) {
       ctx.textAlign = 'right';

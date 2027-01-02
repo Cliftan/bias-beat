@@ -11,10 +11,10 @@
   and tap all step/select songs there; the selected card centres
   on entry. Pause, results, settings and editor match the binder
   palette at that size; gameplay health bar + watermark follow
-  the binder colours. The bottom caption zone is filled with
-  real binder content (player stats + Daily Spotlight / bias /
-  favourite mini toploaders over a plank edge) instead of an
-  empty branded void, and the hero toploader reclaims the space.
+  the binder colours. Existing elements are scaled/spread to
+  fill the whole tall page (bigger hero toploader and bottom
+  bar, slim brand strip at the very bottom) with nothing extra
+  added to fill space.
 
 - Admin 2.0: "Auto — best stage" bias pick fixed. It followed
   raw score, which scales with note count, so the longest chart
