@@ -1629,7 +1629,7 @@
     const scale = clamp(Number(laneWidthScale) || 1, 0.75, 1.3);
     const safe = {
       top: Math.round(H * 0.07),          // platform header/search
-      bottom: Math.round(H * 0.24),       // caption/music/progress
+      bottom: Math.round(H * 0.20),       // caption/music/progress
       rightRail: Math.round(W * 0.16),    // like/comment/share rail
       left: Math.round(W * 0.045)
     };

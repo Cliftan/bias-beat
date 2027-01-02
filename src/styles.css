@@ -1621,7 +1621,7 @@ body.reduce-motion #album-open.play .album-open-cover {
  * body.portrait-layout = stacked portrait layout (explicit Shorts
  * mode OR any portrait viewport — mobile groundwork).
  * body.shorts-mode adds TikTok/Reels/Shorts safe areas: platform
- * header (top), caption/music/progress (bottom ~24%) and the
+ * header (top), caption/music/progress (bottom ~20%) and the
  * right action rail stay clear of key UI; backgrounds still fill
  * the full frame. --u scales type/targets with frame width so
  * 1080x1920, a fit-to-screen 540x960 window and a phone all keep
@@ -1639,7 +1639,7 @@ body.portrait-layout {
 }
 body.shorts-mode {
   --safe-top: 7vh;
-  --safe-bottom: 24vh;
+  --safe-bottom: 20vh;
   --safe-right: 16vw;
 }
 body.portrait-layout .card, body.portrait-layout .detail-card,
@@ -1653,7 +1653,7 @@ body.portrait-layout .btn { min-height: calc(62 * var(--u)); padding: 0 calc(26 
   font-size: calc(24 * var(--u)); border-radius: calc(16 * var(--u)); }
 body.portrait-layout .btn.small { min-height: calc(56 * var(--u));
   padding: 0 calc(20 * var(--u)); font-size: calc(22 * var(--u)); }
-body.portrait-layout .btn.big { min-height: calc(78 * var(--u)); font-size: calc(28 * var(--u)); }
+body.portrait-layout .btn.big { min-height: calc(62 * var(--u)); font-size: calc(28 * var(--u)); }
 body.portrait-layout input, body.portrait-layout select, body.portrait-layout textarea {
   min-height: calc(60 * var(--u)); font-size: calc(24 * var(--u));
   border-radius: calc(14 * var(--u)); padding: calc(10 * var(--u)) calc(16 * var(--u)); }
@@ -1726,7 +1726,7 @@ body.portrait-layout .preview-label { font-size: calc(20 * var(--u)); }
 body.portrait-layout .difficulty-list { gap: calc(10 * var(--u)); margin: calc(10 * var(--u)) 0; }
 body.portrait-layout .difficulty-row {
   grid-template-columns: calc(52 * var(--u)) minmax(0,1fr) auto auto calc(58 * var(--u));
-  min-height: calc(78 * var(--u)); padding: calc(10 * var(--u)) calc(16 * var(--u));
+  min-height: calc(62 * var(--u)); padding: calc(10 * var(--u)) calc(16 * var(--u));
   border-radius: calc(20 * var(--u)); gap: calc(14 * var(--u)); }
 body.portrait-layout .diff-icon { width: calc(48 * var(--u)); height: calc(48 * var(--u)); font-size: calc(22 * var(--u)); }
 body.portrait-layout .diff-name { font-size: calc(27 * var(--u)); }
@@ -3173,26 +3173,110 @@ body.admin-redesign.portrait-layout .stage-detail-column {
   order: 2; flex: 0 0 auto; display: flex; flex-direction: column;
   gap: calc(12 * var(--u)); padding: 0; overflow: visible;
 }
-/* Branded footer filling the caption safe zone (shorts-mode only;
-   a plain portrait window keeps just a slim brand strip). */
-body.admin-redesign.portrait-layout .stage-detail-column::after {
-  content: "♡ BIAS BEAT ♡\A Toploader Shelf — pick your bias stage";
-  white-space: pre-line; text-align: center;
-  font-size: calc(40 * var(--u)); font-weight: 900; letter-spacing: calc(2 * var(--u));
-  line-height: 1.5; color: rgba(160,74,125,.55);
-  height: calc(84 * var(--u)); padding-top: calc(18 * var(--u));
+/* Binder footer: real content (stats + mini toploaders) fills the
+   caption zone — no empty branded void. Decorative/clickable cards
+   may sit under platform caption UI; PLAY/search stay above it.
+   Hidden outside the admin portrait redesign. */
+.portrait-footer { display: none; }
+body.admin-redesign.portrait-layout .portrait-footer {
+  position: relative; flex: 0 0 auto; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  gap: calc(10 * var(--u));
+  height: calc(330 * var(--u));
+  padding: calc(12 * var(--u)) calc(26 * var(--u)) calc(30 * var(--u));
+  border-radius: calc(28 * var(--u));
   background:
-    radial-gradient(calc(420 * var(--u)) calc(150 * var(--u)) at 50% 0%,
-      rgba(255,183,213,.5), transparent 65%);
-  pointer-events: none;
+    radial-gradient(calc(560 * var(--u)) calc(220 * var(--u)) at 50% -10%,
+      rgba(255,183,213,.75), transparent 68%),
+    radial-gradient(calc(360 * var(--u)) calc(180 * var(--u)) at 8% 30%,
+      rgba(216,180,254,.55), transparent 70%),
+    radial-gradient(calc(360 * var(--u)) calc(180 * var(--u)) at 94% 24%,
+      rgba(255,214,232,.7), transparent 70%),
+    linear-gradient(180deg, rgba(255,240,246,.92), rgba(243,225,250,.96));
+  border: 2px solid rgba(216,150,200,.55);
+  color: #5b2b52;
 }
-body.admin-redesign.shorts-mode .stage-detail-column::after {
-  height: var(--safe-bottom); padding-top: calc(64 * var(--u));
-  font-size: calc(46 * var(--u));
+body.admin-redesign.shorts-mode .portrait-footer {
+  height: var(--safe-bottom);
 }
-body.admin-redesign.admin-dark.portrait-layout .stage-detail-column::after {
-  color: rgba(255,183,213,.5);
+body.admin-redesign.admin-dark.portrait-layout .portrait-footer {
+  background:
+    radial-gradient(calc(560 * var(--u)) calc(220 * var(--u)) at 50% -10%,
+      rgba(255,92,158,.38), transparent 68%),
+    radial-gradient(calc(360 * var(--u)) calc(180 * var(--u)) at 8% 30%,
+      rgba(139,92,246,.4), transparent 70%),
+    linear-gradient(180deg, rgba(52,30,76,.96), rgba(38,32,80,.97));
+  border-color: rgba(255,143,184,.45); color: #ffd6e8;
 }
+/* wooden plank continuation along the very bottom edge */
+body.admin-redesign.portrait-layout .portrait-footer::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(22 * var(--u)); pointer-events: none;
+  background: linear-gradient(180deg, #e8b98a, #c98d5f 55%, #a96f45);
+  box-shadow: 0 calc(-4 * var(--u)) calc(14 * var(--u)) rgba(120,70,40,.35);
+}
+.portrait-footer-brand {
+  display: flex; align-items: baseline; justify-content: center;
+  gap: calc(18 * var(--u)); text-align: center;
+}
+.portrait-footer-brand b {
+  font-size: calc(34 * var(--u)); font-weight: 900;
+  letter-spacing: calc(3 * var(--u));
+}
+.portrait-footer-brand span {
+  font-size: calc(24 * var(--u)); font-weight: 700; opacity: .75;
+}
+.portrait-footer-stats {
+  display: flex; justify-content: center; gap: calc(12 * var(--u));
+  flex-wrap: wrap;
+}
+.portrait-footer-stats span {
+  padding: calc(6 * var(--u)) calc(20 * var(--u));
+  border-radius: 999px; font-size: calc(24 * var(--u)); font-weight: 800;
+  background: rgba(255,255,255,.72);
+  border: 1.5px solid rgba(216,150,200,.65);
+}
+body.admin-dark .portrait-footer-stats span {
+  background: rgba(255,214,232,.14); border-color: rgba(255,143,184,.5);
+}
+.portrait-footer-cards {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: calc(16 * var(--u)); align-items: end;
+}
+.portrait-mini {
+  position: relative; min-width: 0; text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; gap: calc(6 * var(--u));
+  padding: calc(12 * var(--u)) calc(16 * var(--u)) calc(10 * var(--u));
+  border-radius: calc(22 * var(--u));
+  background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(255,240,246,.92));
+  border: 2px solid rgba(216,150,200,.7);
+  box-shadow: 0 calc(10 * var(--u)) calc(24 * var(--u)) rgba(160,74,125,.22);
+  color: #472145; font: inherit;
+}
+body.admin-dark .portrait-mini {
+  background: linear-gradient(180deg, rgba(82,48,110,.95), rgba(52,46,104,.95));
+  border-color: rgba(255,143,184,.55); color: #ffe3f0;
+}
+.portrait-mini small {
+  font-size: calc(21 * var(--u)); font-weight: 900;
+  letter-spacing: calc(1.5 * var(--u)); text-transform: uppercase;
+  color: #c22e76; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.admin-dark .portrait-mini small { color: #ffb7d5; }
+.portrait-mini-cover {
+  width: 100%; box-sizing: border-box; flex: 0 0 auto;
+  height: calc(62 * var(--u)); border-radius: calc(14 * var(--u));
+  display: flex; align-items: center; justify-content: center;
+  font-size: calc(44 * var(--u)); font-weight: 900; color: #fff;
+  background-size: cover; background-position: center;
+  text-shadow: 0 2px 10px rgba(0,0,0,.35);
+}
+.portrait-mini b, .portrait-mini span {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.portrait-mini b { font-size: calc(27 * var(--u)); line-height: 1.15; }
+.portrait-mini span { font-size: calc(23 * var(--u)); opacity: .75; }
 
 /* Header: title + Daily Spotlight, hero actions, stacked filters */
 body.admin-redesign.portrait-layout .stage-browser-head {
@@ -3249,13 +3333,13 @@ body.admin-redesign.portrait-layout .song-list {
   flex: 1 1 auto; min-height: 0; z-index: 2;
   display: flex; flex-direction: row; align-items: flex-end;
   overflow-x: auto; overflow-y: hidden; gap: 0;
-  padding: calc(26 * var(--u)) calc(50% - 238 * var(--u)) calc(104 * var(--u));
+  padding: calc(18 * var(--u)) calc(50% - 252 * var(--u)) calc(104 * var(--u));
   scroll-snap-type: x proximity; scrollbar-width: none;
   touch-action: pan-x; overscroll-behavior: contain;
 }
 body.admin-redesign.portrait-layout .song-card {
-  width: calc(392 * var(--u));
-  height: min(calc(620 * var(--u)), calc(100% - 70 * var(--u)));
+  width: calc(410 * var(--u));
+  height: min(calc(680 * var(--u)), calc(100% - 70 * var(--u)));
   min-height: 0; margin-left: calc(-84 * var(--u));
   padding: calc(30 * var(--u)) calc(22 * var(--u)) calc(20 * var(--u));
   border-radius: calc(30 * var(--u));
@@ -3263,8 +3347,8 @@ body.admin-redesign.portrait-layout .song-card {
 }
 body.admin-redesign.portrait-layout .song-card:first-child { margin-left: 0; }
 body.admin-redesign.portrait-layout .song-card.selected {
-  width: calc(476 * var(--u));
-  height: min(calc(716 * var(--u)), 100%);
+  width: calc(504 * var(--u));
+  height: min(calc(812 * var(--u)), 100%);
   min-height: 0; transform: none;
 }
 body.admin-redesign.portrait-layout .song-card.selected:hover { transform: none; }

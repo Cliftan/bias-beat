@@ -287,7 +287,7 @@ app.whenReady().then(async () => {
     const ao = document.getElementById('album-open');
     out.albumBg = getComputedStyle(ao).backgroundImage;
     out.albumVisible = !ao.hidden;
-    await new Promise(r => setTimeout(r, 1400));
+    await new Promise(r => setTimeout(r, 2600));
     out.layout = window.BF.game.layout();
     window.BF.game.drawOnce(3000);
     return out;
@@ -967,6 +967,10 @@ app.whenReady().then(async () => {
       mods: group('.mod-pill'),
       detail: R(document.querySelector('.detail-card')),
       modsCard: R(document.querySelector('.mods-card')),
+      footer: R(document.getElementById('portrait-footer')),
+      footerCards: group('.portrait-mini'),
+      footerStats: group('.portrait-footer-stats span'),
+      footerBrand: R(document.querySelector('.portrait-footer-brand')),
       dots: R(document.getElementById('shelf-dots')),
       hint: R(document.querySelector('.shelf-scroll-hint')),
       faves: R(document.querySelector('.shelf-faves')),
@@ -1050,7 +1054,7 @@ app.whenReady().then(async () => {
     if (m.nextArrow && Math.abs(m.nextArrow.cy - m.selected.cy) > 140 * u)
       fails.push(label + ': next arrow not at card height');
     // bottom bar inside the caption safe area, thumb-sized targets
-    const safeBottomEdge = m.vh - m.vh * 0.24;
+    const safeBottomEdge = m.vh - m.vh * 0.20;
     if (!m.modsCard || m.modsCard.bottom > safeBottomEdge + 2)
       fails.push(label + ': bottom bar inside caption zone, bottom=' +
         (m.modsCard && m.modsCard.bottom.toFixed(0)) + ' edge=' + safeBottomEdge.toFixed(0));
@@ -1058,6 +1062,41 @@ app.whenReady().then(async () => {
       fails.push(label + ': PLAY not thumb-sized: ' + (m.play && m.play.h));
     m.diffs.forEach(r => { if (r.h < 64 * u)
       fails.push(label + ': difficulty pill not thumb-sized: ' + r.h); });
+    // footer is filled content, not a branded void: stats + 3 mini
+    // toploaders, stacked with no dead gap anywhere down the column
+    if (!m.footer || m.footerCards.length !== 3 || m.footerStats.length < 4 ||
+        !m.footerBrand)
+      fails.push(label + ': portrait footer content missing cards=' +
+        m.footerCards.length + ' stats=' + m.footerStats.length);
+    else {
+      if (Math.abs(m.footer.bottom - m.vh) > 2)
+        fails.push(label + ': footer does not reach frame bottom ' +
+          m.footer.bottom.toFixed(0) + '/' + m.vh);
+      if (m.footer.y < safeBottomEdge - 2)
+        fails.push(label + ': footer starts above caption zone ' +
+          m.footer.y.toFixed(0) + ' edge=' + safeBottomEdge.toFixed(0));
+      const gaps = [
+        ['browser->detail', m.detail.y - m.browser.bottom],
+        ['detail->mods', m.modsCard.y - m.detail.bottom],
+        ['mods->footer', m.footer.y - m.modsCard.bottom],
+        ['brand->stats', m.footerStats[0].y - m.footerBrand.bottom],
+        ['stats->cards', m.footerCards[0].y -
+          Math.max(...m.footerStats.map(r => r.bottom))],
+        ['cards->frame', m.vh - Math.max(...m.footerCards.map(r => r.bottom))],
+      ];
+      gaps.forEach(([name, gap]) => {
+        if (gap > 80 * u || gap < -2)
+          fails.push(label + ': dead void ' + name + ' gap=' + gap.toFixed(0));
+      });
+      m.footerCards.forEach(r => {
+        if (r.x < m.footer.x || r.right > m.footer.right + 1 ||
+            r.bottom > m.footer.bottom + 1 || r.h < 150 * u)
+          fails.push(label + ': footer mini card clipped/short ' +
+            JSON.stringify(r));
+      });
+    }
+    if (m.selected.h < 640 * u)
+      fails.push(label + ': hero did not reclaim footer space: ' + m.selected.h);
     if (m.daily && (m.daily.x < m.browser.x || m.daily.right > m.browser.right + 1))
       fails.push(label + ': Daily Spotlight outside scene');
     console.log(`${label}: sel ${m.selected.w.toFixed(0)}x${m.selected.h.toFixed(0)} ` +
@@ -1080,7 +1119,7 @@ app.whenReady().then(async () => {
         await win.webContents.capturePage();
         await new Promise(r => setTimeout(r, 200));
         fs.writeFileSync(path.join(SHOT_DIR,
-          dark ? 'shorts-portrait-select-dark.png' : 'shorts-portrait-select-light.png'),
+          dark ? 'shorts-portrait2-select-dark.png' : 'shorts-portrait2-select-light.png'),
           (await win.webContents.capturePage()).toPNG());
       }
     }
@@ -1144,18 +1183,33 @@ app.whenReady().then(async () => {
     fails.push('portrait: tapping neighbour card did not select it');
   if (Math.abs(pAct.selCx - 540) > 3)
     fails.push('portrait: selected card not re-centred after tap, cx=' + pAct.selCx);
-  if (!pAct.layout || pAct.layout.receptorY > 1920 - 461 ||
+  if (!pAct.layout || pAct.layout.receptorY > 1920 - 384 ||
       pAct.layout.fieldX < 0 ||
       pAct.layout.fieldX + pAct.layout.fieldW > 1080 - 100)
     fails.push('portrait: gameplay field outside clear zone ' +
       JSON.stringify(pAct.layout));
   if (!pAct.pause || pAct.pause.x < 0 || pAct.pause.right > 1080 ||
-      pAct.pause.bottom > 1920 - 461 + 40 ||
+      pAct.pause.bottom > 1920 - 384 + 40 ||
       pAct.pause.btnH.some(x => x < 80))
     fails.push('portrait: pause card/buttons wrong ' + JSON.stringify(pAct.pause));
   await win.webContents.capturePage();
   await new Promise(r => setTimeout(r, 200));
-  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait-pause.png'),
+  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait2-pause.png'),
+    (await win.webContents.capturePage()).toPNG());
+  // portrait gameplay + results screenshots (full frame)
+  await win.webContents.executeJavaScript(`(async () => {
+    const BF = window.BF;
+    document.querySelectorAll('.overlay').forEach(el => {
+      el.hidden = true; el.style.display = 'none'; });
+    const map = BF.state.customMaps.find(x => x.id === 'pseed-0-2');
+    BF.startGame(map, {});
+    await new Promise(r => setTimeout(r, 1600));
+    const ao = document.getElementById('album-open');
+    if (ao) { ao.hidden = true; ao.classList.remove('play'); }
+  })()`);
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 250));
+  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait2-gameplay.png'),
     (await win.webContents.capturePage()).toPNG());
   // portrait results / settings / editor: no overlap, inside frame
   const pScreens = await win.webContents.executeJavaScript(`(async () => {
@@ -1211,6 +1265,19 @@ app.whenReady().then(async () => {
     fails.push('portrait results: action button not thumb-sized ' + b.h); });
   overlapPairs(pScreens.settingsTabs, 'portrait settings tabs');
   overlapPairs(pScreens.editorToolbar, 'portrait editor toolbar');
+  await win.webContents.executeJavaScript(`(() => {
+    const BF = window.BF;
+    BF.showResults({ mapId: 'pseed-0-2', title: 'Lit Pop', artist: 'tripleS',
+      creator: 'Cliftan', difficultyName: 'Comeback', keys: 4, noteCount: 240,
+      score: 900000, accuracy: 96.5, grade: 'S', maxCombo: 240,
+      counts: { Marvelous: 180, Perfect: 40, Great: 15, Good: 3, Bad: 1, Miss: 1 },
+      errors: [], rate: 1, mods: {}, date: '2027-01-01T00:00:00Z' }, true);
+  })()`);
+  await new Promise(r => setTimeout(r, 2600));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 200));
+  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait2-results.png'),
+    (await win.webContents.capturePage()).toPNG());
 
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));
