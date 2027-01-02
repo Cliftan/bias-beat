@@ -2,6 +2,12 @@
 
 ## Unreleased (pending test)
 
+## v1.8.4 — 2027-01-02
+
+- **Rate mod up to 2.00x.** Song-speed mod now goes 0.80x–2.00x
+  (was 1.25x max) in 0.10 steps, keeping the old 1.25x step.
+  Leaderboards still count 1.00x plays only.
+
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count
   and difficulty names) removes every difficulty of the song and
