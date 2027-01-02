@@ -927,6 +927,9 @@
     shelfSchedule();
   }
   function shelfAnimateTo(idx, opts) {
+    // A pending native-scroll snap must never fire into a new
+    // selection/flip and reselect the card it was aimed at.
+    clearTimeout(shelfAnim.nativeTimer);
     opts = opts || {};
     const list = $('song-list');
     if (!list || !adminRedesign()) return;

@@ -176,6 +176,9 @@ function check(m, label, fails) {
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1440, height: 900, show: false,
     webPreferences: { sandbox: false } });
+  win.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 2) console.log('renderer console:', message);
+  });
   await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
   await new Promise(r => setTimeout(r, 3000));
   // Real admin render (sleeve cards), not public cards recoloured.
@@ -241,6 +244,14 @@ app.whenReady().then(async () => {
       window.BF.state.visibleSets[0].maps[0].id;
     window.BF.renderSongList();
     const before = window.BF.state.selectedSetKey;
+    out.trace = [];
+    const traceTimer = setInterval(() => {
+      const m = window.BF.shelfMotion();
+      out.trace.push(window.BF.state.visibleSets.findIndex(
+        x => x.key === window.BF.state.selectedSetKey) + '/' +
+        m.pos.toFixed(2) + '/' + m.target + '/' +
+        Math.round(document.getElementById('song-list').scrollLeft));
+    }, 20);
     // wheel over header (not shelf) changes song
     document.querySelector('.stage-browser-head').dispatchEvent(
       new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
@@ -254,11 +265,18 @@ app.whenReady().then(async () => {
       x => x.key === window.BF.state.selectedSetKey);
     document.body.dispatchEvent(new WheelEvent('wheel',
       { deltaY: 120, bubbles: true, cancelable: true }));
+    out.wheelSyncIdx = window.BF.state.visibleSets.findIndex(
+      x => x.key === window.BF.state.selectedSetKey);
+    out.wheelSyncMotion = window.BF.shelfMotion().pos;
     await new Promise(r => setTimeout(r, 120));
     out.wheelSteps2 = Math.abs(window.BF.state.visibleSets.findIndex(
       x => x.key === window.BF.state.selectedSetKey) - idx1);
+    clearInterval(traceTimer);
     out.wheelDebug = { idx1, sel: window.BF.state.selectedSetKey,
-      modal: !!document.querySelector('#modal:not([hidden])'),
+      modal: !!document.querySelector(
+        '#modal:not([hidden]), #drop-overlay:not([hidden])'),
+      admin: document.body.classList.contains('admin-redesign'),
+      key: window.BF.state.selectedSetKey,
       stage: stage.classList.contains('active'),
       sets: window.BF.state.visibleSets.length };
     // difficulty selected state is unmistakable
@@ -1334,6 +1352,8 @@ app.whenReady().then(async () => {
       const selTitle = document.querySelector(
         '.song-card.selected .sleeve-title');
       const detailTitle = document.querySelector('.now-title');
+      out.snapType = getComputedStyle(
+        document.getElementById('song-list')).scrollSnapType;
       out.selTitle = selTitle ? selTitle.textContent : null;
       out.detailTitle = detailTitle ? detailTitle.textContent : null;
       return out;
@@ -1380,6 +1400,9 @@ app.whenReady().then(async () => {
         out.afterReversal + ' pos ' + out.reversalPos);
     if (out.afterKey !== out.afterReversal + 1)
       fails.push('flip ' + label + ': ArrowDown did not step one song');
+    if (out.snapType !== 'none')
+      fails.push('flip ' + label + ': scroll-snap fights carousel: ' +
+        out.snapType);
     if (!out.detailTitle || out.detailTitle !== out.selTitle)
       fails.push('flip ' + label + ': bottom bar detail "' +
         out.detailTitle + '" != selected "' + out.selTitle + '"');
