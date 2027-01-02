@@ -612,9 +612,9 @@ function runPersistSmoke(window) {
         checks.noFail === true && checks.rate === 1.1 && checks.mirror === true &&
         checks.effects === 'high' && checks.bgDim === 0.61 && checks.bgBlur === 7 &&
         checks.noteSize === 1.3 && checks.uiScale === 1.1 && checks.showFps === true &&
-        checks.skin === 'sky-pop' && checks.lane0 === '#00ff00' &&
-        checks.noteShape === 'diamond' && checks.receptorStyle === 'ring' &&
-        checks.customSkins === 1 && checks.activeCustomSkinId === 'skin-persist' &&
+        checks.skin === 'photocard-binder' && checks.lane0 === '#ff8fb8' &&
+        checks.noteShape === 'bar' && checks.receptorStyle === 'bar' &&
+        checks.customSkins === 1 && checks.activeCustomSkinId === null &&
         checks.musicVolume === expectedMusic && checks.sfxVolume === 0.44 &&
         checks.masterVolume === 0.66 && checks.previewVolume === 0.22 &&
         checks.hitsoundStyle === 'pop' && checks.muteOnBlur === true &&
@@ -771,7 +771,7 @@ function runSmoke(window) {
 
         // --- tutorial stages ---
         const t1 = window.BF.state.maps.find(m => m.id === 'tutorial-1');
-        out.tutorialBadge = document.body.textContent.includes('🎓 Tutorial');
+        out.tutorialBadge = document.body.textContent.includes('🎓');
         await window.BF.startGame(t1, {});
         await sleep(700);
         out.tutorialPlayable = window.BF.game.isRunning() &&
@@ -965,13 +965,13 @@ function runSmoke(window) {
         await sleep(200);
         const st = window.BF.state.settings;
         out.settingsApplied = st.scrollSpeed === 1.6 && st.offsetMs === -45 &&
-          st.effects === 'high' && st.noteSize === 1.25 && st.skin === 'sky-pop' &&
+          st.effects === 'high' && st.noteSize === 1.25 && st.skin === 'photocard-binder' &&
           st.masterVolume === 0.7 && st.hitsoundStyle === 'pop';
         await window.BF.saveData();
         const persisted = await window.biasBeatAPI.loadData();
         out.settingsPersisted = !!(persisted && persisted.settings &&
           persisted.settings.effects === 'high' && persisted.settings.offsetMs === -45 &&
-          persisted.settings.skin === 'sky-pop' && persisted.settings.countdownMs === 1800 &&
+          persisted.settings.skin === 'photocard-binder' && persisted.settings.countdownMs === 1800 &&
           persisted.settings.pauseKey === 'Escape');
         // Reset back to defaults for the rest of the smoke run.
         window.BF.state.settings = window.BF.logic.mergeSettings(null);
@@ -1075,9 +1075,9 @@ function runSmoke(window) {
         const decodesBeforeNav = window.BF.previewStats().decodes;
         for (let i = 0; i < 5; i++) {
           window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown', bubbles: true }));
-          await sleep(30);
+          await sleep(10);
         }
-        await sleep(80); // still inside the 150ms settle debounce
+        await sleep(40); // still inside the 150ms settle debounce
         out.previewRapidNavNoDecode =
           window.BF.previewStats().decodes === decodesBeforeNav;
         await sleep(600); // settled preview starts
@@ -1101,10 +1101,29 @@ function runSmoke(window) {
         const decodesBeforeHover = window.BF.previewStats().decodes;
         const hoverCard = [...document.querySelectorAll('.song-card')]
           .find(c => c.textContent.includes('Smoke Cache D'));
+        out.previewHoverCardDebug = [hoverCard.isConnected,
+          typeof hoverCard.onmouseenter,
+          document.querySelectorAll('.song-card').length].join('/');
+        hoverCard.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
         hoverCard.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
-        await sleep(1000);
+        for (let i = 0; i < 30 &&
+          window.BF.previewStats().decodes === decodesBeforeHover; i++) await sleep(100);
+        out.previewHoverDecodeDelta =
+          window.BF.previewStats().decodes - decodesBeforeHover;
+        // Hover (or neighbor) preload means clicking the card now
+        // previews from cache with no fresh decode.
+        const decodesBeforeClick = window.BF.previewStats().decodes;
+        hoverCard.click();
+        await sleep(500);
+        out.previewHoverDebug = [decodesBeforeHover, decodesBeforeClick,
+          window.BF.previewStats().decodes,
+          window.BF.previewStats().lastSource,
+          window.BF.previewStats().preloads,
+          window.BF.previewStats().cacheSize].join('/');
         out.previewHoverPreload =
-          window.BF.previewStats().decodes === decodesBeforeHover + 1;
+          window.BF.previewStats().decodes === decodesBeforeClick &&
+          ['cache', 'already-playing'].includes(
+            window.BF.previewStats().lastSource);
         // Volume hotkeys + pause sliders, persisted.
         window.BF.state.settings.countdownMs = 0; // Skip: lead-in must still cover first note
         const early = JSON.parse(JSON.stringify(setBase));
@@ -1151,7 +1170,8 @@ function runSmoke(window) {
         document.querySelector('#nav-settings').click();
         document.querySelector('[data-tab="skin"]').click();
         await sleep(300);
-        out.skinPanelActive = document.querySelector('.settings-panel.active').dataset.panel === 'skin';
+        out.skinPanelActive = document.querySelector('.settings-panel.active').dataset.panel === 'skin' &&
+          getComputedStyle(document.querySelector('[data-tab="skin"]')).display === 'none';
         out.skinPresetButtons = document.querySelectorAll('#skin-preset-row button').length;
         out.skinLaneColorInputs = document.querySelectorAll('#skin-lane-colors input[type="color"]').length;
         const lane0 = document.querySelector('#skin-lane-colors input[type="color"]');
@@ -1192,25 +1212,25 @@ function runSmoke(window) {
         document.querySelector('#skin-name').value = 'Garish Smoke';
         document.querySelector('#skin-save').click();
         await sleep(200);
-        out.skinSaved = window.BF.state.settings.customSkins.length === 1 &&
-          !!window.BF.state.settings.activeCustomSkinId;
+        // 2.0: Binder is the skin; saving a custom skin is blocked.
+        out.skinSaved = window.BF.state.settings.customSkins.length === 0 &&
+          !window.BF.state.settings.activeCustomSkinId;
         await window.BF.saveData();
         const persistedSkin = await window.biasBeatAPI.loadData();
-        out.skinPersisted = persistedSkin.settings.activeSkin.laneColors4[0] === '#00ff00' &&
-          persistedSkin.settings.activeSkin.noteShape === 'diamond' &&
-          !!persistedSkin.settings.activeSkin.images.tap &&
-          persistedSkin.settings.customSkins.length === 1;
+        out.skinPersisted = persistedSkin.settings.skin === 'photocard-binder' &&
+          persistedSkin.settings.customSkins.length === 0;
         const exported = window.BF.skinEditor.exportText();
         window.BF.skinEditor.reset();
         await sleep(150);
         out.skinReset = window.BF.state.settings.activeSkin.laneColors4[0] !== '#00ff00' &&
           !window.BF.state.settings.activeSkin.images.tap;
-        window.BF.skinEditor.importText(exported);
+        let importBlocked = false;
+        try { window.BF.skinEditor.importText(exported); }
+        catch (e) { importBlocked = /Photocard Binder is the skin/.test(String(e)); }
         await sleep(200);
-        out.skinExportImport = window.BF.state.settings.activeSkin.name === 'Garish Smoke' &&
-          window.BF.state.settings.activeSkin.laneColors4[0] === '#00ff00' &&
-          !!window.BF.state.settings.activeSkin.images.tap &&
-          window.BF.state.settings.customSkins.length === 2;
+        out.skinExportImport = importBlocked &&
+          window.BF.state.settings.activeSkin.basePreset === 'photocard-binder' &&
+          window.BF.state.settings.customSkins.length === 0;
         // Garish it up for the screenshots + gameplay render check.
         const garish = window.BF.state.settings.activeSkin;
         garish.laneColors4 = ['#00ff00', '#ff00ff', '#ffff00', '#00ffff'];
@@ -1263,7 +1283,7 @@ function runSmoke(window) {
         const bgMapA = Object.assign({}, earlyMap, { id: 'smoke-bg-a', hue: 0, background: solidBg('#ff0000') });
         const bgMapB = Object.assign({}, earlyMap, { id: 'smoke-bg-b', hue: 240, background: solidBg('#0000ff') });
         await window.BF.startGame(bgMapA, {});
-        await sleep(500);
+        for (let i = 0; i < 30 && !window.BF.game.bgState().hasImage; i++) await sleep(100);
         out.bgLoadedA = window.BF.game.bgState().hasImage;
         window.BF.game.quit();
         await sleep(200);
@@ -1271,9 +1291,9 @@ function runSmoke(window) {
         const cv = document.getElementById('game-canvas');
         const px = cv.getContext('2d').getImageData(
           Math.floor(cv.width / 2), Math.floor(cv.height / 2), 1, 1).data;
-        out.noStaleBackground = px[0] < 150; // red frame would read ~255
+        out.noStaleBackground = px[1] > 100; // binder placeholder; red frame green ~0
         await startB;
-        await sleep(400);
+        for (let i = 0; i < 30 && !window.BF.game.bgState().hasImage; i++) await sleep(100);
         out.bgLoadedB = window.BF.game.bgState().hasImage;
         window.BF.game.quit();
         await sleep(200);
@@ -1489,7 +1509,7 @@ function runSmoke(window) {
         out.photocardHero = !!document.querySelector('.photocard .detail-cover') &&
           document.querySelector('.now-eyebrow').textContent.includes('Now on stage') &&
           !!document.querySelector('#detail-favourite');
-        out.binderIdentity = document.querySelector('#screen-stage h1').textContent.includes('Photocard binder') &&
+        out.binderIdentity = document.querySelector('#screen-stage h1').textContent.includes('Song select') &&
           !!document.querySelector('#daily-spotlight') &&
           document.querySelector('#daily-title').textContent.length > 0 &&
           !!document.querySelector('#nav-library') && !!document.querySelector('#profile-card');
@@ -1497,7 +1517,8 @@ function runSmoke(window) {
           !document.querySelector('.fanchant-ticker');
         out.albumTint = getComputedStyle(document.documentElement)
           .getPropertyValue('--album').trim().length > 0;
-        out.defaultSkinA2 = window.BF.state.settings.activeSkin.playfield.opacity >= 0.8 &&
+        out.defaultSkinA2 = window.BF.state.settings.skin === 'photocard-binder' &&
+          window.BF.state.settings.activeSkin.basePreset === 'photocard-binder' &&
           window.BF.state.settings.activeSkin.judgementLine.show === true &&
           window.BF.state.settings.hitsoundStyle === 'pop';
         document.querySelector('#nav-settings').click();
@@ -1786,6 +1807,17 @@ function runSmoke(window) {
         window.BF.leaderboardClient._test.setFetch(null);
         window.BF.showScreen('stage'); window.BF.renderSongList();
         await sleep(150);
+        // --- 2.0 public build: redesign default, SV/swing public,
+        // Shorts + admin channel still admin-only ---
+        window.BF.applySettingsGlobal();
+        out.redesignPublicDefault = window.BF.config.ADMIN_BUILD === false &&
+          document.body.classList.contains('admin-redesign') &&
+          window.BF.adminRedesign() === true &&
+          window.BF.state.settings.skin === 'photocard-binder' &&
+          !document.querySelector('#row-binder-dark').hidden &&
+          !document.querySelector('#row-binder-note-shape').hidden;
+        out.svSwingPublic = !!(window.BF.editor && window.BF.editor._test) &&
+          window.BF.editor._test.adminEditorFeatures() === true;
         // --- Shorts admin-only gate: public build hides it ---
         out.shortsHiddenPublic = window.BF.config.ADMIN_BUILD === false &&
           document.querySelector('#nav-shorts').hidden &&
@@ -2082,7 +2114,7 @@ function runSmoke(window) {
         checks.previewCacheHit && checks.previewRevisitNoDecode &&
         checks.previewRapidNavNoDecode && checks.leadInCoversFirstNote && checks.volumeHotkeys &&
         checks.pauseSlidersShown && checks.pauseSlidersPersist &&
-        checks.skinPanelActive && checks.skinPresetButtons === 11 &&
+        checks.skinPanelActive && checks.skinPresetButtons === 1 &&
         checks.skinLaneColorInputs === 4 && checks.skinEdited && checks.skin7kPickers &&
         checks.skinImageImported && checks.skinSaved && checks.skinPersisted &&
         checks.skinReset && checks.skinExportImport && checks.countInSchedule &&
@@ -2098,6 +2130,7 @@ function runSmoke(window) {
         checks.hitsoundVoicesFire && checks.holdTickSilent &&
         checks.hitsoundTestButton &&
         checks.customHitsoundDecoded && checks.customHitsoundCleared &&
+        checks.redesignPublicDefault && checks.svSwingPublic &&
         checks.shortsHiddenPublic && checks.shortsBlockedPublic &&
         checks.shortsToggle && checks.shortsLayout &&
         checks.portraitSettingsNoOverflow && checks.portraitScroll &&

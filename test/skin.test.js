@@ -138,10 +138,11 @@ test('custom skins list: dedupes ids, caps count, sanitizes', () => {
   assert.deepEqual(skin.sanitizeCustomSkins(null), []);
 });
 
-test('settings migration: pre-v1.4 save keeps preset look; custom skin survives', () => {
+test('settings migration: 2.0 Binder default; saved custom skin data survives dormant', () => {
   const old = logic.mergeSettings({ skin: 'sky-pop', scrollSpeed: 1.4 });
-  assert.equal(old.skin, 'sky-pop');
-  assert.deepEqual(old.activeSkin, skin.presetSkin('sky-pop'));
+  assert.equal(old.skin, 'photocard-binder');
+  assert.deepEqual(old.activeSkin, skin.presetSkin('photocard-binder'));
+  assert.equal(old.scrollSpeed, 1.4, 'non-skin settings preserved');
   assert.deepEqual(old.customSkins, []);
   assert.equal(old.activeCustomSkinId, null);
   assert.equal(old.countInBeats, 4, 'count-in defaults on');
@@ -155,9 +156,10 @@ test('settings migration: pre-v1.4 save keeps preset look; custom skin survives'
     customSkins: [{ id: 'skin-1', skin: custom }],
     activeCustomSkinId: 'skin-1', countInBeats: 8, countInVolume: 0.3
   });
-  assert.equal(saved.activeSkin.laneColors4[0], '#00ff00');
-  assert.equal(saved.activeCustomSkinId, 'skin-1');
-  assert.equal(saved.customSkins[0].skin.name, 'Mine');
+  assert.equal(saved.activeSkin.basePreset, 'photocard-binder');
+  assert.equal(saved.activeCustomSkinId, null, 'saved skin no longer active');
+  assert.equal(saved.customSkins[0].skin.name, 'Mine', 'saved skin data kept dormant');
+  assert.equal(saved.customSkins[0].skin.laneColors4[0], '#00ff00');
   assert.equal(saved.countInBeats, 8);
   assert.equal(saved.countInVolume, 0.3);
 
@@ -222,7 +224,7 @@ test('countInDisplay + lead-in extension', () => {
   assert.ok(logic.leadInMs({ countdownMs: 0, firstNoteMs: 300, scrollSpeed: 1.15 }) >= 1200);
 });
 
-test('v1.7 migration: untouched Seoul default -> A2 look; custom skin kept', () => {
+test('v1.7 migration flags still set; 2.0 active skin is Binder', () => {
   // Reconstruct an untouched pre-v1.7 Seoul Neon save (explicit old values).
   const legacy = skin.presetSkin('seoul-neon');
   legacy.playfield = { color: '#000000', opacity: 0 };
@@ -231,20 +233,20 @@ test('v1.7 migration: untouched Seoul default -> A2 look; custom skin kept', () 
   legacy.laneSeparators = { show: true, color: '#ffffff', opacity: 0.10 };
   assert.equal(skin.isLegacySeoulDefault(legacy), true);
   const migrated = logic.mergeSettings({ skin: 'seoul-neon', activeSkin: legacy });
-  assert.ok(migrated.activeSkin.playfield.opacity >= 0.8);
+  assert.equal(migrated.activeSkin.basePreset, 'photocard-binder');
   assert.equal(migrated.activeSkin.judgementLine.show, true);
   assert.equal(migrated.photocardSkinMigrated, true);
-  // Re-creating the old look after migration sticks (flag saved).
   const recreated = logic.mergeSettings({
     skin: 'seoul-neon', activeSkin: legacy, photocardSkinMigrated: true });
-  assert.equal(recreated.activeSkin.playfield.opacity, 0);
-  // A customized skin (one colour changed) is never migrated.
+  assert.equal(recreated.activeSkin.basePreset, 'photocard-binder');
   const custom = JSON.parse(JSON.stringify(legacy));
   custom.laneColors4[0] = '#00ff00';
   assert.equal(skin.isLegacySeoulDefault(custom), false);
-  const kept = logic.mergeSettings({ skin: 'seoul-neon', activeSkin: custom });
-  assert.equal(kept.activeSkin.laneColors4[0], '#00ff00');
-  assert.equal(kept.activeSkin.playfield.opacity, 0);
+  const kept = logic.mergeSettings({ skin: 'seoul-neon', activeSkin: custom,
+    customSkins: [{ id: 'c1', skin: custom }], activeCustomSkinId: 'c1' });
+  assert.equal(kept.activeSkin.basePreset, 'photocard-binder');
+  assert.equal(kept.customSkins[0].skin.laneColors4[0], '#00ff00',
+    'custom skin data survives dormant');
   // Partial/garbage skin data sanitizes onto the new Seoul default.
   assert.ok(skin.sanitizeSkin({}).playfield.opacity >= 0.8);
 });

@@ -2,117 +2,52 @@
 
 ## Unreleased (pending test)
 
-- Admin 2.0: Toploader Shelf flipping is now a continuous
-  carousel. A fractional position springs to the selected song
-  (~320ms) and every card's scale/opacity/lift/rotation/charm
-  interpolates from its distance to centre each frame; all cards
-  share one layout size (hero size is transform-only), so nothing
-  resizes or pops mid-flip. Rapid wheel/arrow/key/tap input
-  retargets mid-flight with velocity kept (one tick still = one
-  song, reversals clean, long jumps slide in from a few cards
-  out); drag/scrollbar/touch pan follows the same interpolation
-  and snaps to the centred card. Bottom bar crossfades and its
-  detail rebuild waits for the flip to settle; covers prefetch
-  ±3. Fixed CSS smooth scrolling on the shelf list fighting
-  every scroll write. Reduce motion / Effects Off = instant.
+## v2.0.0 — 2027-01-07
 
-- Admin 2.0: tall-window layout polish. The Toploader Shelf now
-  has a designed tall composition (hero toploader centred on the
-  plank, neighbours peeking in, stacked search/filters, bottom
-  now-playing bar with thumb-sized difficulty pills + PLAY, all
-  clear of platform UI zones) instead of the landscape scene
-  squeezed into a tall frame with an empty middle. Wheel, arrows
-  and tap all step/select songs there; the selected card centres
-  on entry. Pause, results, settings and editor match the binder
-  palette at that size; gameplay health bar + watermark follow
-  the binder colours. Existing elements are scaled/spread to
-  fill the whole tall page (bigger hero toploader and bottom
-  bar, slim brand strip at the very bottom) with nothing extra
-  added to fill space.
-
-- Admin 2.0: "Auto — best stage" bias pick fixed. It followed
-  raw score, which scales with note count, so the longest chart
-  won instead of the best clear. Auto now follows best
-  performance (difficulty rating x accuracy^8, standard plays
-  only: 1.00x, no Mirror/Random, no tutorials/F; no-fail
-  counts), Settings shows which stage it picked from, set card
-  grades / best sort use the same value, the results "Your best
-  stage" card shows the actual best stage, and modded/rate
-  plays can no longer overwrite a standard personal best.
-
-- Admin 2.0 polish: album-flip now always shows the cover when
-  the song has one (thumbnail fallback + priority full-art load
-  swaps in mid-flip; letter only when genuinely no cover).
-  Daily Spotlight matches the library pick for the day and no
-  longer changes when favouriting or setting bias. Detail
-  popup above the PLAY bar stays reachable on hover after
-  quitting a song / alt-tabbing (hover bridges + hide grace).
-
-- Admin 2.0 editor: scroll-speed (SV) sections — green-line SV
-  points (0.25x–4x) in the editor panel, notes fall faster/slower
-  from each point (visual only, judgement unchanged); saved in the
-  chart, round-trips through .osu green lines and .qua
-  SliderVelocities. Snap grid modes Straight / Triplet / Swing
-  (swing amount 50–75%, default 66%) with swung grid lines,
-  placement and quantize. Admin builds only.
-
-- Admin 2.0: selected difficulty highlight only (no check mark);
-  Bar/Diamond note shape + light/dark binder toggles moved from
-  shelf header to Settings > Graphics (same persisted keys);
-  card titles never clip at windowed sizes; theme flip no longer
-  animates every background/shadow transition (lag spike).
-
-- Admin 2.0 shelf fixes: search/controls no longer overlap at any
-  window size (hero row, then full-width filters row); one wheel
-  notch = exactly one song (was two); selected difficulty is solid
-  pink highlight only (no check mark); scrolling no longer loads preview audio /
-  detail / covers for every intermediate song (300ms preview +
-  120ms detail debounce, cover prefetch ±2 with stale-load cancel).
-
-- Note size: slider cap raised 1.45x -> 2.60x (saved 1.45x kept,
-  default now 1.45x); admin base note thicker/larger (32px,
-  bar 0.58 height), slider beam width and receptors scale with
-  note size, live preview matches.
-
-- **Admin redesign test (admin builds only, remove from public
-  notes):** Photocard Binder + Toploader Shelf is now the DEFAULT
-  look in admin builds (no toggle): full-width shelf of portrait
-  toploader cards (art-dominant, clear sleeve, charm chain on the
-  selected card, wooden plank, bows/stickers), search on top,
-  detail/difficulty/play/mods in a bottom now-playing bar.
-  Soft lavender/cream light mode + dark plum binder variant
-  (🌙 Dark binder toggle, persisted, light default). Other skins
-  removed in admin builds, including saved custom skins (maps,
-  scores and other settings untouched); skin studio hidden.
-  Group background stays visible in gameplay. Public builds
-  unchanged. Shelf rebuilt as a scene matching the chosen mockup:
-  pink wall, big bows, wooden plank with overlapping toploaders
-  standing on it, selected card centre/larger with heart+bunny
-  charm chain, arrows, dots + scroll hint, my-faves sticker,
-  bottom-right now-playing bar with pink pill PLAY, pastel pill
-  controls on one aligned grid. Judgement line clipped inside
-  the playfield; oval receptors replaced by rounded bar
-  receptors matching the singles. Note-shape toggle on the
-  shelf (persisted): Bar (default) or Diamond (diamond singles,
-  diamond hold heads/tails on beam bodies, diamond receptors).
-  Alignment pass: dots centred, all pills 40px on shared
-  baselines/gaps, selected toploader top no longer clipped;
-  verified by tools/ui-layout-test.js geometry assertions at
-  1920x1080/1440x900/1280x800/1024x700, light + dark.
-  Beta.28 feedback pass: larger admin playfield (wider lanes,
-  receptors lower, bigger notes); pause/fail menu restyled to
-  the binder mockup (light + dark, pink pill buttons, bow);
-  album-open flip + loading backdrop match binder colours (no
-  old dark stage); wheel anywhere on song select changes song
-  (Alt+scroll stays volume, search/select native). Perf:
-  background/field layers prewarmed before audio starts and
-  resolution-capped, blur by downscale (no ctx.filter), field
-  layer is playfield-rect only, receptor sprites cached, HUD/
-  marker/grid per-frame allocations removed, no backdrop-filter
-  on admin overlays. Bench (tools/perf-bench.js, dense chart +
-  blurred bg, headless): cold first draw ~377ms -> ~1ms,
-  warm draw p95 ~0.3-0.4ms.
-
+- **Photocard Binder + Toploader Shelf redesign.** Song select is
+  now a shelf of portrait toploader cards standing on a wooden
+  plank — clear sleeve, art-dominant cover, charm chain on the
+  selected card, bows and stickers — with search/filters on top
+  and detail, difficulty, mods and PLAY in a bottom now-playing
+  bar. Light lavender/cream binder by default, dark plum binder
+  optional, and Bar (default) or Diamond note shape — both in
+  Settings → Graphics. The Binder is the game's look now; other
+  skins are retired (your maps, scores, favourites and settings
+  carry over untouched). Group background stays visible in
+  gameplay, receptors are rounded bars matching the notes, and
+  the judgement line is clipped inside the playfield.
+- **Fluid shelf flipping.** Flipping through toploaders is a
+  continuous carousel: cards scale, lift, rotate and fade by
+  distance from centre, rapid wheel/arrow/key/tap input retargets
+  mid-flight (one tick = one song), and drag/scrollbar/touch pan
+  snaps to the centred card. One wheel notch is exactly one song,
+  scrolling no longer loads previews for every song you pass, and
+  search/controls never overlap at any window size. Reduce motion
+  / Effects Off makes flipping instant.
+- **Editor: scroll-speed (SV) sections.** Green-line SV points
+  (0.25x–4x) in the editor panel; notes fall faster/slower from
+  each point (visual only, judgement unchanged). Saved in the
+  chart and round-trips through .osu green lines and .qua
+  SliderVelocities.
+- **Editor: swing / triplet snap.** Snap grid modes Straight /
+  Triplet / Swing (swing amount 50–75%, default 66%) with swung
+  grid lines, placement and quantize.
+- **"Auto — best stage" bias pick fixed.** It followed raw score,
+  which scales with note count, so the longest chart won instead
+  of the best clear. Auto now follows best performance
+  (difficulty rating × accuracy^8, standard plays only: 1.00x, no
+  Mirror/Random, no tutorials/F; no-fail counts), Settings shows
+  which stage it picked from, set card grades / best sort use the
+  same value, the results "Your best stage" card shows the actual
+  best stage, and modded/rate plays can no longer overwrite a
+  standard personal best.
+- **Album flip, Daily Spotlight, detail popup fixes.** The
+  album-open flip always shows the cover when the song has one
+  (letter only when genuinely no cover). Daily Spotlight matches
+  the library pick for the day and no longer changes when you
+  favourite a song or set your bias. The detail popup above the
+  PLAY bar stays reachable on hover after quitting a song or
+  alt-tabbing.
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count
   and difficulty names) removes every difficulty of the song and
@@ -121,6 +56,19 @@
 - **Friendly update errors.** A failed update check (e.g. checking
   while a release is still publishing) now shows one short line
   with a Retry button instead of a raw error dump in Settings.
+- **Note size:** slider cap raised 1.45x → 2.60x (a saved 1.45x is
+  kept, and is now the default); base notes are thicker/larger,
+  slider beam width and receptors scale with note size, and the
+  live preview matches.
+- Selected difficulty is a solid pink highlight only (no check
+  mark); card titles never clip at windowed sizes; flipping the
+  binder theme no longer lags; pause/fail menu, album-open flip
+  and loading backdrop match the binder colours; wheel anywhere
+  on song select changes song (Alt+scroll stays volume).
+- **Performance:** background/field layers prewarmed before audio
+  starts and resolution-capped, blur by downscale, receptor
+  sprites cached, per-frame allocations removed. Cold first draw
+  ~377ms → ~1ms in the dense-chart bench.
 
 ## v1.8.3 — 2026-12-30
 

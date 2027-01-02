@@ -133,6 +133,21 @@ Local alternative (Windows machine): `npm run dist:win` builds
 a plain installer into `dist/` with `--publish never` (stable
 version number, no channel) for one-off manual testing.
 
+## 2.0 redesign (public from v2.0.0)
+
+The Photocard Binder / Toploader Shelf redesign was admin-only
+during Dec 2026 testing; Clifton confirmed 2027-01-02 to push
+2.0 public on **2027-01-07**. It is ungated in code
+(`logic.adminRedesignEnabled()` always true, Binder forced as the
+skin in `mergeSettings` for every build; saved custom skins kept
+dormant in settings, not active) and `package.json` /
+`APP_VERSION` are prepared at **2.0.0** on `main`, unreleased —
+`release.yml` fires only on a stable `vX.Y.Z` tag, so nothing
+publishes until the Jan 7 tag. Admin RC builds stamp
+`2.0.0-beta.<run>` (x.y.0 heuristic) into the private repo.
+Editor SV sections + swing/triplet snap also ship public in 2.0
+(no admin tie in code). Shorts below stays admin-only forever.
+
 ## Admin-only features (never public)
 
 **Shorts / portrait mode is admin-only and must never be released

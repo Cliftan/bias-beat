@@ -100,6 +100,54 @@ test('full settings object survives save -> load -> merge unchanged', async t =>
     tutorialDone: { 'tutorial-1': true }, seenTutorialPrompt: true });
   const loaded = await store.load();
   const restored = logic.mergeSettings(loaded.settings);
-  assert.deepEqual(restored, custom,
-    'every setting incl. skin colors/image/saved skins/keybinds round-trips');
+  // 2.0: Binder becomes the active skin on load; saved-skin data
+  // (colors/image) is kept dormant, everything else round-trips.
+  const expected = Object.assign({}, custom, {
+    skin: 'photocard-binder', activeCustomSkinId: null,
+    activeSkin: skin.presetSkin('photocard-binder') });
+  assert.deepEqual(restored, expected,
+    'every setting incl. dormant saved skins/keybinds round-trips');
+});
+
+test('upgrade v1.8.3 -> 2.0.0: settings/scores/favourites preserved, Binder default', async t => {
+  const { store } = tmpStore(t);
+  // A v1.8.3 public data.json: custom skin active, scores,
+  // favourites, bias pick, keybinds (maps live in maps/ since
+  // v1.8.1 and are untouched by settings migration).
+  const v183 = {
+    settings: {
+      scrollSpeed: 1.7, offsetMs: -35, musicVolume: 0.42,
+      hitsoundStyle: 'creamy', skin: 'mint-stage',
+      activeSkin: skin.presetSkin('mint-stage'),
+      customSkins: [{ id: 'mine', skin: skin.presetSkin('sky-pop') }],
+      activeCustomSkinId: 'mine', biasArtist: 'tripleS',
+      keybinds4: ['KeyA', 'KeyS', 'KeyK', 'KeyL'],
+      noteSize: 1.45, adminTestChannel: true, shortsMode: true
+    },
+    scores: { 'map-1': { score: 987654, accuracy: 0.991, grade: 'S' } },
+    favourites: ['set-key-1', 'set-key-2'],
+    tutorialDone: { 'tutorial-1': true }
+  };
+  await store.save(v183);
+  const loaded = await store.load();
+  // Public 2.0.0 load path (ADMIN_BUILD false).
+  const s = logic.mergeSettings(loaded.settings, '2.0.0', false);
+  assert.equal(s.scrollSpeed, 1.7);
+  assert.equal(s.offsetMs, -35);
+  assert.equal(s.musicVolume, 0.42);
+  assert.equal(s.hitsoundStyle, 'creamy');
+  assert.equal(s.biasArtist, 'tripleS');
+  assert.deepEqual(s.keybinds4, v183.settings.keybinds4);
+  assert.equal(s.noteSize, 1.45);
+  assert.equal(s.skin, 'photocard-binder');
+  assert.equal(s.activeSkin.basePreset, 'photocard-binder');
+  assert.equal(s.binderDarkMode, false);
+  assert.equal(s.binderNoteShape, 'bar');
+  assert.equal(s.customSkins.length, 1, 'saved skin kept dormant');
+  assert.equal(s.activeCustomSkinId, null);
+  assert.equal(s.adminTestChannel, false, 'admin channel never public');
+  assert.equal(s.shortsMode, false, 'Shorts never public');
+  assert.deepEqual(loaded.scores, v183.scores);
+  assert.deepEqual(loaded.favourites, v183.favourites);
+  assert.deepEqual(loaded.tutorialDone, v183.tutorialDone);
 });

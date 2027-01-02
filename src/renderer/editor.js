@@ -63,13 +63,11 @@
   }
   function points() { return E.state ? E.state.timingPoints : logic.timingPointsFor(E.map); }
   function svPoints() { return E.state ? E.state.svPoints : logic.svPointsFor(E.map); }
-  /* SV + swing/triplet snap UI is admin 2.0 only: admin build AND
-   * admin test channel on. Public builds never show it; chart data
-   * still parses/plays everywhere. */
+  /* SV + swing/triplet snap UI: admin-tested, public from v2.0.0
+   * (editor features ship to everyone; nothing ties them to the
+   * admin channel). Chart data parses/plays everywhere. */
   function adminEditorFeatures() {
-    return config.ADMIN_BUILD === true &&
-      !!(window.BF.state && window.BF.state.settings &&
-        window.BF.state.settings.adminTestChannel);
+    return true;
   }
   function snapOpts() {
     if (!adminEditorFeatures()) return { mode: 'straight', swing: 0.66 };

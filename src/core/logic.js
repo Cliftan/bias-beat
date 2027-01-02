@@ -947,20 +947,19 @@
     out.editorSnapMode = ['triplet', 'swing'].includes(src.editorSnapMode)
       ? src.editorSnapMode : 'straight';
     out.editorSwing = num(src.editorSwing, DEFAULT_SETTINGS.editorSwing, 0.5, 0.75);
-    // Admin build default look (Clifton 2026-12-30): Photocard
-    // Binder is THE skin, not an option. Other presets and any
-    // saved custom skins are removed in admin builds (persisted
-    // on next save); public builds preserve them exactly. Maps,
-    // scores and other settings are untouched.
-    if (adminBuild === true) {
-      out.skin = 'photocard-binder';
-      out.customSkins = [];
-      out.activeCustomSkinId = null;
-      out.activeSkin = skin.presetSkin('photocard-binder');
-      if (out.binderNoteShape === 'diamond') {
-        out.activeSkin.noteShape = 'diamond';
-        out.activeSkin.receptorStyle = 'diamond';
-      }
+    // 2.0 default look (admin-tested 2026-12-30, public from
+    // v2.0.0): Photocard Binder is THE skin, not an option, in
+    // every build. Other presets are no longer selectable and a
+    // saved custom skin is no longer active; the saved-skin data
+    // itself is kept dormant in settings (graceful migration: a
+    // downgrade to v1.8.3 revives it, nothing is destroyed).
+    // Maps, scores, favourites and other settings untouched.
+    out.skin = 'photocard-binder';
+    out.activeCustomSkinId = null;
+    out.activeSkin = skin.presetSkin('photocard-binder');
+    if (out.binderNoteShape === 'diamond') {
+      out.activeSkin.noteShape = 'diamond';
+      out.activeSkin.receptorStyle = 'diamond';
     }
     out.biasArtist = sanitizeBiasArtist(src.biasArtist);
     out.pauseKey = keyCode(src.pauseKey, 'Escape');
@@ -1611,11 +1610,14 @@
   function shortsFeatureEnabled(adminBuild, adminTestChannel) {
     return adminBuild === true && adminTestChannel === true;
   }
-  /* Admin redesign is the DEFAULT look in admin builds (no
-   * toggle); public builds never get it. Shorts keeps its
-   * stricter channel gate above. */
+  /* Photocard Binder / Toploader Shelf redesign: admin-tested
+   * Dec 2026, ungated for the public v2.0.0 release (Clifton
+   * confirmed 2027-01-02, push Jan 7). It is the default look in
+   * EVERY build now, no toggle; the adminBuild argument is kept
+   * for call-site compatibility and ignored. Shorts keeps its
+   * stricter admin-only gate above. */
   function adminRedesignEnabled(adminBuild) {
-    return adminBuild === true;
+    return true;
   }
   const SHORTS_WIDTH = 1080;
   const SHORTS_HEIGHT = 1920;

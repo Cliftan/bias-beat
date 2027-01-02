@@ -1144,7 +1144,14 @@
           '<div class="song-main"><div class="song-meta">' + escapeHtml(map.artist) + '</div>' +
           '<div class="sleeve-strip"><span class="sleeve-diff">' +
           escapeHtml(map.difficultyName) + '</span><span>★' + difficultyOf(map).rating.toFixed(2) + '</span><span>' +
-          logic.bpmRangeLabel(map) + '</span></div>' +
+          logic.bpmRangeLabel(map) + '</span>' +
+          (set.maps.length > 1
+            ? '<span>' + set.maps.length + ' difficulties</span>' : '') +
+          (map.source === 'tutorial'
+            ? '<span>🎓</span>' +
+              (state.tutorialDone[map.id] ? '<span>✓ Completed</span>' : '')
+            : '') +
+          '</div>' +
           '</div>' +
           '<button class="fav-btn' + (fav ? ' active' : '') + '" aria-pressed="' + fav +
             '" aria-label="Favourite ' + escapeHtml(map.title) + '" title="' +
@@ -2624,8 +2631,8 @@
       state.settings.adminTestChannel);
   }
   window.BF.shortsAllowed = shortsAllowed;
-  /* Admin redesign default look: on in every admin build, no
-   * toggle; public builds never get it. */
+  /* Binder/Shelf redesign default look: on in every build since
+   * v2.0.0 (admin-tested Dec 2026), no toggle. */
   function adminRedesign() {
     return logic.adminRedesignEnabled(config.ADMIN_BUILD);
   }
@@ -2663,8 +2670,7 @@
       // toploader once the new geometry is in place.
       requestAnimationFrame(() => scrollSelectedIntoView());
     }
-    // Admin redesign default (Binder + Shelf): every admin build,
-    // channel toggle or not; public builds never get the class.
+    // Binder + Shelf redesign default: every build since v2.0.0.
     document.body.classList.toggle('admin-redesign', adminRedesign());
     document.body.classList.toggle('admin-dark',
       adminRedesign() && !!state.settings.binderDarkMode);

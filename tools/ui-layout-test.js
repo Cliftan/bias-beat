@@ -569,7 +569,7 @@ app.whenReady().then(async () => {
   await new Promise(r => setTimeout(r, 250));
   fs.writeFileSync(path.join(SHOT_DIR, 'sv-editor.png'),
     (await win.webContents.capturePage()).toPNG());
-  // public mode: controls absent
+  // public mode (2.0): SV/swing controls visible to everyone
   const pub = await win.webContents.executeJavaScript(`(() => {
     window.BF.config.ADMIN_BUILD = false;
     window.BF.editor._test.applySnapUi();
@@ -581,8 +581,8 @@ app.whenReady().then(async () => {
     return out;
   })()`);
   console.log('sv public gate:', JSON.stringify(pub));
-  if (!pub.snapHidden || !pub.svHidden || pub.gate)
-    fails.push('sv: controls visible in public mode ' + JSON.stringify(pub));
+  if (pub.snapHidden || pub.svHidden || !pub.gate)
+    fails.push('sv: controls hidden in public mode ' + JSON.stringify(pub));
   // gameplay with SV change screenshot
   const svGame = await win.webContents.executeJavaScript(`(async () => {
     try {

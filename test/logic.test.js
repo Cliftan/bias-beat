@@ -165,7 +165,7 @@ test('settings merge: v1.1 save upgrades, everything clamped/validated', () => {
   assert.equal(s.scrollSpeed, 1.6);
   assert.equal(s.offsetMs, -40);
   assert.equal(s.previewVolume, 0.3, 'preview inherits v1.1 music volume');
-  assert.equal(s.skin, 'mint-stage');
+  assert.equal(s.skin, 'photocard-binder', '2.0: Binder is the skin in every build');
   assert.deepEqual(s.keybinds4, v11.keybinds4);
   const bad = logic.mergeSettings({ scrollSpeed: 99, offsetMs: -999, musicVolume: 5,
     masterVolume: -1, bgBlur: 99, noteSize: 9, laneWidthScale: 0, uiScale: 3,
@@ -189,7 +189,7 @@ test('settings merge: v1.1 save upgrades, everything clamped/validated', () => {
   assert.equal(bad.countdownMs, 1800);
   assert.equal(bad.effects, 'low');
   assert.equal(bad.hitsoundStyle, 'pop');
-  assert.equal(bad.skin, 'seoul-neon');
+  assert.equal(bad.skin, 'photocard-binder');
   assert.equal(bad.showCombo, true);
   assert.equal(bad.muteOnBlur, false);
   assert.equal(bad.pauseKey, 'Escape');
@@ -756,7 +756,7 @@ test('delete all levels removes the whole song set only', () => {
   assert.deepEqual(logic.deleteSongSet(null, null, '').kept, []);
 });
 
-test('admin build: Binder is the only skin, saved skins removed, dark defaults light', () => {
+test('2.0: Binder is the only skin in every build, saved skins dormant, dark defaults light', () => {
   const skin = require('../src/core/skin.js');
   const saved = {
     skin: 'seoul-neon',
@@ -767,7 +767,9 @@ test('admin build: Binder is the only skin, saved skins removed, dark defaults l
   const admin = logic.mergeSettings(saved, '1.8.4-beta.26', true);
   assert.equal(admin.skin, 'photocard-binder');
   assert.equal(admin.activeSkin.basePreset, 'photocard-binder');
-  assert.deepEqual(admin.customSkins, []);
+  // Saved-skin data kept dormant (graceful migration), not active.
+  assert.equal(admin.customSkins.length, 1);
+  assert.equal(admin.customSkins[0].id, 'x1');
   assert.equal(admin.activeCustomSkinId, null);
   assert.equal(admin.binderDarkMode, false);
   assert.equal(logic.mergeSettings({ binderDarkMode: true }, '1.8.4-beta.26', true).binderDarkMode, true);
@@ -780,12 +782,20 @@ test('admin build: Binder is the only skin, saved skins removed, dark defaults l
   assert.equal(dia.activeSkin.noteShape, 'diamond');
   assert.equal(dia.activeSkin.receptorStyle, 'diamond');
   assert.equal(logic.mergeSettings({ binderNoteShape: 'nope' }, '1.8.4-beta.27', true).binderNoteShape, 'bar');
+  // Redesign ungated for public v2.0.0: every build gets it.
   assert.equal(logic.adminRedesignEnabled(true), true);
-  assert.equal(logic.adminRedesignEnabled(false), false);
-  // Public build preserves skins exactly.
-  const pub = logic.mergeSettings(saved, '1.8.3', false);
+  assert.equal(logic.adminRedesignEnabled(false), true);
+  assert.equal(logic.adminRedesignEnabled(undefined), true);
+  // Public build: same Binder default; saved skin dormant, and
+  // Shorts/admin channel still reset off (admin-only, unchanged).
+  const pub = logic.mergeSettings(Object.assign({}, saved,
+    { shortsMode: true, adminTestChannel: true }), '2.0.0', false);
+  assert.equal(pub.skin, 'photocard-binder');
+  assert.equal(pub.activeSkin.basePreset, 'photocard-binder');
   assert.equal(pub.customSkins.length, 1);
-  assert.equal(pub.activeCustomSkinId, 'x1');
+  assert.equal(pub.activeCustomSkinId, null);
+  assert.equal(pub.shortsMode, false);
+  assert.equal(pub.adminTestChannel, false);
 });
 
 test('daily spotlight mirrors library rotation, favourites cannot move it', () => {
