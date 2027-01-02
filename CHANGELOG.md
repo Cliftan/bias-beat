@@ -2,6 +2,17 @@
 
 ## Unreleased (pending test)
 
+- Admin 2.0: tall-window layout polish. The Toploader Shelf now
+  has a designed tall composition (hero toploader centred on the
+  plank, neighbours peeking in, stacked search/filters, bottom
+  now-playing bar with thumb-sized difficulty pills + PLAY, all
+  clear of platform UI zones) instead of the landscape scene
+  squeezed into a tall frame with an empty middle. Wheel, arrows
+  and tap all step/select songs there; the selected card centres
+  on entry. Pause, results, settings and editor match the binder
+  palette at that size; gameplay health bar + watermark follow
+  the binder colours.
+
 - Admin 2.0: "Auto — best stage" bias pick fixed. It followed
   raw score, which scales with note count, so the longest chart
   won instead of the best clear. Auto now follows best

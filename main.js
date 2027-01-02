@@ -1853,16 +1853,24 @@ function runSmoke(window) {
             window.BF.showScreen(screen);
             const el = document.querySelector(sel);
             const spacer = document.createElement('div');
-            spacer.style.cssText = 'height:2400px;flex:none';
+            // The portrait shelf is a horizontal row of toploaders;
+            // settings/editor/results still scroll vertically.
+            const horizontal = screen === 'stage' &&
+              document.body.classList.contains('admin-redesign');
+            spacer.style.cssText = horizontal
+              ? 'width:2400px;flex:none' : 'height:2400px;flex:none';
             el.appendChild(spacer);
-            el.scrollTop = 0;
-            el.scrollTop = 320;
+            el.scrollTop = 0; el.scrollLeft = 0;
+            if (horizontal) el.scrollLeft = 320; else el.scrollTop = 320;
             const cs = getComputedStyle(el);
-            results[screen] = el.scrollTop > 200 &&
-              cs.overflowY === 'auto' && cs.touchAction === 'pan-y';
+            results[screen] = horizontal
+              ? el.scrollLeft > 200 && cs.overflowX === 'auto' &&
+                cs.touchAction === 'pan-x'
+              : el.scrollTop > 200 &&
+                cs.overflowY === 'auto' && cs.touchAction === 'pan-y';
             results[screen + 'Debug'] = [el.scrollTop, el.scrollHeight,
               el.clientHeight, cs.overflowY, cs.touchAction].join('/');
-            el.scrollTop = 0;
+            el.scrollTop = 0; el.scrollLeft = 0;
             spacer.remove();
           }
           window.BF.showScreen('stage');

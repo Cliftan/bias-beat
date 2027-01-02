@@ -1096,16 +1096,20 @@
     const barY = pl ? fieldTop + Math.round(H * 0.06) : H * 0.22;
     const barH = pl ? receptorY - barY - Math.round(H * 0.03) : H * 0.55;
     const barX = pl ? Math.max(24, fieldX - 44) : 26, barW = pl ? 16 : 12;
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillStyle = lightBinder ? 'rgba(150,90,140,0.22)' : 'rgba(255,255,255,0.14)';
     roundRect(ctx, barX, barY, barW, barH, 6); ctx.fill();
     const hpH = barH * (G.health / 100);
-    if (!G.hpGradCache || G.hpGradCache.y !== barY || G.hpGradCache.h !== barH) {
+    const binder = logic.adminRedesignEnabled(config.ADMIN_BUILD);
+    if (!G.hpGradCache || G.hpGradCache.y !== barY || G.hpGradCache.h !== barH ||
+        G.hpGradCache.binder !== binder) {
       const g = ctx.createLinearGradient(0, barY + barH, 0, barY);
-      g.addColorStop(0, '#ff4fa3'); g.addColorStop(1, '#2ee6a8');
-      G.hpGradCache = { y: barY, h: barH, grad: g };
+      if (binder) { g.addColorStop(0, '#e5488c'); g.addColorStop(1, '#b79ced'); }
+      else { g.addColorStop(0, '#ff4fa3'); g.addColorStop(1, '#2ee6a8'); }
+      G.hpGradCache = { y: barY, h: barH, binder, grad: g };
     }
     const hpGrad = G.hpGradCache.grad;
-    ctx.fillStyle = G.settings.noFail ? '#38b6ff' : hpGrad;
+    ctx.fillStyle = G.settings.noFail
+      ? (binder ? '#ff8fb8' : '#38b6ff') : hpGrad;
     roundRect(ctx, barX, barY + barH - hpH, barW, hpH, 6); ctx.fill();
     const progress = logic.clamp(pos / Math.max(1, G.durationMs || 1), 0, 1);
     ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(0, 0, W, 5);
@@ -1126,11 +1130,11 @@
       /* Brand mark in the caption zone: platform UI covers part of
        * it, the rest reads as a watermark on the Short. */
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      ctx.fillStyle = lightBinder ? 'rgba(160,74,125,0.5)' : 'rgba(255,183,213,0.42)';
       ctx.font = '800 ' + Math.round(30 * ui) + 'px "Segoe UI", sans-serif';
       ctx.fillText('♪ BIAS BEAT', fieldX + fieldW / 2, H * 0.905);
       ctx.font = '600 ' + Math.round(19 * ui) + 'px "Segoe UI", sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.26)';
+      ctx.fillStyle = lightBinder ? 'rgba(160,74,125,0.42)' : 'rgba(255,183,213,0.34)';
       ctx.fillText(G.map.title + ' — ' + G.map.artist,
         fieldX + fieldW / 2, H * 0.905 + 34 * ui);
     }

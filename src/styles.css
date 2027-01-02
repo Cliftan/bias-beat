@@ -3113,3 +3113,518 @@ body.theme-switching *::after { transition: none !important; }
     width: 148px !important; max-width: 148px !important;
   }
 }
+
+/* ===== Admin portrait shelf (9:16, designed at 1080x1920) =====
+   The landscape Toploader Shelf scene squeezed into portrait left
+   a huge empty pink middle, the detail/mods bars stranded at the
+   top, tiny cards on a plank near the bottom edge and the dots in
+   the platform caption zone. Portrait gets its own composition in
+   the same binder language, top to bottom:
+     brand/nav (platform header zone) -> song-select header ->
+     search + filters stacked -> ONE hero toploader standing on
+     the plank, neighbours peeking in from both sides, arrows at
+     card height -> dots/hint row -> now-playing bar (title,
+     difficulty pills, thumb-sized PLAY) + mods, all above the
+     caption safe zone -> a branded footer that fills the caption
+     zone itself (platform UI overlays it; it reads as a watermark
+     around the caption, never as empty pink).
+   Everything scales with --u (1px at 1080 wide, 2/3 at 720), so
+   1080x1920 and 720x1280 keep identical proportions. Static
+   gradients only, no backdrop-filter, transform/opacity motion. */
+/* One-row topbar: brand + nav share the platform header zone so
+   the shelf gets the height. Profile/tag return in landscape. */
+body.admin-redesign.portrait-layout #topbar {
+  flex-wrap: nowrap; gap: calc(18 * var(--u)); align-items: center;
+  padding: calc(16 * var(--u)) calc(28 * var(--u)) calc(14 * var(--u));
+}
+body.admin-redesign.portrait-layout .brand { flex: 0 0 auto; }
+body.admin-redesign.portrait-layout .brand-name { font-size: calc(38 * var(--u)); white-space: nowrap; }
+body.admin-redesign.portrait-layout .brand-tag,
+body.admin-redesign.portrait-layout .profile-card { display: none; }
+body.admin-redesign.portrait-layout .topnav {
+  order: 0; flex: 1 1 auto; width: auto; padding: calc(5 * var(--u));
+}
+body.admin-redesign.portrait-layout .nav-btn {
+  flex: 1 1 0; min-width: 0;
+  height: calc(58 * var(--u)); min-height: calc(58 * var(--u));
+  font-size: calc(23 * var(--u)); padding: 0 calc(4 * var(--u));
+}
+body.admin-redesign.portrait-layout .btn,
+body.admin-redesign.portrait-layout .daily-tile {
+  height: calc(64 * var(--u)); min-height: calc(64 * var(--u));
+  padding: 0 calc(26 * var(--u)); font-size: calc(24 * var(--u));
+}
+body.admin-redesign.portrait-layout .btn.small {
+  height: calc(60 * var(--u)); min-height: calc(60 * var(--u));
+  padding: 0 calc(22 * var(--u)); font-size: calc(23 * var(--u));
+}
+
+/* Stage column: shelf scene fills, detail bar + footer below it */
+body.admin-redesign.portrait-layout #screen-stage.active {
+  display: flex; flex-direction: column; gap: calc(14 * var(--u));
+  overflow: hidden; padding: calc(16 * var(--u)) calc(24 * var(--u)) 0;
+}
+body.admin-redesign.portrait-layout .stage-browser {
+  order: 1; flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+  border-radius: calc(34 * var(--u));
+}
+body.admin-redesign.portrait-layout .stage-detail-column {
+  order: 2; flex: 0 0 auto; display: flex; flex-direction: column;
+  gap: calc(12 * var(--u)); padding: 0; overflow: visible;
+}
+/* Branded footer filling the caption safe zone (shorts-mode only;
+   a plain portrait window keeps just a slim brand strip). */
+body.admin-redesign.portrait-layout .stage-detail-column::after {
+  content: "♡ BIAS BEAT ♡\A Toploader Shelf — pick your bias stage";
+  white-space: pre-line; text-align: center;
+  font-size: calc(40 * var(--u)); font-weight: 900; letter-spacing: calc(2 * var(--u));
+  line-height: 1.5; color: rgba(160,74,125,.55);
+  height: calc(84 * var(--u)); padding-top: calc(18 * var(--u));
+  background:
+    radial-gradient(calc(420 * var(--u)) calc(150 * var(--u)) at 50% 0%,
+      rgba(255,183,213,.5), transparent 65%);
+  pointer-events: none;
+}
+body.admin-redesign.shorts-mode .stage-detail-column::after {
+  height: var(--safe-bottom); padding-top: calc(64 * var(--u));
+  font-size: calc(46 * var(--u));
+}
+body.admin-redesign.admin-dark.portrait-layout .stage-detail-column::after {
+  color: rgba(255,183,213,.5);
+}
+
+/* Header: title + Daily Spotlight, hero actions, stacked filters */
+body.admin-redesign.portrait-layout .stage-browser-head {
+  position: relative; z-index: 7; flex: 0 0 auto;
+  padding: calc(22 * var(--u)) calc(30 * var(--u)) 0;
+  align-items: flex-start;
+}
+body.admin-redesign.portrait-layout .stage-browser-head h1 {
+  font-size: calc(44 * var(--u)); line-height: 1.05;
+}
+body.admin-redesign.portrait-layout .stage-browser-head h1::after {
+  font-size: calc(24 * var(--u)); margin-top: calc(2 * var(--u));
+}
+body.admin-redesign.portrait-layout #stage-count { display: none; }
+body.admin-redesign.portrait-layout .daily-tile {
+  flex: 0 1 auto; max-width: 58%; font-size: calc(24 * var(--u));
+  padding: 0 calc(28 * var(--u)); margin-top: calc(4 * var(--u));
+}
+body.admin-redesign.portrait-layout .daily-tile b {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+/* Creation actions (Map / Import) hide in portrait: 9:16 is for
+   selecting + playing on camera; mapping/importing is landscape
+   work, and the row's height belongs to the hero toploader. */
+body.admin-redesign.portrait-layout .hero-actions { display: none; }
+body.admin-redesign.portrait-layout .filters {
+  position: relative; z-index: 7; flex: 0 0 auto;
+  right: auto; top: auto; margin: calc(18 * var(--u)) calc(30 * var(--u)) 0;
+  display: grid; grid-template-columns: 1fr 1fr 1fr;
+  gap: calc(12 * var(--u)); align-items: center;
+}
+body.admin-redesign.portrait-layout .filters input[type="search"] {
+  grid-column: 1 / -1; width: auto; min-width: 0;
+  height: calc(62 * var(--u)); min-height: calc(62 * var(--u));
+  font-size: calc(25 * var(--u)); padding: 0 calc(28 * var(--u));
+}
+body.admin-redesign.portrait-layout .filters select {
+  width: auto; min-width: 0;
+  height: calc(58 * var(--u)); min-height: calc(58 * var(--u));
+  font-size: calc(23 * var(--u)); padding: 0 calc(18 * var(--u));
+}
+
+/* Shelf: hero toploader on the plank, neighbours peeking.
+   The plank sits one dots-row above the scene bottom; cards stand
+   exactly on it (list bottom padding = plank top offset). */
+body.admin-redesign.portrait-layout .stage-browser::before {
+  bottom: calc(64 * var(--u)); height: calc(40 * var(--u)); z-index: 1;
+}
+body.admin-redesign.portrait-layout .stage-browser::after {
+  bottom: calc(48 * var(--u)); height: calc(16 * var(--u)); z-index: 1;
+}
+body.admin-redesign.portrait-layout .song-list {
+  position: relative; left: auto; right: auto; top: auto; bottom: auto;
+  flex: 1 1 auto; min-height: 0; z-index: 2;
+  display: flex; flex-direction: row; align-items: flex-end;
+  overflow-x: auto; overflow-y: hidden; gap: 0;
+  padding: calc(26 * var(--u)) calc(50% - 238 * var(--u)) calc(104 * var(--u));
+  scroll-snap-type: x proximity; scrollbar-width: none;
+  touch-action: pan-x; overscroll-behavior: contain;
+}
+body.admin-redesign.portrait-layout .song-card {
+  width: calc(392 * var(--u));
+  height: min(calc(620 * var(--u)), calc(100% - 70 * var(--u)));
+  min-height: 0; margin-left: calc(-84 * var(--u));
+  padding: calc(30 * var(--u)) calc(22 * var(--u)) calc(20 * var(--u));
+  border-radius: calc(30 * var(--u));
+  scroll-snap-align: center;
+}
+body.admin-redesign.portrait-layout .song-card:first-child { margin-left: 0; }
+body.admin-redesign.portrait-layout .song-card.selected {
+  width: calc(476 * var(--u));
+  height: min(calc(716 * var(--u)), 100%);
+  min-height: 0; transform: none;
+}
+body.admin-redesign.portrait-layout .song-card.selected:hover { transform: none; }
+body.admin-redesign.portrait-layout .song-card:hover { transform: translateY(calc(-6 * var(--u))); }
+body.admin-redesign.portrait-layout .song-card.dist-1 { transform: scale(.96); opacity: .94; }
+body.admin-redesign.portrait-layout .song-card.dist-2 { transform: scale(.91); opacity: .82; }
+body.admin-redesign.portrait-layout .song-card.dist-3 { transform: scale(.87); opacity: .68; }
+body.admin-redesign.portrait-layout .song-card.dist-4 { transform: scale(.84); opacity: .55; }
+body.admin-redesign.portrait-layout .sleeve-title,
+body.admin-redesign.portrait-layout .song-card.selected .sleeve-title {
+  width: calc(100% - 150 * var(--u)) !important;
+  max-width: calc(100% - 150 * var(--u)) !important;
+  margin: calc(6 * var(--u)) auto calc(14 * var(--u));
+  padding: 0; font-size: calc(31 * var(--u)); line-height: 1.25;
+}
+body.admin-redesign.portrait-layout .song-card.selected .sleeve-title {
+  font-size: calc(40 * var(--u));
+}
+body.admin-redesign.portrait-layout .song-cover {
+  flex: 1 1 auto; min-height: 0; width: 100%; height: auto;
+  aspect-ratio: auto; border-radius: calc(22 * var(--u));
+  font-size: calc(84 * var(--u));
+}
+body.admin-redesign.portrait-layout .song-card.selected .song-cover {
+  font-size: calc(110 * var(--u));
+}
+body.admin-redesign.portrait-layout .sleeve-bias {
+  left: calc(14 * var(--u)); bottom: calc(14 * var(--u));
+  padding: calc(6 * var(--u)) calc(18 * var(--u)); font-size: calc(21 * var(--u));
+}
+body.admin-redesign.portrait-layout .song-main { padding-top: calc(16 * var(--u)); }
+body.admin-redesign.portrait-layout .song-meta { font-size: calc(26 * var(--u)); }
+body.admin-redesign.portrait-layout .song-card.selected .song-meta {
+  font-size: calc(31 * var(--u));
+}
+body.admin-redesign.portrait-layout .sleeve-strip {
+  margin-top: calc(12 * var(--u)); padding: calc(12 * var(--u)) calc(20 * var(--u));
+  font-size: calc(24 * var(--u)); gap: calc(10 * var(--u));
+}
+body.admin-redesign.portrait-layout .song-card.selected .sleeve-strip {
+  font-size: calc(28 * var(--u));
+}
+body.admin-redesign.portrait-layout .fav-btn {
+  top: auto; bottom: calc(148 * var(--u)); right: calc(30 * var(--u));
+  background: rgba(255,240,246,.97);
+  width: calc(62 * var(--u)); height: calc(62 * var(--u));
+  font-size: calc(30 * var(--u));
+}
+body.admin-redesign.portrait-layout .song-best {
+  left: calc(30 * var(--u)); top: calc(152 * var(--u));
+}
+body.admin-redesign.portrait-layout .song-best .grade {
+  width: calc(62 * var(--u)); height: calc(62 * var(--u));
+  font-size: calc(30 * var(--u)); border-radius: calc(18 * var(--u));
+}
+body.admin-redesign.portrait-layout .charm-chain {
+  top: calc(14 * var(--u)); right: calc(-30 * var(--u));
+}
+body.admin-redesign.portrait-layout .charm-link { height: calc(84 * var(--u)); width: calc(14 * var(--u)); }
+body.admin-redesign.portrait-layout .charm-heart {
+  width: calc(72 * var(--u)); height: calc(72 * var(--u)); font-size: calc(38 * var(--u));
+}
+body.admin-redesign.portrait-layout .charm-note {
+  width: calc(58 * var(--u)); height: calc(58 * var(--u)); font-size: calc(30 * var(--u));
+}
+body.admin-redesign.portrait-layout .charm-bunny { font-size: calc(64 * var(--u)); }
+
+/* Decor placed on the portrait wall, clear of controls */
+body.admin-redesign.portrait-layout .bow-tl {
+  left: calc(2 * var(--u)); top: auto; bottom: calc(556 * var(--u));
+  width: calc(124 * var(--u)); z-index: 6;
+}
+body.admin-redesign.portrait-layout .bow-bl { display: none; }
+body.admin-redesign.portrait-layout .shelf-sparkles {
+  right: calc(30 * var(--u)); top: auto; bottom: calc(576 * var(--u));
+  font-size: calc(30 * var(--u)); letter-spacing: calc(16 * var(--u));
+}
+body.admin-redesign.portrait-layout .shelf-bunny { display: none; }
+body.admin-redesign.portrait-layout .shelf-faves {
+  left: calc(26 * var(--u)); bottom: calc(16 * var(--u));
+  font-size: calc(22 * var(--u)); padding: calc(8 * var(--u)) calc(20 * var(--u));
+}
+body.admin-redesign.portrait-layout .shelf-dots {
+  left: 50%; right: auto; bottom: calc(22 * var(--u));
+  transform: translateX(-50%); gap: calc(12 * var(--u));
+}
+body.admin-redesign.portrait-layout .shelf-dots i {
+  width: calc(14 * var(--u)); height: calc(14 * var(--u));
+}
+body.admin-redesign.portrait-layout .shelf-scroll-hint {
+  left: auto; right: calc(30 * var(--u)); bottom: calc(18 * var(--u));
+  font-size: calc(23 * var(--u));
+}
+body.admin-redesign.portrait-layout .shelf-arrow {
+  top: auto; bottom: calc(336 * var(--u)); transform: none;
+  width: calc(84 * var(--u)); height: calc(84 * var(--u));
+  font-size: calc(52 * var(--u)); z-index: 8;
+}
+body.admin-redesign.portrait-layout #shelf-prev { left: calc(18 * var(--u)); }
+body.admin-redesign.portrait-layout #shelf-next { right: calc(18 * var(--u)); }
+
+/* Bottom now-playing bar: title row, difficulty pills, PLAY.
+   The whole column ends above the caption safe zone (footer). */
+body.admin-redesign.portrait-layout .detail-card {
+  flex: 0 0 auto; height: auto; min-height: 0;
+  padding: calc(16 * var(--u)) calc(26 * var(--u));
+  border-radius: calc(28 * var(--u)); overflow: visible;
+}
+body.admin-redesign.portrait-layout .now-stage {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: calc(14 * var(--u)) calc(16 * var(--u));
+  height: auto; overflow: visible; align-content: center;
+}
+body.admin-redesign.portrait-layout .now-title {
+  order: 1; flex: 1 1 auto; min-width: 0; max-width: none;
+  font-size: calc(42 * var(--u)); line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+body.admin-redesign.portrait-layout .now-artist {
+  display: block; order: 2; flex: 0 1 auto; min-width: 0;
+  font-size: calc(27 * var(--u)); margin: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+body.admin-redesign.portrait-layout .preview-bar {
+  order: 3; flex: 0 0 auto; min-width: 0; margin: 0; padding: 0;
+  background: none; border: none;
+}
+body.admin-redesign.portrait-layout .preview-play {
+  width: calc(72 * var(--u)); height: calc(72 * var(--u));
+  font-size: calc(28 * var(--u));
+}
+body.admin-redesign.portrait-layout .play-btn {
+  order: 4; flex: 0 0 auto; margin-left: auto;
+  height: calc(88 * var(--u)); min-height: calc(88 * var(--u));
+  padding: 0 calc(52 * var(--u)); font-size: calc(36 * var(--u));
+}
+/* BPM/duration already ride the toploader strip; the meta row
+   would cost the shelf a row of height for duplicate info. */
+body.admin-redesign.portrait-layout .detail-meta { display: none; }
+body.admin-redesign.portrait-layout .detail-meta span {
+  font-size: calc(23 * var(--u)); padding: calc(8 * var(--u)) calc(20 * var(--u));
+}
+body.admin-redesign.portrait-layout .detail-meta span:nth-child(2),
+body.admin-redesign.portrait-layout .detail-meta span:nth-child(5) {
+  display: inline-block;
+}
+body.admin-redesign.portrait-layout .difficulty-list {
+  order: 6; flex: 1 1 100%; display: flex; gap: calc(12 * var(--u));
+}
+body.admin-redesign.portrait-layout .difficulty-row {
+  flex: 1 1 0; min-width: 0; justify-content: center;
+  height: calc(72 * var(--u)); min-height: calc(72 * var(--u));
+  padding: 0 calc(16 * var(--u)); gap: calc(12 * var(--u));
+}
+body.admin-redesign.portrait-layout .diff-name { font-size: calc(29 * var(--u)); }
+body.admin-redesign.portrait-layout .diff-stars {
+  font-size: calc(25 * var(--u)); padding: calc(6 * var(--u)) calc(16 * var(--u));
+}
+body.admin-redesign.portrait-layout .detail-fav-row,
+body.admin-redesign.portrait-layout .detail-actions {
+  right: calc(16 * var(--u)); padding: calc(10 * var(--u));
+  gap: calc(10 * var(--u));
+}
+body.admin-redesign.portrait-layout .detail-actions { bottom: calc(100% + 10 * var(--u)); }
+body.admin-redesign.portrait-layout .detail-fav-row { bottom: calc(100% + 92 * var(--u)); }
+body.admin-redesign.portrait-layout .detail-actions .btn,
+body.admin-redesign.portrait-layout .detail-fav-row .btn {
+  height: calc(62 * var(--u)); min-height: calc(62 * var(--u));
+  padding: 0 calc(24 * var(--u)); font-size: calc(24 * var(--u));
+}
+body.admin-redesign.portrait-layout .mods-card {
+  flex: 0 0 auto; height: auto; min-height: 0;
+  padding: calc(10 * var(--u)) calc(18 * var(--u));
+  border-radius: calc(28 * var(--u)); display: block;
+}
+body.admin-redesign.portrait-layout .mods-grid {
+  display: flex; gap: calc(12 * var(--u)); align-items: center; height: auto;
+}
+body.admin-redesign.portrait-layout .mod-pill {
+  flex: 1 1 0; min-width: 0; justify-content: center;
+  height: calc(60 * var(--u)); min-height: calc(60 * var(--u));
+  padding: 0 calc(14 * var(--u)); font-size: calc(25 * var(--u));
+  color: #5b2b52;
+}
+body.admin-redesign.admin-dark.portrait-layout .mod-pill { color: #f6e7f4; }
+body.admin-redesign.portrait-layout .mod-pill select {
+  height: calc(52 * var(--u)); min-height: calc(52 * var(--u));
+  font-size: calc(24 * var(--u)); padding: 0 calc(12 * var(--u));
+}
+body.admin-redesign.portrait-layout #detail-leaderboard {
+  right: calc(24 * var(--u)); left: calc(24 * var(--u));
+  bottom: calc(var(--safe-bottom) + 420 * var(--u));
+  max-width: none; max-height: calc(430 * var(--u));
+}
+
+/* Pause / overlays: thumb-sized, card above the caption zone */
+body.admin-redesign.portrait-layout .overlay-card {
+  width: min(calc(900 * var(--u)), 94vw);
+  padding: calc(44 * var(--u)); gap: calc(20 * var(--u));
+  border-radius: calc(36 * var(--u));
+}
+body.admin-redesign.portrait-layout .overlay-card h2 { font-size: calc(54 * var(--u)); }
+body.admin-redesign.portrait-layout .overlay-card .btn.big {
+  height: calc(88 * var(--u)); min-height: calc(88 * var(--u));
+  font-size: calc(32 * var(--u)); padding: 0 calc(36 * var(--u));
+}
+body.admin-redesign.portrait-layout .pause-volumes {
+  padding: calc(24 * var(--u)) calc(30 * var(--u)); border-radius: calc(26 * var(--u));
+}
+body.admin-redesign.portrait-layout .pause-volumes label.row {
+  font-size: calc(28 * var(--u)); min-height: calc(64 * var(--u));
+}
+body.admin-redesign.portrait-layout .pause-volumes .hint { font-size: calc(22 * var(--u)); }
+body.admin-redesign.portrait-layout .album-open-card {
+  width: min(78vw, calc(820 * var(--u)));
+}
+
+/* Results: binder colours (was dark-theme white on light pink),
+   grade/actions first inside the clear zone, rest scrolls. */
+body.admin-redesign.portrait-layout #screen-results.active {
+  padding: calc(30 * var(--u)) calc(36 * var(--u))
+    calc(var(--safe-bottom) + 36 * var(--u));
+}
+body.admin-redesign.portrait-layout .res-eyebrow {
+  color: #c22e76; font-size: calc(26 * var(--u)); margin: 0;
+}
+body.admin-redesign.admin-dark.portrait-layout .res-eyebrow { color: #ffb7d5; }
+body.admin-redesign.portrait-layout .res-grade {
+  width: calc(300 * var(--u)); height: calc(300 * var(--u));
+  font-size: calc(164 * var(--u)); margin-top: calc(18 * var(--u));
+}
+body.admin-redesign.portrait-layout .results-card h1 {
+  font-size: calc(54 * var(--u)); color: #472145; text-align: center;
+}
+body.admin-redesign.admin-dark.portrait-layout .results-card h1 { color: #ffe3f0; }
+body.admin-redesign.portrait-layout .results-card .sub {
+  font-size: calc(27 * var(--u)); color: #7d5578; text-align: center;
+}
+body.admin-redesign.admin-dark.portrait-layout .results-card .sub { color: #c9a8c8; }
+body.admin-redesign.portrait-layout .res-scoreline {
+  font-size: calc(34 * var(--u)); color: #5b2b52; margin: calc(10 * var(--u)) 0 0;
+}
+body.admin-redesign.admin-dark.portrait-layout .res-scoreline { color: #ffd6e8; }
+body.admin-redesign.portrait-layout .results-card .btn-row {
+  flex-wrap: wrap; justify-content: center; width: 100%;
+}
+body.admin-redesign.portrait-layout .results-card .btn-row .btn {
+  height: calc(80 * var(--u)); min-height: calc(80 * var(--u));
+  font-size: calc(28 * var(--u)); padding: 0 calc(34 * var(--u));
+}
+body.admin-redesign.portrait-layout .res-judgements {
+  background: linear-gradient(165deg, rgba(250,238,247,.96), rgba(238,228,250,.94));
+  border: 2px solid rgba(216,150,200,.65); color: #472145;
+}
+body.admin-redesign.admin-dark.portrait-layout .res-judgements {
+  background: linear-gradient(165deg, rgba(52,30,76,.97), rgba(38,32,80,.96));
+  border-color: rgba(255,143,184,.45); color: #f6e7f4;
+}
+body.admin-redesign.portrait-layout .res-judge-track {
+  background: rgba(190,130,175,.3); height: calc(20 * var(--u));
+}
+body.admin-redesign.portrait-layout .res-stat {
+  background: linear-gradient(165deg, rgba(250,238,247,.96), rgba(238,228,250,.94));
+  border: 2px solid rgba(216,150,200,.55); color: #472145;
+}
+body.admin-redesign.admin-dark.portrait-layout .res-stat {
+  background: linear-gradient(165deg, rgba(52,30,76,.97), rgba(38,32,80,.96));
+  border-color: rgba(255,143,184,.4); color: #f6e7f4;
+}
+body.admin-redesign.portrait-layout .res-stat .k { color: #7d5578; }
+body.admin-redesign.admin-dark.portrait-layout .res-stat .k { color: #c9a8c8; }
+body.admin-redesign.portrait-layout .res-best-card {
+  border: 2px solid rgba(216,150,200,.65);
+}
+body.admin-redesign.portrait-layout .res-next-daily {
+  height: calc(64 * var(--u)); min-height: calc(64 * var(--u));
+  font-size: calc(24 * var(--u)); padding: 0 calc(28 * var(--u));
+}
+
+/* Settings: readable binder rows at portrait scale */
+body.admin-redesign.portrait-layout #screen-settings {
+  padding: calc(22 * var(--u)) calc(30 * var(--u))
+    calc(var(--safe-bottom) + 36 * var(--u));
+}
+body.admin-redesign.portrait-layout .settings-rail,
+body.admin-redesign.portrait-layout .settings-panel,
+body.admin-redesign.portrait-layout .settings-preview {
+  padding: calc(32 * var(--u)); border-radius: calc(30 * var(--u));
+}
+body.admin-redesign.portrait-layout .settings-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(12 * var(--u));
+}
+body.admin-redesign.portrait-layout .settings-tab {
+  min-height: calc(72 * var(--u)); font-size: calc(24 * var(--u));
+  padding: calc(10 * var(--u)) calc(12 * var(--u)); border-radius: calc(20 * var(--u));
+}
+body.admin-redesign.portrait-layout .settings-panel label.row {
+  color: #472145; font-size: calc(27 * var(--u));
+}
+body.admin-redesign.admin-dark.portrait-layout .settings-panel label.row { color: #f6e7f4; }
+body.admin-redesign.portrait-layout .settings-panel .hint { color: #7d5578; }
+body.admin-redesign.admin-dark.portrait-layout .settings-panel .hint { color: #c9a8c8; }
+body.admin-redesign.portrait-layout .card-inset {
+  background: rgba(243,211,232,.55); border: 1.5px solid rgba(216,150,200,.6);
+  border-radius: calc(24 * var(--u)); padding: calc(24 * var(--u));
+  color: #472145;
+}
+body.admin-redesign.admin-dark.portrait-layout .card-inset {
+  background: rgba(64,38,88,.7); border-color: rgba(255,143,184,.4); color: #f6e7f4;
+}
+body.admin-redesign.portrait-layout input[type="range"] { accent-color: #e5488c; }
+body.admin-redesign.portrait-layout .bias-pick-card {
+  background: linear-gradient(120deg, rgba(255,214,232,.75), rgba(230,220,246,.75));
+  border: 1.5px solid rgba(216,150,200,.65); color: #472145;
+  border-radius: calc(24 * var(--u)); padding: calc(26 * var(--u));
+}
+body.admin-redesign.admin-dark.portrait-layout .bias-pick-card {
+  background: linear-gradient(120deg, rgba(82,48,110,.85), rgba(52,46,104,.85));
+  border-color: rgba(255,143,184,.45); color: #f6e7f4;
+}
+
+/* Editor: no overlap/clipping, readable toolbar at portrait scale */
+body.admin-redesign.portrait-layout #screen-editor {
+  padding: calc(22 * var(--u)) calc(30 * var(--u))
+    calc(var(--safe-bottom) + 36 * var(--u));
+}
+body.admin-redesign.portrait-layout .editor-toolbar,
+body.admin-redesign.portrait-layout .editor-transport,
+body.admin-redesign.portrait-layout .editor-side {
+  background: linear-gradient(165deg, rgba(250,238,247,.96), rgba(238,228,250,.94));
+  border: 2px solid rgba(216,150,200,.6); color: #472145;
+}
+body.admin-redesign.admin-dark.portrait-layout .editor-toolbar,
+body.admin-redesign.admin-dark.portrait-layout .editor-transport,
+body.admin-redesign.admin-dark.portrait-layout .editor-side {
+  background: linear-gradient(165deg, rgba(52,30,76,.97), rgba(38,32,80,.96));
+  border-color: rgba(255,143,184,.45); color: #f6e7f4;
+}
+body.admin-redesign.portrait-layout .editor-toolbar .btn,
+body.admin-redesign.portrait-layout .editor-transport .btn {
+  height: calc(62 * var(--u)); min-height: calc(62 * var(--u));
+  font-size: calc(23 * var(--u)); padding: 0 calc(22 * var(--u));
+}
+body.admin-redesign.portrait-layout .editor-toolbar select,
+body.admin-redesign.portrait-layout .editor-transport select,
+body.admin-redesign.portrait-layout .editor-transport input {
+  height: calc(62 * var(--u)); min-height: calc(62 * var(--u));
+  font-size: calc(23 * var(--u));
+}
+body.admin-redesign.portrait-layout .editor-side label,
+body.admin-redesign.portrait-layout .editor-side .hint { color: inherit; }
+body.admin-redesign.portrait-layout #editor-canvas {
+  height: 52vh; min-height: calc(720 * var(--u));
+}
+
+body.admin-redesign.portrait-layout .section-chips {
+  background: linear-gradient(165deg, rgba(250,238,247,.96), rgba(238,228,250,.94));
+  border: 2px solid rgba(216,150,200,.6); color: #7d5578;
+}
+body.admin-redesign.admin-dark.portrait-layout .section-chips {
+  background: linear-gradient(165deg, rgba(52,30,76,.97), rgba(38,32,80,.96));
+  border-color: rgba(255,143,184,.45); color: #c9a8c8;
+}

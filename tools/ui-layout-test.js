@@ -892,6 +892,326 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(SHOT_DIR, 'polish-beststage-select.png'),
     (await win.webContents.capturePage()).toPNG());
 
+  // ---- portrait shelf (9:16): designed layout, safe areas ----
+  const portraitSeed = `(() => {
+    const BF = window.BF, st = BF.state;
+    BF.config.ADMIN_BUILD = true;
+    st.settings.adminTestChannel = true; st.settings.shortsMode = true;
+    st.settings.biasArtist = 'tripleS';
+    const titles = [['Lit Pop','tripleS'],['Bloody Paradise','ENHYPEN'],
+      ['XOXZ','IVE'],['Supersonic','fromis_9'],['MAESTRO','SEVENTEEN'],
+      ['Gnarly','KATSEYE'],['Drunk-Dazed','ENHYPEN'],['LEMONADE','aespa'],
+      ['LOVE ATTACK','RESCENE'],['Catch Catch','YENA'],['Golden','HUNTR/X'],
+      ['REVEAL','THE BOYZ'],['Back Down','P1Harmony'],['Sugar Bloom','STAYC'],
+      ['Paper Hearts','NMIXX'],['Starlight Parade','LE SSERAFIM'],
+      ['Petal Weather','ILLIT'],['Afterglow','IVE'],['Dear Diary','tripleS'],
+      ['Neon Bloom','aespa'],['Velvet Sky','Red Velvet'],['Bubble Gum','NewJeans'],
+      ['Magnetic','ILLIT'],['Smart','LE SSERAFIM'],['EASY','LE SSERAFIM'],
+      ['Fate','(G)I-DLE'],['Queencard','(G)I-DLE'],['Super Shy','NewJeans'],
+      ['ETA','NewJeans'],['I AM','IVE'],['Kitsch','IVE'],['Spicy','aespa'],
+      ['Drama','aespa'],['Baddie','IVE'],['Perfect Night','LE SSERAFIM'],
+      ['Chill Kill','Red Velvet'],['Baggy Jeans','NCT U'],['Fact Check','NCT 127'],
+      ['Get A Guitar','RIIZE'],['Talk Saxy','RIIZE'],['Love 119','RIIZE'],
+      ['How You Like That','BLACKPINK']];
+    st.customMaps = [];
+    titles.forEach(([title, artist], i) => {
+      ['Debut','Spotlight','Comeback'].forEach((dn, d) => {
+        const notes = [];
+        for (let k = 0; k < 240; k++)
+          notes.push({ time: 500 + k * 220, lane: (k * 7 + d) % 4 });
+        st.customMaps.push({ id: 'pseed-' + i + '-' + d, title, artist,
+          creator: 'Cliftan', difficultyName: dn, keys: 4,
+          bpm: 118 + (i % 9) * 4, offsetMs: 0, durationMs: 60000,
+          source: 'custom', genre: 'K-Pop', notes,
+          audio: { storedName: 'pseed' + i + '.mp3' }, background: null });
+      });
+    });
+    st.scores = {}; st.favourites = ['pseed-0-0'];
+    const m = document.getElementById('modal'); if (m) m.hidden = true;
+    BF.refreshPortraitClass();
+    st.selectedId = 'pseed-0-2';
+    BF.showScreen('stage'); BF.renderSongList();
+    if (BF.setLibrarySpotlightForTest) BF.setLibrarySpotlightForTest(
+      { date: '2027-01-01', beatmap: { id: 1, title: 'Lit Pop',
+        artist: 'tripleS', mapper_name: 'Cliftan' } });
+    return st.visibleSets.length;
+  })()`;
+  const portraitMeasure = `(() => {
+    const R = el => { if (!el) return null; const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right,
+        bottom: r.bottom, cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; };
+    const vis = el => { const r = R(el); return r && r.w > 0 && r.h > 0 &&
+      getComputedStyle(el).display !== 'none' &&
+      getComputedStyle(el).visibility !== 'hidden'; };
+    const group = sel => [...document.querySelectorAll(sel)].filter(vis).map(R);
+    const sel = document.querySelector('.song-card.selected');
+    const cards = [...document.querySelectorAll('.song-card')];
+    const selIdx = cards.indexOf(sel);
+    const title = sel && sel.querySelector('.sleeve-title');
+    return {
+      vw: innerWidth, vh: innerHeight,
+      body: document.body.className,
+      scrollW: document.documentElement.scrollWidth,
+      browser: R(document.querySelector('.stage-browser')),
+      selected: R(sel), selIdx, cardCount: cards.length,
+      title: R(title),
+      titleFont: title ? parseFloat(getComputedStyle(title).fontSize) : 0,
+      fav: sel ? R(sel.querySelector('.fav-btn')) : null,
+      prevCard: R(cards[selIdx - 1]), nextCard: R(cards[selIdx + 1]),
+      daily: R(document.getElementById('daily-spotlight')),
+      search: R(document.getElementById('search')),
+      selects: group('.filters select'),
+      nav: group('.topnav .nav-btn:not([hidden])'),
+      play: R(document.querySelector('.play-btn')),
+      diffs: group('.difficulty-row'),
+      mods: group('.mod-pill'),
+      detail: R(document.querySelector('.detail-card')),
+      modsCard: R(document.querySelector('.mods-card')),
+      dots: R(document.getElementById('shelf-dots')),
+      hint: R(document.querySelector('.shelf-scroll-hint')),
+      faves: R(document.querySelector('.shelf-faves')),
+      prevArrow: R(document.getElementById('shelf-prev')),
+      nextArrow: R(document.getElementById('shelf-next')),
+    };
+  })()`;
+  const checkPortrait = (m, label) => {
+    const u = m.vw / 1080;
+    const near = (a, b, tol, msg) => {
+      if (Math.abs(a - b) > tol)
+        fails.push(`${label}: ${msg} (${a.toFixed(1)} vs ${b.toFixed(1)}, tol ${tol})`);
+    };
+    if (!/portrait-layout/.test(m.body) || !/shorts-mode/.test(m.body) ||
+        !/admin-redesign/.test(m.body))
+      fails.push(label + ': portrait classes missing: ' + m.body);
+    if (m.cardCount < 42) fails.push(label + ': seeded sets missing: ' + m.cardCount);
+    if (m.scrollW > m.vw + 1)
+      fails.push(label + ': horizontal page scroll ' + m.scrollW + ' > ' + m.vw);
+    if (!m.selected || !m.browser) { fails.push(label + ': shelf missing'); return; }
+    // hero toploader: centred, fully on screen, standing on the plank
+    near(m.selected.cx, m.vw / 2, 3, 'selected card not centred in frame');
+    if (m.selected.x < 0 || m.selected.right > m.vw)
+      fails.push(label + ': selected card clipped by frame edge');
+    if (m.selected.h < 480 * u)
+      fails.push(label + ': selected card too short (void returns): ' + m.selected.h);
+    near(m.selected.bottom, m.browser.bottom - 104 * u, 4,
+      'selected card not standing on the plank');
+    // neighbours peek in from both sides
+    if (!m.prevCard || m.prevCard.right <= m.selected.x ||
+        m.prevCard.right <= 0 || m.prevCard.x >= m.selected.x)
+      fails.push(label + ': left neighbour does not peek in');
+    if (!m.nextCard || m.nextCard.x >= m.selected.right ||
+        m.nextCard.x >= m.vw || m.nextCard.right <= m.selected.right)
+      fails.push(label + ': right neighbour does not peek in');
+    // title fully inside its card, clear of the favourite heart
+    if (!m.title || m.title.x < m.selected.x || m.title.right > m.selected.right ||
+        m.title.y < m.selected.y || m.title.bottom > m.selected.bottom)
+      fails.push(label + ': sleeve title outside selected card');
+    if (m.title && m.title.h < m.titleFont * 1.15)
+      fails.push(label + ': sleeve title height clipped');
+    if (m.title && m.fav && m.title.x < m.fav.right && m.fav.x < m.title.right &&
+        m.title.y < m.fav.bottom && m.fav.y < m.title.bottom)
+      fails.push(label + ': sleeve title overlaps favourite heart');
+    // search stacked above three aligned filters
+    if (!m.search || m.selects.length !== 3)
+      fails.push(label + ': search/filters missing');
+    else {
+      if (m.search.bottom > m.selects[0].y + 1)
+        fails.push(label + ': search not stacked above filters');
+      if (m.search.w < m.selects[0].w * 2)
+        fails.push(label + ': search not full width');
+      m.selects.forEach(r => {
+        near(r.y, m.selects[0].y, 1, 'filter selects not aligned');
+        near(r.h, m.selects[0].h, 1, 'filter select heights differ');
+        near(r.w, m.selects[0].w, 2, 'filter select widths differ');
+      });
+      near(m.search.x, m.selects[0].x, 1, 'search/filter left edges differ');
+      near(m.search.right, m.selects[2].right, 1, 'search/filter right edges differ');
+    }
+    // no control overlaps another
+    const controls = [m.daily, m.search, ...m.selects, ...m.nav,
+      m.play, ...m.diffs, ...m.mods].filter(Boolean);
+    for (let i = 0; i < controls.length; i++)
+      for (let j = i + 1; j < controls.length; j++) {
+        const a = controls[i], b = controls[j];
+        if (a.x < b.right - 1 && b.x < a.right - 1 &&
+            a.y < b.bottom - 1 && b.y < a.bottom - 1)
+          fails.push(`${label}: controls overlap (${a.x.toFixed(0)},${a.y.toFixed(0)} ` +
+            `${a.w.toFixed(0)}x${a.h.toFixed(0)} vs ${b.x.toFixed(0)},${b.y.toFixed(0)} ` +
+            `${b.w.toFixed(0)}x${b.h.toFixed(0)})`);
+      }
+    // dots centred in the scene, hint/faves flanking, arrows at card height
+    near(m.dots.cx, m.browser.cx, 2, 'dots not centred in scene');
+    if (m.hint && m.hint.x < m.dots.right + 8)
+      fails.push(label + ': scroll hint overlaps dots');
+    if (m.faves && m.faves.right > m.dots.x - 8)
+      fails.push(label + ': faves sticker overlaps dots');
+    if (m.prevArrow && Math.abs(m.prevArrow.cy - m.selected.cy) > 140 * u)
+      fails.push(label + ': prev arrow not at card height');
+    if (m.nextArrow && Math.abs(m.nextArrow.cy - m.selected.cy) > 140 * u)
+      fails.push(label + ': next arrow not at card height');
+    // bottom bar inside the caption safe area, thumb-sized targets
+    const safeBottomEdge = m.vh - m.vh * 0.24;
+    if (!m.modsCard || m.modsCard.bottom > safeBottomEdge + 2)
+      fails.push(label + ': bottom bar inside caption zone, bottom=' +
+        (m.modsCard && m.modsCard.bottom.toFixed(0)) + ' edge=' + safeBottomEdge.toFixed(0));
+    if (!m.play || m.play.h < 80 * u)
+      fails.push(label + ': PLAY not thumb-sized: ' + (m.play && m.play.h));
+    m.diffs.forEach(r => { if (r.h < 64 * u)
+      fails.push(label + ': difficulty pill not thumb-sized: ' + r.h); });
+    if (m.daily && (m.daily.x < m.browser.x || m.daily.right > m.browser.right + 1))
+      fails.push(label + ': Daily Spotlight outside scene');
+    console.log(`${label}: sel ${m.selected.w.toFixed(0)}x${m.selected.h.toFixed(0)} ` +
+      `cx=${m.selected.cx.toFixed(0)} plankGap=${(m.browser.bottom - 104 * u - m.selected.bottom).toFixed(1)} ` +
+      `modsBottom=${m.modsCard.bottom.toFixed(0)}/${safeBottomEdge.toFixed(0)}`);
+  };
+  for (const [w, h] of [[1080, 1920], [720, 1280]]) {
+    for (const dark of [false, true]) {
+      win.setContentSize(w, h);
+      await new Promise(r => setTimeout(r, 300));
+      await win.webContents.executeJavaScript(`(() => {
+        document.body.dataset.uiDark = '${dark ? 1 : ''}';
+        window.BF.state.settings.binderDarkMode = ${dark};
+      })()`);
+      await win.webContents.executeJavaScript(portraitSeed);
+      await new Promise(r => setTimeout(r, 350));
+      const m = await win.webContents.executeJavaScript(portraitMeasure);
+      checkPortrait(m, `portrait ${w}x${h} ${dark ? 'dark' : 'light'}`);
+      if (w === 1080) {
+        await win.webContents.capturePage();
+        await new Promise(r => setTimeout(r, 200));
+        fs.writeFileSync(path.join(SHOT_DIR,
+          dark ? 'shorts-portrait-select-dark.png' : 'shorts-portrait-select-light.png'),
+          (await win.webContents.capturePage()).toPNG());
+      }
+    }
+  }
+  // portrait interactions: wheel steps one song, arrow + tap select
+  win.setContentSize(1080, 1920);
+  await new Promise(r => setTimeout(r, 300));
+  await win.webContents.executeJavaScript(
+    `window.BF.state.settings.binderDarkMode = false; document.body.dataset.uiDark = '';`);
+  await win.webContents.executeJavaScript(portraitSeed);
+  await new Promise(r => setTimeout(r, 350));
+  const pAct = await win.webContents.executeJavaScript(`(async () => {
+    const BF = window.BF, out = {};
+    const idx = () => BF.state.visibleSets.findIndex(
+      x => x.key === BF.state.selectedSetKey);
+    out.start = idx();
+    document.querySelector('.stage-browser-head').dispatchEvent(
+      new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 200));
+    out.afterWheel = idx();
+    document.getElementById('shelf-next').click();
+    await new Promise(r => setTimeout(r, 200));
+    out.afterArrow = idx();
+    const cards = document.querySelectorAll('.song-card');
+    cards[out.afterArrow + 1].click();
+    await new Promise(r => setTimeout(r, 200));
+    out.afterTap = idx();
+    const sel = document.querySelector('.song-card.selected');
+    const r = sel.getBoundingClientRect();
+    out.selCx = r.x + r.width / 2;
+    // gameplay geometry stays in the clear zone
+    const map = BF.state.customMaps.find(x => x.id === 'pseed-0-2');
+    BF.state.settings.countdownMs = 0; BF.state.settings.countInBeats = 0;
+    BF.state.settings.noFail = true;
+    document.getElementById('screen-game').style.display = '';
+    BF.startGame(map, {});
+    await new Promise(r => setTimeout(r, 1600));
+    const ao = document.getElementById('album-open');
+    if (ao) { ao.hidden = true; ao.classList.remove('play'); }
+    out.layout = BF.game.layout();
+    document.getElementById('pause-overlay').style.display = '';
+    BF.game.pause();
+    await new Promise(r => setTimeout(r, 900));
+    // pause() awaits the audio clock, which can hang headless;
+    // geometry is what is under test here.
+    document.getElementById('pause-overlay').hidden = false;
+    await new Promise(r => setTimeout(r, 200));
+    const card = document.querySelector('#pause-overlay .overlay-card');
+    const cr = card.getBoundingClientRect();
+    out.pause = { x: cr.x, right: cr.right, bottom: cr.bottom,
+      btnH: [...card.querySelectorAll('.btn.big')]
+        .map(b => b.getBoundingClientRect().height) };
+    return out;
+  })()`);
+  console.log('portrait interactions:', JSON.stringify(pAct));
+  if (pAct.afterWheel !== pAct.start + 1)
+    fails.push('portrait: wheel did not step exactly one song ' + JSON.stringify(pAct));
+  if (pAct.afterArrow !== pAct.afterWheel + 1)
+    fails.push('portrait: next arrow did not step one song');
+  if (pAct.afterTap !== pAct.afterArrow + 1)
+    fails.push('portrait: tapping neighbour card did not select it');
+  if (Math.abs(pAct.selCx - 540) > 3)
+    fails.push('portrait: selected card not re-centred after tap, cx=' + pAct.selCx);
+  if (!pAct.layout || pAct.layout.receptorY > 1920 - 461 ||
+      pAct.layout.fieldX < 0 ||
+      pAct.layout.fieldX + pAct.layout.fieldW > 1080 - 100)
+    fails.push('portrait: gameplay field outside clear zone ' +
+      JSON.stringify(pAct.layout));
+  if (!pAct.pause || pAct.pause.x < 0 || pAct.pause.right > 1080 ||
+      pAct.pause.bottom > 1920 - 461 + 40 ||
+      pAct.pause.btnH.some(x => x < 80))
+    fails.push('portrait: pause card/buttons wrong ' + JSON.stringify(pAct.pause));
+  await win.webContents.capturePage();
+  await new Promise(r => setTimeout(r, 200));
+  fs.writeFileSync(path.join(SHOT_DIR, 'shorts-portrait-pause.png'),
+    (await win.webContents.capturePage()).toPNG());
+  // portrait results / settings / editor: no overlap, inside frame
+  const pScreens = await win.webContents.executeJavaScript(`(async () => {
+    const BF = window.BF, out = {};
+    BF.game.quit();
+    document.querySelectorAll('.overlay').forEach(el => {
+      el.hidden = true; el.style.display = 'none'; });
+    BF.showResults({ mapId: 'pseed-0-2', title: 'Lit Pop', artist: 'tripleS',
+      creator: 'Cliftan', difficultyName: 'Comeback', keys: 4, noteCount: 240,
+      score: 900000, accuracy: 96.5, grade: 'S', maxCombo: 240,
+      counts: { Marvelous: 180, Perfect: 40, Great: 15, Good: 3, Bad: 1, Miss: 1 },
+      errors: [], rate: 1, mods: {}, date: '2027-01-01T00:00:00Z' }, true);
+    await new Promise(r => setTimeout(r, 400));
+    const grade = document.querySelector('.res-grade').getBoundingClientRect();
+    const btns = [...document.querySelectorAll('.results-card .btn-row .btn')]
+      .map(b => { const r = b.getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, h: r.height }; });
+    out.results = { grade: { x: grade.x, right: grade.right, y: grade.y }, btns };
+    BF.showScreen('settings'); BF.renderSettings();
+    await new Promise(r => setTimeout(r, 400));
+    out.settingsTabs = [...document.querySelectorAll('.settings-tab')]
+      .filter(el => el.getBoundingClientRect().width > 0)
+      .map(el => { const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; });
+    const map = BF.state.customMaps.find(x => x.id === 'pseed-0-1');
+    await BF.editor.open(map);
+    await new Promise(r => setTimeout(r, 500));
+    out.editorToolbar = [...document.querySelectorAll(
+      '.editor-toolbar .btn, .editor-toolbar select, .editor-toolbar input')]
+      .filter(el => { const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 &&
+          getComputedStyle(el).display !== 'none'; })
+      .map(el => { const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; });
+    return out;
+  })()`);
+  console.log('portrait screens:', JSON.stringify(pScreens).slice(0, 400));
+  const overlapPairs = (rects, label) => {
+    rects.forEach(r => { if (r.x < -1 || r.right > 1081)
+      fails.push(label + ': control outside frame right=' + r.right.toFixed(0)); });
+    for (let i = 0; i < rects.length; i++)
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i], b = rects[j];
+        if (a.x < b.right - 1 && b.x < a.right - 1 &&
+            a.y < b.bottom - 1 && b.y < a.bottom - 1)
+          fails.push(label + ': controls overlap');
+      }
+  };
+  if (pScreens.results.grade.x < 0 || pScreens.results.grade.right > 1080)
+    fails.push('portrait results: grade outside frame');
+  overlapPairs(pScreens.results.btns, 'portrait results');
+  pScreens.results.btns.forEach(b => { if (b.h < 72)
+    fails.push('portrait results: action button not thumb-sized ' + b.h); });
+  overlapPairs(pScreens.settingsTabs, 'portrait settings tabs');
+  overlapPairs(pScreens.editorToolbar, 'portrait editor toolbar');
+
   if (fails.length) {
     console.log('UI LAYOUT FAILURES:\n' + fails.map(f => ' - ' + f).join('\n'));
     app.exit(1);

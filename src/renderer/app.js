@@ -735,8 +735,18 @@
   }
   function scrollSelectedIntoView() {
     const el = document.querySelector('.song-card.selected');
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'auto' });
+    const list = $('song-list');
+    if (!el || !list) return;
+    if (adminRedesign()) {
+      // Centre the hero toploader in the shelf row only — never
+      // scrollIntoView, which also scrolls the page/screen in
+      // portrait and left the selected card off-frame on entry.
+      list.scrollLeft = el.offsetLeft - (list.clientWidth - el.offsetWidth) / 2;
+    } else if (el.scrollIntoView) {
+      el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'auto' });
+    }
   }
+  window.BF.scrollSelectedIntoView = scrollSelectedIntoView;
 
   function updateShelfDecor(total, selIdx) {
     const dots = $('shelf-dots');
@@ -902,6 +912,7 @@
     });
     list.appendChild(frag);
     updateShelfDecor(sets.length, selIdx);
+    scrollSelectedIntoView();
     renderDetail();
     updateKeysHint();
     updateDailySpotlight();
@@ -2357,7 +2368,13 @@
     const on = allowed && !!state.settings.shortsMode;
     const portrait = on ||
       (allowed && logic.isPortraitViewport(window.innerWidth, window.innerHeight));
+    const wasPortrait = document.body.classList.contains('portrait-layout');
     document.body.classList.toggle('portrait-layout', portrait);
+    if (portrait !== wasPortrait && adminRedesign()) {
+      // Card sizes change with the layout; re-centre the hero
+      // toploader once the new geometry is in place.
+      requestAnimationFrame(() => scrollSelectedIntoView());
+    }
     // Admin redesign default (Binder + Shelf): every admin build,
     // channel toggle or not; public builds never get the class.
     document.body.classList.toggle('admin-redesign', adminRedesign());
@@ -2443,8 +2460,7 @@
     // Alt+scroll stays volume; search/select/input keep native
     // behaviour; modal/overlay open = no song change.
     if (document.body.classList.contains('admin-redesign') &&
-        !document.body.classList.contains('portrait-layout') && !e.altKey &&
-        !e.ctrlKey && !e.metaKey) {
+        !e.altKey && !e.ctrlKey && !e.metaKey) {
       const stage = $('screen-stage');
       const modalOpen = document.querySelector(
         '#modal:not([hidden]), #drop-overlay:not([hidden])');
@@ -2498,15 +2514,24 @@
       '.difficulty-row, .mod-pill, .settings-tab')) return;
     const box = e.target.closest
       ? e.target.closest(PORTRAIT_SCrollers) : null;
-    if (!box || box.scrollHeight <= box.clientHeight) return;
-    dragScroll = { box, y: e.clientY, top: box.scrollTop, moved: false };
+    if (!box) return;
+    // The portrait shelf is a horizontal row of toploaders: drag
+    // sideways to scroll it. Other portrait screens scroll down.
+    const horizontal = box.id === 'song-list' &&
+      document.body.classList.contains('admin-redesign');
+    if (horizontal ? box.scrollWidth <= box.clientWidth
+      : box.scrollHeight <= box.clientHeight) return;
+    dragScroll = { box, horizontal, x: e.clientX, y: e.clientY,
+      left: box.scrollLeft, top: box.scrollTop, moved: false };
   }, true);
   document.addEventListener('pointermove', e => {
     if (!dragScroll) return;
+    const dx = e.clientX - dragScroll.x;
     const dy = e.clientY - dragScroll.y;
-    if (Math.abs(dy) > 6) dragScroll.moved = true;
+    if (Math.abs(dragScroll.horizontal ? dx : dy) > 6) dragScroll.moved = true;
     if (dragScroll.moved) {
-      dragScroll.box.scrollTop = dragScroll.top - dy;
+      if (dragScroll.horizontal) dragScroll.box.scrollLeft = dragScroll.left - dx;
+      else dragScroll.box.scrollTop = dragScroll.top - dy;
       e.preventDefault();
     }
   }, true);
