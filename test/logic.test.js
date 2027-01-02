@@ -198,6 +198,32 @@ test('settings merge: v1.1 save upgrades, everything clamped/validated', () => {
   assert.equal(logic.mergeSettings('garbage').scrollSpeed, 1.15);
 });
 
+test('rate mod: 0.80x-2.00x steps, clamp/snap, old saves preserved', () => {
+  assert.deepEqual(logic.RATE_OPTIONS,
+    [0.8, 0.9, 1, 1.1, 1.25, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2]);
+  assert.equal(logic.RATE_MIN, 0.8);
+  assert.equal(logic.RATE_MAX, 2);
+  assert.equal(logic.sanitizeRate(2), 2);
+  assert.equal(logic.sanitizeRate(99), 2, 'clamps to 2.00x max');
+  assert.equal(logic.sanitizeRate(0.1), 0.8, 'clamps to 0.80x min');
+  assert.equal(logic.sanitizeRate(1.25), 1.25, 'legacy max stays exact');
+  assert.equal(logic.sanitizeRate(1.1), 1.1);
+  assert.equal(logic.sanitizeRate(1.44), 1.4, 'snaps to nearest step');
+  assert.equal(logic.sanitizeRate(1.46), 1.5);
+  assert.equal(logic.sanitizeRate('2'), 2);
+  assert.equal(logic.sanitizeRate('garbage'), 1);
+  assert.equal(logic.sanitizeRate(undefined), 1);
+  assert.equal(logic.mergeSettings({ rate: 2 }).rate, 2);
+  assert.equal(logic.mergeSettings({ rate: 1.25 }).rate, 1.25);
+  assert.equal(logic.mergeSettings({ rate: 5 }).rate, 2);
+  // Standard-play rule unchanged: only 1.00x counts.
+  assert.equal(logic.isStandardScore({ rate: 1, grade: 'S', mods: {} }), true);
+  assert.equal(logic.isStandardScore({ rate: 2, grade: 'S', mods: {} }), false);
+  assert.equal(logic.isStandardScore({ rate: 1.25, grade: 'S', mods: {} }), false);
+  // Latency compensation scales with rate at 2.00x too.
+  assert.equal(logic.effectivePositionMs(10160, 80, 0, 2) - 10000, 0);
+});
+
 test('calibrationOffset: median error -> suggested offset', () => {
   assert.deepEqual(logic.calibrationOffset([70, 80, 90], 0),
     { medianErrorMs: 80, residualMs: 80, suggestedOffsetMs: -80, taps: 3 });

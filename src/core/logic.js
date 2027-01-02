@@ -618,6 +618,24 @@
   const COUNTDOWN_OPTIONS = [0, 1000, 1800, 2500];
   const COUNT_IN_OPTIONS = [0, 2, 4, 8];
   const FPS_CAP_OPTIONS = ['display', '120', '240', '360', 'unlimited'];
+  // Rate mod steps (2.0, Clifton 2027-01-02): max raised 1.25x -> 2.00x.
+  // 0.10 steps with the legacy 1.25 kept so old saves stay exact.
+  const RATE_OPTIONS = [0.8, 0.9, 1, 1.1, 1.25, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
+  const RATE_MIN = RATE_OPTIONS[0];
+  const RATE_MAX = RATE_OPTIONS[RATE_OPTIONS.length - 1];
+  // Clamp to [0.80, 2.00] and snap to the nearest offered step, so the
+  // mods select always shows the exact rate that will play. Non-numeric
+  // input falls back to 1.00x; old saves at/below 1.25 are unchanged.
+  function sanitizeRate(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 1;
+    const clamped = clamp(n, RATE_MIN, RATE_MAX);
+    let best = RATE_OPTIONS[0];
+    for (const opt of RATE_OPTIONS) {
+      if (Math.abs(opt - clamped) < Math.abs(best - clamped)) best = opt;
+    }
+    return best;
+  }
 
   function num(v, fallback, lo, hi) {
     const n = Number(v);
@@ -919,7 +937,7 @@
     out.reduceMotion = bool(src.reduceMotion, false);
     out.uiScale = num(src.uiScale, 1, 0.85, 1.25);
     out.noFail = bool(src.noFail, false);
-    out.rate = num(src.rate, 1, 0.8, 1.25);
+    out.rate = sanitizeRate(src.rate);
     out.mirror = bool(src.mirror, false);
     out.random = bool(src.random, false);
     out.autoCheckUpdates = bool(src.autoCheckUpdates, true);
@@ -1776,6 +1794,7 @@
     beatmapSetKey, songSetMaps, deleteSongSet,
     dateOrdinal, dailySpotlightIndex, pickDailySpotlightSet,
     matchSpotlightSet,
-    SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS
+    SKIN_IDS, HITSOUND_STYLES, EFFECT_LEVELS, COUNTDOWN_OPTIONS, COUNT_IN_OPTIONS,
+    RATE_OPTIONS, RATE_MIN, RATE_MAX, sanitizeRate
   };
 });

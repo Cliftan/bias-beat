@@ -3985,7 +3985,7 @@
       toast('Settings reset to defaults.');
     };
     // Stage mods (stage screen) stay in sync with settings.
-    $('mod-rate').onchange = e => { s().rate = Number(e.target.value); saveDataSoon(); };
+    $('mod-rate').onchange = e => { s().rate = window.BF.logic.sanitizeRate(e.target.value); e.target.value = String(s().rate); saveDataSoon(); };
     $('mod-mirror').onchange = e => { s().mirror = e.target.checked; saveDataSoon(); };
     $('mod-random').onchange = e => { s().random = e.target.checked; saveDataSoon(); };
     $('mod-nofail').onchange = e => {

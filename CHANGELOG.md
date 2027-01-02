@@ -48,6 +48,9 @@
   favourite a song or set your bias. The detail popup above the
   PLAY bar stays reachable on hover after quitting a song or
   alt-tabbing.
+- **Rate mod up to 2.00x.** Song-speed mod now goes 0.80x–2.00x
+  (was 1.25x max) in 0.10 steps, keeping the old 1.25x step.
+  Leaderboards and standard bests still count 1.00x plays only.
 - **Delete all levels.** Song detail now has **Delete all levels
   (N)** beside **Delete level**: one confirm (stating the count
   and difficulty names) removes every difficulty of the song and

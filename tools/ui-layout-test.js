@@ -84,6 +84,13 @@ const MEASURE = `(() => {
     play: R(document.querySelector('.play-btn')),
     diffs: group('.difficulty-row'),
     mods: group('.mod-pill'),
+    rate: (() => { const el = document.getElementById('mod-rate');
+      if (!el) return null;
+      el.value = '2'; el.dispatchEvent(new Event('change', { bubbles: true }));
+      return { rect: R(el), value: el.value,
+        text: el.options[el.selectedIndex] && el.options[el.selectedIndex].text,
+        options: [...el.options].map(o => o.value),
+        setting: window.BF.state.settings.rate }; })(),
     detail: R(document.querySelector('.detail-card')),
     modsCard: R(document.querySelector('.mods-card')),
     selected: R(sel),
@@ -137,6 +144,14 @@ function check(m, label, fails) {
   const bottom = [m.play, ...m.diffs].filter(Boolean);
   bottom.forEach(r => near(r.h, 40, 1, 'bottom-bar control height'));
   m.mods.forEach(r => near(r.h, 40, 1, 'mod pill height'));
+  // rate mod max 2.00x: full step list, exact label, unclipped
+  if (!m.rate || m.rate.value !== '2' || m.rate.text !== '2.00x' ||
+      m.rate.setting !== 2 ||
+      m.rate.options.join(',') !== '0.8,0.9,1,1.1,1.25,1.3,1.4,1.5,1.6,1.7,1.8,1.9,2')
+    fails.push(`${label}: rate mod wrong ` + JSON.stringify(m.rate));
+  if (m.rate && (m.rate.rect.x < 0 || m.rate.rect.right > m.vw || m.rate.rect.w < 52))
+    fails.push(`${label}: rate select clipped ` + JSON.stringify(m.rate.rect));
+
   if (m.detail && m.modsCard) {
     near(m.detail.y, m.modsCard.y, 1, 'detail vs mods card top');
     near(m.detail.h, m.modsCard.h, 1, 'detail vs mods card height');
@@ -212,6 +227,8 @@ app.whenReady().then(async () => {
       `selTop=${m.selected?.y.toFixed(0)} heroY=${m.hero[0]?.y.toFixed(0)} filtY=${m.filters[0]?.y.toFixed(0)}`);
     if (w === 1440) {
       fs.writeFileSync(path.join(SHOT_DIR, 'ui-light.png'),
+        (await win.webContents.capturePage()).toPNG());
+      fs.writeFileSync(path.join(SHOT_DIR, 'rate-2x-mods.png'),
         (await win.webContents.capturePage()).toPNG());
       await win.webContents.executeJavaScript(SEED + `;document.body.dataset.uiDark='1';document.body.classList.add('admin-dark')`);
       await new Promise(r => setTimeout(r, 250));
@@ -995,7 +1012,14 @@ app.whenReady().then(async () => {
       play: R(document.querySelector('.play-btn')),
       diffs: group('.difficulty-row'),
       mods: group('.mod-pill'),
-      detail: R(document.querySelector('.detail-card')),
+    rate: (() => { const el = document.getElementById('mod-rate');
+        if (!el) return null;
+        el.value = '2'; el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { rect: R(el), value: el.value,
+          text: el.options[el.selectedIndex] && el.options[el.selectedIndex].text,
+          options: [...el.options].map(o => o.value),
+          setting: window.BF.state.settings.rate }; })(),
+        detail: R(document.querySelector('.detail-card')),
       modsCard: R(document.querySelector('.mods-card')),
       detailColumn: R(document.querySelector('.stage-detail-column')),
       addedFooterEls: document.querySelectorAll(
@@ -1072,6 +1096,13 @@ app.whenReady().then(async () => {
             `${a.w.toFixed(0)}x${a.h.toFixed(0)} vs ${b.x.toFixed(0)},${b.y.toFixed(0)} ` +
             `${b.w.toFixed(0)}x${b.h.toFixed(0)})`);
       }
+  // rate mod max 2.00x: full step list, exact label, unclipped
+  if (!m.rate || m.rate.value !== '2' || m.rate.text !== '2.00x' ||
+      m.rate.setting !== 2 ||
+      m.rate.options.join(',') !== '0.8,0.9,1,1.1,1.25,1.3,1.4,1.5,1.6,1.7,1.8,1.9,2')
+    fails.push(`${label}: rate mod wrong ` + JSON.stringify(m.rate));
+  if (m.rate && (m.rate.rect.x < 0 || m.rate.rect.right > m.vw || m.rate.rect.w < 52))
+    fails.push(`${label}: rate select clipped ` + JSON.stringify(m.rate.rect));
     // dots centred in the scene, hint/faves flanking, arrows at card height
     near(m.dots.cx, m.browser.cx, 2, 'dots not centred in scene');
     if (m.hint && m.hint.x < m.dots.right + 8)

@@ -220,7 +220,7 @@
       this.ensureCtx();
       this.stop();
       if (this.ctx.state === 'suspended') this.ctx.resume();
-      this.rate = opts.rate || 1;
+      this.rate = Math.min(2, Math.max(0.25, Number(opts.rate) || 1)); // rate mod max 2.00x; editor preview min 0.5x
       this.bpm = opts.bpm || 120;
       this.offsetMs = opts.offsetMs || 0;
       // Tempo map for the editor metronome (v1.6); falls back to the

@@ -49,6 +49,8 @@ test('eligibility: standard plays only', () => {
   assert.equal(lb.isEligible(RESULT), true);
   assert.equal(lb.isEligible({ ...RESULT, mods: { noFail: true } }), true);
   assert.match(lb.ineligibilityReason({ ...RESULT, rate: 1.1 }), /1\.00x/);
+  assert.match(lb.ineligibilityReason({ ...RESULT, rate: 2 }), /2\.00x plays do not submit/);
+  assert.equal(lb.isEligible({ ...RESULT, rate: 2 }), false);
   assert.match(lb.ineligibilityReason(
     { ...RESULT, mods: { mirror: true } }), /Mirror/);
   assert.match(lb.ineligibilityReason(
